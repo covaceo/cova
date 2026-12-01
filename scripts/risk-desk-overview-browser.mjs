@@ -22,11 +22,14 @@ let browser;
 try {
  await server.listen(); const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await chromium.launch({channel:'chrome'});
- for(const width of [1440,1720,1180,1024,768,540,390,360,320,1920,2560]){
-  const p=await browser.newPage({viewport:{width,height:900},hasTouch:width<=540,reducedMotion:'reduce'});const errors=[];p.on('pageerror',e=>errors.push(e.message));
+ for(const width of [2391,1440,1720,1180,1024,768,540,390,360,320,1920,2560]){
+  const p=await browser.newPage({viewport:{width,height:width===2391?1250:900},hasTouch:width<=540,reducedMotion:'reduce'});const errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
   await p.goto(origin+'/__overview');await p.locator('.astra-chart-svg').waitFor();await p.evaluate(()=>document.fonts.ready);
   assert.equal(await p.getByRole('heading',{name:'Trade summary',exact:true}).count(),1,'Trade summary mounted');
+  const ledgerBounds=await p.locator('#recent-trades').boundingBox(), overviewBounds=await p.locator('#overview-widgets').boundingBox();
+  if(width===2391 && process.env.OVERVIEW_EVIDENCE)await p.screenshot({path:join(process.env.OVERVIEW_EVIDENCE,'full-desk-wide.png')});
+  if(width>=1180)assert.ok(Math.abs(ledgerBounds.x-overviewBounds.x)<2 && Math.abs(ledgerBounds.width-overviewBounds.width)<2,`ledger must follow both overview edges at ${width}: ${ledgerBounds.width} vs ${overviewBounds.width}`);
   const chart=p.locator('#equity-curve'), summary=p.locator('.astra-stats-panel'), svg=chart.locator('svg.astra-chart-svg');
   const titles=await Promise.all([summary.getByRole('heading').boundingBox(),chart.getByRole('heading').boundingBox()]);
   const title=chart.getByRole('heading'), note=chart.locator('.astra-chart-note');
