@@ -1,7 +1,7 @@
 /* Scoped to the signed-in ledger: the workspace has legacy !important control resets. */
 #recent-trades.ledger-frame {
   --ledger-line:#2d2d31; --ledger-muted:#b2b2ba; --ledger-ink:#f2f2f4;
-  box-sizing:border-box;width:100%;max-width:1080px;min-width:0;align-self:start;
+  box-sizing:border-box;width:100%;max-width:100%;min-width:0;align-self:start;
   padding:12px!important;border:1px solid #303034!important;border-radius:18px!important;background:#050505!important;overflow:visible!important;scroll-margin-top:74px;
   & *,& *::before,& *::after {box-sizing:border-box;}
   & .ledger-card {min-width:0;border:1px solid var(--ledger-line);border-radius:12px;background:#121214;color:var(--ledger-ink);font:400 14px/1.4 Inter,Arial,sans-serif;font-variant-numeric:tabular-nums;}
