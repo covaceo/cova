@@ -1,0 +1,52 @@
+#cova-score.oa-discipline { container-type:inline-size; display:block; min-width:0; padding:0; color:#f0f0f0; background:#171717 !important; border:1px solid #303033 !important; border-radius:8px !important; font:400 14px/1.4 Inter,Arial,sans-serif; }
+#cova-score .fx-head, #cova-score .fx-head>div, #cova-score .fx-status, #cova-score .fx-key, #cova-score .fx-key span { display:flex; align-items:center; }
+#cova-score .fx-head { justify-content:space-between; padding:14px 18px 0; gap:8px; }
+#cova-score .fx-head>div { gap:9px; flex:none; white-space:nowrap; }
+#cova-score .fx-head>span { text-align:right; }
+#cova-score .fx-head h2, #cova-score .fx-evidence h3 { color:#f1f1ef; font:600 19px/1.2 'Inter Tight Variable',Inter,sans-serif; letter-spacing:-.02em; margin:0; }
+#cova-score .fx-head small, #cova-score .fx-head>span, #cova-score .fx-key { font-size:12px; color:#aeb2b7; }
+#cova-score .fx-body { display:grid; grid-template-columns:minmax(150px,238px) minmax(0,1fr); gap:clamp(12px,3vw,42px); align-items:center; padding:9px 18px 14px; }
+#cova-score .fx-chart { display:grid; place-items:center; }
+#cova-score .fx-chart svg { display:block; width:100%; max-width:210px; touch-action:pan-y; overflow:visible; }
+#cova-score .fx-chart text { fill:#f1f1ef; font:550 16px 'Inter Tight Variable',Inter,sans-serif; letter-spacing:-.55px; font-variant-numeric:tabular-nums; }
+#cova-score .fx-face { stroke:#171717; stroke-width:1.5; stroke-linejoin:round; pointer-events:none; }
+#cova-score .fx-hit { fill:transparent; cursor:pointer; }
+#cova-score .fx-face.fx-active { transform:translate(var(--dx),var(--dy)); stroke:#1e1e1e; }
+#cova-score [data-tone='neutral'] { --tone:#a8a9af; }
+#cova-score [data-tone='positive'] { --tone:#83b69b; }
+#cova-score [data-tone='negative'] { --tone:#ed887a; }
+#cova-score [data-tone='watch'] { --tone:#d9b666; }
+#cova-score .fx-key { padding:10px 18px; gap:8px 18px; flex-wrap:wrap; border-top:1px solid #303033; }
+#cova-score .fx-key span, #cova-score .fx-status { gap:6px; }
+#cova-score .fx-dot { flex:none; display:inline-block; width:8px; height:8px; border-radius:2px; background:var(--tone); }
+#cova-score .fx-dot[data-tone='ungraded'] { background:repeating-linear-gradient(135deg,#45484a 0 2px,#909394 2px 3px); }
+#cova-score .fx-status { font-size:12px; color:#c1c4c8; }
+#cova-score .fx-evidence { display:grid; min-height:72px; }
+#cova-score .fx-evidence>div { grid-area:1/1; min-width:0; overflow-wrap:anywhere; }
+#cova-score .fx-evidence>div[aria-hidden='true'] { visibility:hidden; }
+#cova-score .fx-evidence h3 { font-size:20px; margin:4px 0; }
+#cova-score .fx-evidence p { font-size:13px; line-height:1.35; margin:0; color:#b9bdc2; }
+#cova-score .fx-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:2px 8px; margin-top:12px; padding-top:6px; border-top:1px solid #303033; }
+#cova-score .fx-options button { display:flex; align-items:center; justify-content:center; gap:7px; min-height:36px; min-width:0; white-space:normal !important; height:auto !important; border:1px solid #3b4451; border-radius:6px; padding:4px !important; color:#f0f0f0; font:500 13px/1.2 Inter,Arial,sans-serif; cursor:pointer; background:#1b1e23; }
+#cova-score .fx-options button[aria-pressed='true'] { border-color:#657184; }
+#cova-score .fx-options button:focus-visible { outline:2px solid #a5c1ff; outline-offset:1px; }
+#cova-score .oa-discipline-actions { padding:8px 18px 12px; flex-wrap:wrap; align-items:center; }
+#cova-score .fx-warning-count { font-size:12px; color:#b9bdc2; margin-right:auto; }
+@media (prefers-reduced-motion:no-preference) { #cova-score .fx-face { transition:transform 175ms cubic-bezier(.22,1,.36,1); } }
+@media (prefers-reduced-motion:reduce) { #cova-score .fx-face.fx-active { transform:none; stroke:#f3f2ed; stroke-width:2; } }
+@container (max-width:700px) {
+  #cova-score .fx-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  #cova-score .fx-body { grid-template-columns:minmax(120px,165px) minmax(0,1fr); gap:12px; }
+}
+@container (max-width:480px) {
+  #cova-score .fx-body { grid-template-columns:minmax(0,1fr); gap:6px; padding:6px 13px 12px; }
+  #cova-score .fx-head { padding:12px 13px 0; gap:4px; }
+  #cova-score .fx-head>div { gap:6px; }
+  #cova-score .fx-chart svg { width:146px; }
+  #cova-score .fx-evidence { min-height:74px; }
+  #cova-score .fx-options { margin-top:4px; }
+  #cova-score .fx-options button { min-height:44px; }
+  #cova-score .fx-key { padding:9px 13px; gap:6px 10px; font-size:11px; }
+  #cova-score .fx-head small, #cova-score .fx-head>span { font-size:11px; }
+  #cova-score .oa-discipline-actions { padding-inline:13px; }
+}

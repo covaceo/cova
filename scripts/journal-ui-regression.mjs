@@ -44,14 +44,15 @@ test('partial exits count once by broker entry identity without changing the raw
   assert.equal(JSON.stringify(rows),before);
 });
 
-test('ordinary dashboard counts grouped entries instead of partial-exit rows', () => {
+test('ordinary dashboard separates the entry win denominator from individual curve closes', () => {
   const {Dashboard}=load('src/components/DashboardView.tsx');
   const {analyze,defaultRules}=load('src/lib/risk.ts');
   const source={provider:'Tradovate',accountId:'100',openedAt:'2026-09-10T14:00:00.000Z',closedAt:'2026-09-10T14:05:00.000Z',timeZone:'UTC',pnlBasis:'gross_before_fees'};
   const rows=[tradeFixture({id:'tradovate-100:1001:2001',side:'Long',source,pnl:100}),tradeFixture({id:'tradovate-100:1001:2002',side:'Long',source,pnl:-150}),tradeFixture({id:'tradovate-100:1002:2003',side:'Long',source,pnl:20})];
   const html=renderToStaticMarkup(React.createElement(Dashboard,{analysis:analyze(rows,defaultRules),rules:defaultRules,go:()=>{}}));
   assert.match(html,/2 trade entries/);
-  assert.match(html,/1 wins \/ 2 entries/);
+  assert.match(html,/1 of 2 entries won/);
+  assert.match(html,/2 entries · 3 closes/);
   assert.doesNotMatch(html,/3 closed trades|2 wins \/ 3 trades/);
 });
 

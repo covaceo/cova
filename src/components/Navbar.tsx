@@ -1,7 +1,9 @@
+import { COVA_SCORE_NAME, covaScoreReading } from '../lib/covaScorePresentation';
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ProfileMenu } from "./UserProfile";
+import { createPortal } from "react-dom";
 import { Menu, Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { isWorkspaceNavActive, type Section } from "../lib/appRoutes";
 import { StartFreeButton } from "./StartFreeButton";
 import { PublicNavbarSurface } from "./PublicNavbarSurface";
@@ -30,7 +32,8 @@ const marketingNav = [
   { label: "Community", action: "community" },
 ] satisfies { action: Section; label: string }[];
 
-export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authSession, riskScore, signOut, deleteAccount }: {
+export function Navbar({ workspaceMenuHost, section, go, openAuth, mobileOpen, setMobileOpen, authSession, riskScore, signOut, deleteAccount }: {
+  workspaceMenuHost?: HTMLSpanElement | null;
   section: Section;
   go: (section: Section) => void;
   openAuth: (mode: AuthMode) => void;
@@ -46,7 +49,7 @@ export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authS
   const reducedMotion = useReducedMotion();
   const usesWorkspaceChrome = Boolean(authSession) && isProtectedSection(section);
   const isAppMode = Boolean(authSession) || usesWorkspaceChrome;
-  const riskScoreLabel = typeof riskScore === "number" && Number.isFinite(riskScore) ? String(riskScore) : "--";
+  const scoreReading = covaScoreReading(riskScore);
 
   useEffect(() => {
     const marker = document.createElement("span");
@@ -65,6 +68,40 @@ export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authS
     };
   }, []);
 
+  const mobileToggle = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (usesWorkspaceChrome && panel.current) panel.current.inert = !mobileOpen;
+  }, [usesWorkspaceChrome,mobileOpen]);
+  useEffect(() => {
+    if (!usesWorkspaceChrome || !mobileOpen) return;
+    const media = window.matchMedia('(max-width: 850px)');
+    const close = (focus: boolean) => {
+      if (document.querySelector('dialog:modal')) return;
+      if (panel.current) panel.current.inert = true;
+      setMobileOpen(false);
+      if (focus) (media.matches ? mobileToggle.current : document.querySelector<HTMLElement>('.workspace-menu-trigger'))?.focus({preventScroll:true});
+    };
+    if (panel.current) panel.current.inert = false;
+    panel.current?.querySelector<HTMLElement>('[data-workspace-find]')?.focus({preventScroll:true});
+    const resize = () => { if (!media.matches) close(true); };
+    const outside = (event: PointerEvent) => { if (event.target instanceof Node && !panel.current?.contains(event.target) && !mobileToggle.current?.contains(event.target)) close(false); };
+    const escape = (event: KeyboardEvent) => { if (event.key==='Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) { event.preventDefault(); close(true); } };
+    const observer=new MutationObserver(resize);if(panel.current) observer.observe(panel.current,{subtree:true,childList:true,attributes:true,attributeFilter:['open']});
+    media.addEventListener('change',resize);document.addEventListener('pointerdown',outside);window.addEventListener('keydown',escape);
+    return () => { observer.disconnect();media.removeEventListener('change',resize);document.removeEventListener('pointerdown',outside);window.removeEventListener('keydown',escape); };
+  },[usesWorkspaceChrome,mobileOpen,setMobileOpen]);
+  const toggle = <button ref={mobileToggle}
+          aria-controls="operator-mobile-menu"
+          aria-expanded={mobileOpen}
+          className="liquid-glass mobile-menu-toggle operator-mobile-menu-toggle shrink-0 p-3 text-white md:hidden"
+          onClick={() => { if (!usesWorkspaceChrome || !document.querySelector('dialog:modal')) setMobileOpen(!mobileOpen); }}
+          type="button"
+          aria-label="Toggle menu"
+        >
+          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+        </button>;
+  const requestSearch = (button: HTMLButtonElement) => window.dispatchEvent(new CustomEvent('cova:open-workspace-search',{detail:button}));
   function handleMarketingNav(action: (typeof marketingNav)[number]["action"]) {
     setMobileOpen(false);
     go(action);
@@ -158,11 +195,11 @@ export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authS
                   className="header-risk-button font-body text-[14px] font-medium"
                   onClick={() => go("dashboard")}
                   type="button"
-                  aria-label="View dashboard risk score"
+                  aria-label={scoreReading.label}
                 >
                   <span className="header-risk-dot" />
-                  <span>Risk</span>
-                  <strong>{riskScoreLabel}</strong>
+                  <span>{COVA_SCORE_NAME}</span>
+                  <strong>{scoreReading.value}</strong>
                 </button>
               </>
             ) : (
@@ -184,17 +221,8 @@ export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authS
           <img src="/media/wordmark-options/cova-wordmark-option-3-sleek-cropped.png" alt="Cova" className="header-mobile-wordmark object-contain opacity-95" />
         </button>
 
-        {usesWorkspaceChrome && <button className="workspace-mobile-search" type="button" aria-label="Search workspace" onClick={() => { setMobileOpen(false); window.dispatchEvent(new Event("cova:open-workspace-search")); }}><Search aria-hidden="true" /></button>}
-        <button
-          aria-controls="operator-mobile-menu"
-          aria-expanded={mobileOpen}
-          className="liquid-glass mobile-menu-toggle operator-mobile-menu-toggle shrink-0 p-3 text-white md:hidden"
-          onClick={() => setMobileOpen(!mobileOpen)}
-          type="button"
-          aria-label="Toggle menu"
-        >
-          {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-        </button>
+        {usesWorkspaceChrome && section === 'dashboard' && <button className="workspace-mobile-search" data-workspace-find="header" type="button" aria-label="Search workspace" aria-haspopup="listbox" aria-expanded={false} onClick={e=>requestSearch(e.currentTarget)}><Search aria-hidden="true" /></button>}
+        {usesWorkspaceChrome && workspaceMenuHost ? createPortal(toggle, workspaceMenuHost) : toggle}
       </div>
 
       <AnimatePresence>
@@ -202,6 +230,11 @@ export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authS
           <motion.div
             aria-label={isAppMode ? "Workspace navigation" : "Site navigation"}
             className="liquid-glass-strong operator-mobile-menu-panel mx-auto mt-3 max-w-7xl p-3 md:hidden"
+            onKeyDownCapture={event => {
+              // ProfileMenu handles Escape itself. Do not also collapse its parent.
+              if (usesWorkspaceChrome && event.key==='Escape' && event.currentTarget.querySelector('.cova-profile-popup:not([hidden])')) event.preventDefault();
+            }}
+            ref={panel}
             id="operator-mobile-menu"
             role="navigation"
             initial={reducedMotion ? false : { opacity: 0, y: -10, scale: 0.98 }}
@@ -209,6 +242,7 @@ export function Navbar({ section, go, openAuth, mobileOpen, setMobileOpen, authS
             exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.98 }}
             transition={{duration:reducedMotion ? 0 : .2}}
           >
+            {usesWorkspaceChrome && <><button type="button" className="operator-mobile-menu-link operator-mobile-menu-link-inactive flex w-full items-center justify-between px-4 py-3" data-workspace-find="inline" aria-label="Search workspace" aria-haspopup="listbox" aria-expanded={false} onClick={e=>requestSearch(e.currentTarget)}>Search workspace<Search aria-hidden="true" size={16} /></button><div data-workspace-finder-slot="" /></>}
             {isAppMode ? appNav.map((item) => (
               <button
                 key={item.id}

@@ -10,8 +10,8 @@ export async function workspaceNavigation(s,route,{check,screenshot}){
   await screenshot(s,route+'-navigation');
   for(const key of ['Control+k','Meta+k']){
    await p.keyboard.press(key);await p.locator('.workspace-search-dialog[open]').waitFor();
-   check(label+' '+key+' one search modal',await p.locator('dialog:modal').count()===1);
-   await p.keyboard.press('Escape');await trigger.click();
+   check(label+' '+key+' inline search within the sole modal drawer',await p.locator('dialog:modal').count()===1&&await p.locator('.workspace-menu-dialog .workspace-search-dialog[open]').isVisible());
+   await p.keyboard.press('Escape');await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-search-trigger-drawer'));
   }
   for(const name of ['Settings','Edit profile']){
    await p.getByRole('button',{name:'Profile menu',exact:true}).click();await p.getByRole('menuitem',{name,exact:true}).click();
@@ -25,7 +25,7 @@ export async function workspaceNavigation(s,route,{check,screenshot}){
   await p.keyboard.press('Escape');
   check(label+' close restores trigger and scroll',await trigger.evaluate(t=>document.activeElement===t&&!document.querySelector('dialog:modal')&&getComputedStyle(document.body).overflow!=='hidden'));
  }else{
-  const menu=p.locator('.workspace-top-header .operator-mobile-menu-toggle');await menu.click();
+  const menu=p.locator('.operator-mobile-menu-toggle');await menu.click();
   check(label+' mobile navigation reachable',await p.locator('.operator-mobile-menu-panel').isVisible());
   await screenshot(s,route+'-mobile-navigation');await menu.click();
  }

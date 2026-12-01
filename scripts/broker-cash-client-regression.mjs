@@ -22,8 +22,8 @@ test('net curve has one cumulative point per UTC cash day, not per fee transacti
  api.saveBrokerCash('owner-a','71',{...cash,entries,grossCents:800,feeCents:-131,netCents:669,nonTradingCents:2500000,openingBalanceCents:0,closingBalanceCents:2500669},dailyTrades);
  const summary=api.brokerCashSummary(dailyTrades,'all');
  assert.equal(summary.status,'available');
- assert.deepEqual(summary.points,[{label:'2026-09-04',value:8.79},{label:'2026-09-05',value:8.69},{label:'2026-09-06',value:6.69}]);
+ assert.deepEqual(summary.points,[{label:'2026-09-04',value:8.79,deltaCents:879,cumulativeCents:879},{label:'2026-09-05',value:8.69,deltaCents:-10,cumulativeCents:869},{label:'2026-09-06',value:6.69,deltaCents:-200,cumulativeCents:669}]);
  assert.equal(Math.round(summary.points.at(-1).value*100),summary.netCents);
- assert.deepEqual(api.brokerCashSummary(dailyTrades,'today').points,[{label:'2026-09-06',value:-2}]);
+ assert.deepEqual(api.brokerCashSummary(dailyTrades,'today').points,[{label:'2026-09-06',value:-2,deltaCents:-200,cumulativeCents:-200}]);
 });
 export {cash,trades,setup};

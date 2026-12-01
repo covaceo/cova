@@ -1,0 +1,52 @@
+/* Approved desk action hierarchy; the mounted controls retain their original handlers. */
+#root .astra-dashboard[data-dashboard-visual] .astra-trade-actions {
+  gap:8px!important;
+  & > :is(.astra-add-trade,.astra-import-action) {
+    height:40px!important; min-height:40px!important; padding:0 16px!important; gap:8px!important;
+    border:1px solid transparent!important; border-radius:12px!important;
+    box-shadow:0 1px 2px rgb(0 0 0 / 4%)!important; touch-action:manipulation;
+    font:500 14px/14px Inter,Arial,sans-serif!important; letter-spacing:0!important;
+  }
+  & > .astra-add-trade { background:#0055ff!important; color:#fff!important; }
+  & > .astra-import-action { background:#151515!important; border-color:#51535a!important; color:#edeff4!important; }
+  & > :is(.astra-add-trade,.astra-import-action):focus-visible { outline:2px solid #a9c6ff!important;outline-offset:2px!important; }
+  @media (hover:hover) and (pointer:fine) {
+    & > .astra-add-trade:enabled:hover { background:#164fe2!important; }
+    & > .astra-import-action:enabled:hover { background:#232428!important;border-color:#686b74!important; }
+  }
+  @media (max-width:650px), (pointer:coarse) {
+    & > :is(.astra-add-trade,.astra-import-action) { height:44px!important;min-height:44px!important; }
+    & > :is(.astra-add-trade,.astra-import-action)::after { inset:0!important; }
+  }
+}
+/* Keep the popup in flow inside the native modal's scrollport. */
+#root .manual-trade-dialog .manual-market {
+  min-width:0; color:#e8eeff; font:400 14px/1.4 Inter,Arial,sans-serif;
+  &[data-open=true] { display:contents; }
+  & .manual-market-field { min-width:0; margin-block-end:8px; }
+  & .manual-market-field > label { margin:0 0 6px; }
+  & .manual-market-control { position:relative; }
+  & .manual-market-control input { border:1px solid #41444c; border-radius:10px; background:#ffffff0a; color:inherit; padding-inline:12px 54px; cursor:pointer; }
+  & input::placeholder { color:#aab4bd; }
+  & input[name=market]:placeholder-shown { padding-inline-end:32px; }
+  & input[name=market]::placeholder { font-size:13px; }
+  & .manual-market-control input:is(:focus-visible,[aria-expanded=true]) { outline:none; border-color:#6f96ff; box-shadow:0 0 0 3px #6f96ff33; }
+  & svg { width:16px;height:16px;flex:none; }
+  & .manual-market-chevron { position:absolute;top:50%;right:12px;translate:0 -50%;pointer-events:none;color:#aab4bd; }
+  & .manual-market-chevron[data-open=true] { rotate:180deg;color:#93b1ff; }
+  & button:is(.manual-market-clear,.manual-market-browse) { position:absolute; top:50%; right:29px; translate:0 -50%; width:28px!important; min-width:0!important; height:30px!important; min-height:30px!important; padding:0!important; background:transparent!important; border:0!important; color:#aab4bd!important; }
+  & button.manual-market-browse { right:2px; }
+  & button:is(.manual-market-clear,.manual-market-browse)::after { content:none!important; }
+  & .manual-market-panel { grid-column:1/-1; min-width:0;padding:7px;border:1px solid #373b45;border-radius:10px;background:#171a21;box-shadow:0 12px 28px #0005; }
+  & .manual-market-search { display:flex;align-items:center;gap:7px;padding:0 8px;color:#aab4bd;background:#ffffff0a;border:1px solid #515662;border-radius:7px; }
+  & .manual-market-search:focus-within { border-color:#82a4ff; }
+  & .manual-market-search input { width:100%;min-width:0;padding:0!important;background:transparent!important;box-shadow:none!important;outline:none!important;border:0!important;color:#e8eeff; }
+  & .manual-market-list { max-height:min(13rem,32dvh);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin; }
+  & .manual-market-group { padding:9px 7px 3px;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#aab4bd; }
+  & [role=option] { display:flex;align-items:center;gap:6px;min-height:36px;padding:6px 7px;border:1px solid transparent;border-radius:6px;cursor:pointer;font-size:13px; }
+  & [role=option][data-active=true] { background:#6f96ff14;border-color:#ffffff1c; }
+  & [role=option] small { color:#aab4bd;margin-left:auto; }
+  & [role=option] svg { color:#91afff; }
+  & [role=status] { padding:8px;color:#aab4bd;font-size:13px; }
+}
+@media (max-width:650px), (pointer:coarse) { #root .manual-trade-dialog .manual-market [role=option] { min-height:44px; } }

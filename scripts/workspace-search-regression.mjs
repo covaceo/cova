@@ -25,7 +25,31 @@ test('Unicode normalization, case, whitespace and AND tokens match without trunc
   for(const query of ['  CAFÉ  NQ\n東京 ', 'cafe\u0301 nq', 'ＣＡＦÉ NQ', 'confirmation patient']) assert.equal(api.searchWorkspace(index,query)[0]?.trade?.id,'one',query);
   assert.equal(api.searchWorkspace(index,'NQ absent').length,0);
   assert.equal(api.searchWorkspace(index,'NQ '.repeat(10000)+'absent').length,0);
-  assert(api.searchWorkspace(index,'  ').every(item=>item.kind==='Page'));
+  const suggestions=api.searchWorkspace(index,'  ','dashboard');
+  assert.deepEqual(suggestions.map(item=>item.kind==='Trade'?item.trade.id:item.section),['one','coach','rules']);
+  assert.deepEqual(api.searchWorkspace(index,'','coach').filter(item=>item.kind==='Page').map(item=>item.section),['rules','dashboard']);
+});
+test('Latest trades orders same-day closes by time before taking two', () => {
+  const trades=['09','10','11'].map(hour=>row({id:`close-${hour}`,manual:undefined,
+    source:{provider:'Tradovate',accountId:'42',closedAt:`2026-10-30T${hour}:00:00.000Z`}}));
+  const index=api.buildWorkspaceSearchIndex(snapshot({trades}),'owner-a');
+  assert.deepEqual(api.searchWorkspace(index,'','dashboard').filter(x=>x.kind==='Trade').map(x=>x.trade.id),['close-11','close-10']);
+});
+test('Latest trades uses equivalent close instants and stable identity ties; date-only rows fall back to the day', () => {
+  const at=(id,closedAt)=>row({id,manual:undefined,source:{provider:'Tradovate',accountId:'42',closedAt}});
+  const trades=[row({id:'manual'}),at('b','2026-10-30T06:00:00-04:00'),at('a','2026-10-30T10:00:00Z')];
+  for(const rows of [trades,[...trades].reverse()]) {
+    const index=api.buildWorkspaceSearchIndex(snapshot({trades:rows}),'owner-a');
+    assert.deepEqual(api.searchWorkspace(index,'').filter(x=>x.kind==='Trade').map(x=>x.trade.id),['a','b']);
+  }
+});
+test('only mounted desk actions and sections are searchable; neither crowds suggestions', () => {
+  const scoped=api.buildWorkspaceSearchIndex(snapshot(),'owner-a',['add','recent']);
+  assert.equal(api.searchWorkspace(scoped,'add trade')[0]?.target,'add');
+  assert.equal(api.searchWorkspace(scoped,'recent trades')[0]?.target,'recent');
+  assert(!api.searchWorkspace(scoped,'import trades').some(x=>x.kind==='Action'));
+  assert(!api.searchWorkspace(scoped,'').some(x=>x.kind==='Action'||x.kind==='Section'));
+  assert.deepEqual(api.buildWorkspaceSearchIndex(snapshot(),'owner-b',['add']),[]);
 });
 test('exact page names rank above notes and aliases lead to actual routes', () => {
   const index=api.buildWorkspaceSearchIndex(snapshot({trades:[row({notes:'Limits Insights Risk Desk'})]}),'owner-a');

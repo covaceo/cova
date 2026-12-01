@@ -1,3 +1,4 @@
+import { COVA_SCORE_NAME, covaScoreReading } from '../lib/covaScorePresentation';
 import { Activity, BarChart3, ChevronDown, ChevronRight, Gauge, BookUser, ArrowLeft, ArrowRight, Menu, Search, X } from "lucide-react";
 import { WorkspaceNavIcon } from "./WorkspaceNavIcon";
 
@@ -5,7 +6,6 @@ import { WorkspaceSearch, type WorkspaceSearchSource, type WorkspaceSearchHandle
 import { GooeyNavSurface, gooeyTransition } from "./ui/GooeyNavSurface";
 import { ProfileMenu } from "./UserProfile";
 import { motion, useReducedMotion } from "motion/react";
-import { flushSync } from "react-dom";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isWorkspaceNavActive, type Section } from "../lib/appRoutes";
 import { SiteFooter } from "./PlanSections";
@@ -40,6 +40,8 @@ const workspaceNavGroups = [
 ] satisfies { items: WorkspaceNavItem[]; label: string }[];
 
 type WorkspaceShellProps = {
+  setMobileMenuHost?: (host: HTMLSpanElement | null) => void;
+  closeMobileMenu?: () => void;
   brokerLabel: string;
   children: ReactNode;
   deleteAccount: () => void;
@@ -55,12 +57,12 @@ type WorkspaceShellProps = {
 const WorkspaceMenuContext = createContext<ReactNode>(null);
 export function WorkspaceMenuButton() { return useContext(WorkspaceMenuContext); }
 
-export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go: navigate, riskScore, section, signOut, searchSource, searchRef }: WorkspaceShellProps) {
+export function WorkspaceShell({ setMobileMenuHost, closeMobileMenu, brokerLabel, children, deleteAccount, email, go: navigate, riskScore, section, signOut, searchSource, searchRef }: WorkspaceShellProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuDialog = useRef<HTMLDialogElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const compactNavigation = true;
-  const go = (target: Section) => { setMenuOpen(false); navigate(target); };
+  const go = (target: Section) => { setMenuOpen(false); closeMobileMenu?.(); navigate(target); };
   useEffect(() => {
     if (!menuOpen || !compactNavigation) return;
     const dialog = menuDialog.current;
@@ -69,14 +71,14 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
     dialog.inert = false;
     dialog.showModal(); document.body.style.overflow = 'hidden';
     const media = window.matchMedia('(max-width: 850px)');
-    const resize = () => { if (media.matches && !dialog.querySelector('dialog[open]')) setMenuOpen(false); };
+    const resize = () => { if (media.matches && !dialog.querySelector('dialog:modal')) setMenuOpen(false); };
     media.addEventListener('change', resize);
     return () => {
       // The native close releases modality immediately; the CSS exit is paint-only.
       dialog.inert = true;
       dialog.close(); document.body.style.overflow = overflow;
       media.removeEventListener('change', resize);
-      const target = menuTrigger.current?.checkVisibility() ? menuTrigger.current : document.querySelector<HTMLButtonElement>('.workspace-top-header .operator-mobile-menu-toggle');
+      const target = menuTrigger.current?.checkVisibility() ? menuTrigger.current : document.querySelector<HTMLButtonElement>('.operator-mobile-menu-toggle');
       if (target?.checkVisibility() && !document.querySelector('dialog[open]')) target.focus({ preventScroll: true });
     };
   }, [menuOpen, compactNavigation]);
@@ -92,16 +94,10 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
   }, [collapsed]);
   const fallbackSearchRef = useRef<WorkspaceSearchHandle>(null);
   const searchController = searchRef || fallbackSearchRef;
-  const openSearch = (edge?: 'first' | 'last') => {
-    // The existing search intentionally refuses to open over another dialog.
-    // Finish this menu's focus/scroll cleanup before handing off to it.
-    if (menuOpen) flushSync(() => setMenuOpen(false));
-    searchController.current?.open(edge);
-  };
-  const [searchOpen, setSearchOpen] = useState(false);
-  const searchButton = (desktop: boolean) => <button type="button" className={`workspace-search-trigger ${desktop ? 'workspace-search-trigger-desktop' : 'workspace-search-trigger-drawer'}`} aria-label="Search workspace" title="Search workspace (Ctrl/⌘ + K)" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" aria-expanded={searchOpen} aria-controls={searchOpen ? 'cova-workspace-search' : undefined}
-    onClick={() => openSearch()} onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {event.preventDefault();openSearch(event.key === 'ArrowUp' ? 'last' : 'first');} }}>
-      <Search aria-hidden="true" /><span>Search workspace</span><ChevronDown aria-hidden="true" className="workspace-search-chevron" />
+  const closeMenus = () => { setMenuOpen(false); closeMobileMenu?.(); };
+  const searchButton = (desktop: boolean) => <button type="button" className={`workspace-search-trigger ${desktop ? 'workspace-search-trigger-desktop' : 'workspace-search-trigger-drawer'}`} data-workspace-find={desktop ? 'header' : 'inline'} aria-label="Search workspace" title="Search workspace (Ctrl/⌘ + K)" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="listbox" aria-expanded={false}
+    onClick={event => searchController.current?.open('first', event.currentTarget)} onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {event.preventDefault();searchController.current?.open(event.key === 'ArrowUp' ? 'last' : 'first', event.currentTarget);} }}>
+      <Search aria-hidden="true" />{!desktop && <><span>Search workspace</span><ChevronDown aria-hidden="true" className="workspace-search-chevron" /></>}
     </button>;
   const [focusSource, setFocusSource] = useState<"pointer" | "keyboard">("keyboard");
   useEffect(() => {
@@ -113,7 +109,7 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
     return () => document.removeEventListener("keydown", keyboard, true);
   }, []);
 
-  const riskScoreLabel = typeof riskScore === "number" && Number.isFinite(riskScore) ? String(riskScore) : "--";
+  const scoreReading = covaScoreReading(riskScore);
 
   const navigation = <aside className="workspace-sidebar workspace-sidebar-motion" id="cova-workspace-sidebar" aria-label="Cova workspace navigation">
         <div className="workspace-sidebar-brand">
@@ -125,7 +121,7 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
         <button className="workspace-sidebar-toggle" hidden={compactNavigation} type="button" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-expanded={!collapsed} aria-controls="cova-workspace-sidebar" title={collapsed ? "Expand sidebar" : "Collapse sidebar"} onClick={() => setCollapsed(value => !value)}>
           {collapsed ? <ArrowRight aria-hidden="true" /> : <ArrowLeft aria-hidden="true" />}
         </button>
-        {searchButton(false)}
+        {searchButton(false)}<div data-workspace-finder-slot="" />
 
         <button className="astra-rail-account" aria-label="Accounts" title={`Accounts: ${brokerLabel}`} aria-current={isWorkspaceNavActive(section, "import") ? "page" : undefined} onClick={() => go("import")} type="button"><WorkspaceNavIcon section="import" /><span className="astra-rail-account-copy"><strong>Accounts</strong><small>{brokerLabel}</small></span><ChevronRight aria-hidden="true" /></button>
 
@@ -161,9 +157,9 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
         </nav>
 
 
-        <div className="workspace-risk-status" aria-label={`Cova risk score ${riskScoreLabel === "--" ? "not available" : riskScoreLabel}`}>
-          <span className="workspace-risk-status-copy"><Activity aria-hidden="true" className="h-4 w-4" /><span>Risk status</span></span>
-          <strong>{riskScoreLabel}</strong>
+        <div className="workspace-risk-status" aria-label={scoreReading.label}>
+          <span className="workspace-risk-status-copy"><Activity aria-hidden="true" className="h-4 w-4" /><span>{COVA_SCORE_NAME}</span></span>
+          <strong>{scoreReading.value}</strong>
         </div>
 
         <div className="workspace-account-menu">
@@ -173,11 +169,11 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
       </aside>;
   return (
     <motion.div className="workspace-shell operator-workspace oa-dashboard-shell" data-sidebar-state={compactNavigation ? 'expanded' : collapsed ? "collapsed" : "expanded"} data-compact-navigation={compactNavigation || undefined} initial={false} animate={{ "--sidebar-progress": compactNavigation ? 1 : collapsed ? 0 : 1 }} transition={reducedMotion ? { duration: 0 } : gooeyTransition} data-workspace-section={section} data-focus-source={focusSource} onPointerDownCapture={() => setFocusSource("pointer")}>
-      {compactNavigation ? <dialog ref={menuDialog} className="workspace-menu-dialog" aria-label="Workspace menu" onKeyDownCapture={event => { if (event.currentTarget.querySelector('dialog[open]')) return; if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k' && !event.altKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); openSearch(); } }} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); setMenuOpen(false); } }} onClick={event => { if (event.target === event.currentTarget) { const r = event.currentTarget.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) setMenuOpen(false); } }}>
+      {compactNavigation ? <dialog ref={menuDialog} className="workspace-menu-dialog" aria-label="Workspace menu" id="cova-workspace-menu" onKeyDownCapture={event => { if(event.key === 'Escape' && !event.currentTarget.querySelector('dialog:modal') && event.currentTarget.querySelector('.cova-profile-popup:not([hidden])')) event.preventDefault(); }} onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); setMenuOpen(false); } }} onClick={event => { if (event.target === event.currentTarget) { const r = event.currentTarget.getBoundingClientRect(); if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) setMenuOpen(false); } }}>
         <button className="workspace-menu-close" type="button" aria-label="Close workspace menu" onClick={() => setMenuOpen(false)}><X aria-hidden="true" /></button>
         {navigation}
       </dialog> : navigation}
-      <WorkspaceSearch ref={searchController} source={searchSource} go={go} onOpenChange={setSearchOpen} />
+      <WorkspaceSearch ref={searchController} source={searchSource} section={section} go={go} closeMenus={closeMenus} />
       <motion.div
         className="workspace-content"
         key={section}
@@ -185,7 +181,7 @@ export function WorkspaceShell({ brokerLabel, children, deleteAccount, email, go
         animate={{ y: 0 }}
         transition={{ duration: reducedMotion ? 0 : 0.2, ease: "easeOut" }}
       >
-        <WorkspaceMenuContext.Provider value={compactNavigation ? <><button ref={menuTrigger} type="button" className="workspace-menu-trigger" aria-label="Open workspace menu" aria-haspopup="dialog" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}><Menu aria-hidden="true" /></button>{searchButton(true)}</> : null}>
+        <WorkspaceMenuContext.Provider value={compactNavigation ? <><span className="workspace-mobile-menu-host" ref={setMobileMenuHost} /><button ref={menuTrigger} type="button" className="workspace-menu-trigger" aria-label="Open workspace menu" aria-haspopup="dialog" aria-controls="cova-workspace-menu" aria-expanded={menuOpen} onClick={() => { if (!document.querySelector('dialog:modal')) setMenuOpen(true); }}><Menu aria-hidden="true" /></button>{section === 'dashboard' && searchButton(true)}</> : null}>
         {section === "dashboard" ? children : (
           <div className="astra-workspace-page" data-astra-route={section}>
 

@@ -1,0 +1,93 @@
+/* Local to the two Risk Desk instruments. The journal and other curve consumers
+   keep their own surfaces. The pair responds to the available desk (Ask open). */
+#overview-widgets {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-bottom:20px;scroll-margin-top:76px;--desk-pad:clamp(14px,1.65vw,24px);--desk-cols:repeat(4,minmax(0,1fr));--desk-muted:#b4b5bd;--desk-rule:#313136}
+@media(min-width:1180px){@container (min-width:1040px){#overview-widgets{grid-template-columns:minmax(0,.98fr) minmax(0,1.02fr);gap:20px;--desk-pad:clamp(12px,1.1vw,20px)}}}
+#overview-widgets :is(.astra-stats-panel,.astra-chart-panel){box-sizing:border-box;min-width:0;margin:0!important;background:#111112!important;border:1px solid #2d2d31!important;border-radius:15px!important;box-shadow:none!important}
+#overview-widgets .astra-stats-panel{position:relative;display:flex;flex-direction:column;padding:0!important}
+#overview-widgets :is(#desk-summary-title,#astra-equity-title){font:600 17px/1.25 Inter,Arial,sans-serif!important;letter-spacing:-.025em!important;color:#eeeef1!important;margin:0!important;text-transform:none}
+#overview-widgets .desk-summary-head,#equity-curve>.astra-panel-heading{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px;border:0!important;border-bottom:1px solid var(--desk-rule)!important;min-height:0!important}
+#overview-widgets .desk-summary-head{padding:14px 0 12px;margin:0 var(--desk-pad)}
+#overview-widgets :is(.desk-summary-head>span,.desk-recent>span,.desk-mini-empty){font:500 12px/16px Inter,Arial,sans-serif;color:var(--desk-muted)}
+#overview-widgets .astra-stats-panel .astra-stat-strip{display:grid!important;grid-template-columns:var(--desk-cols)!important;grid-template-rows:auto;gap:0!important;flex:1;align-items:stretch!important;width:100%;min-height:0;margin:0!important;padding:18px 0!important;background:none!important;border:0!important}
+#overview-widgets .astra-stat-strip .astra-stat-cell{position:relative;display:grid!important;grid-area:auto!important;grid-template-columns:minmax(0,1fr)!important;grid-template-rows:auto auto minmax(32px,auto) 1fr!important;gap:0!important;align-items:start!important;align-content:start!important;min-width:0;min-height:0!important;padding:0 var(--desk-pad)!important;border:0!important;background:none!important}
+#overview-widgets .astra-stat-cell::before,#overview-widgets .astra-stat-cell::after{content:none!important}
+#overview-widgets .astra-stat-cell>*{grid-area:auto / 1!important;text-align:left!important}
+#overview-widgets .astra-stat-cell .astra-stat-label{font:500 13px/1.25 Inter,Arial,sans-serif!important;color:#b4b5bd!important;letter-spacing:0!important;text-transform:none!important;margin:0 0 5px!important}
+#overview-widgets .astra-stat-cell .astra-stat-value{font:600 clamp(22px,1.9vw,28px)/1.1 'Inter Tight Variable',Inter,Arial,sans-serif!important;letter-spacing:-.025em!important;margin:0!important;white-space:normal!important;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+#overview-widgets .desk-stat-caption{max-width:22ch;margin-top:5px;color:#acadb3;font:400 12px/1.35 Inter,Arial,sans-serif;text-wrap:pretty}
+#overview-widgets .desk-mini{display:flex;position:relative;align-items:center;align-self:end;min-width:0;height:clamp(60px,5.5vw,82px);margin-top:12px;color:#989ba3}
+#overview-widgets .desk-mini svg{width:100%;height:100%;display:block;overflow:visible}
+#overview-widgets .astra-stat-cell:not(:first-child)>.desk-mini::before{content:'';position:absolute;inset-block:2px;left:calc(-1 * var(--desk-pad));border-left:1px solid #303034}
+#overview-widgets .desk-distribution{display:grid;align-content:center;gap:10px;width:100%}
+#overview-widgets .desk-distribution>div{display:flex;gap:14px}
+#overview-widgets .desk-distribution span{display:grid;color:#acadb3;font:400 12px/1.35 Inter,Arial,sans-serif;white-space:nowrap}
+#overview-widgets .desk-distribution b{color:#d2d3d6;font:600 16px/1.25 'Inter Tight Variable',Inter,Arial,sans-serif}
+#overview-widgets .desk-distribution .desk-peak-track{height:10px;gap:2px}.desk-peak-track i{background:#989ba3}.desk-peak-track .below{background:#565963}
+#overview-widgets .desk-journal-summary>.astra-mini-note,#overview-widgets .desk-journal-summary .astra-chart-note,#overview-widgets .desk-source-detail{position:static;display:block;padding:12px var(--desk-pad);color:var(--desk-muted);font:400 12px/1.45 Inter,Arial,sans-serif}
+#overview-widgets .desk-summary-foot{position:relative;border-top:1px solid var(--desk-rule);min-height:52px}
+#overview-widgets .desk-recent{box-sizing:border-box;min-height:52px;display:flex;align-items:center;flex-wrap:wrap;gap:2px 12px;margin:0 calc(var(--desk-pad) + 82px) 0 var(--desk-pad);padding:8px 0}
+#overview-widgets .desk-recent ol{display:flex;flex-wrap:wrap;list-style:none;margin:0;padding:0;font:550 13px/20px Inter,Arial,sans-serif;font-variant-numeric:tabular-nums}
+#overview-widgets .desk-recent li{display:inline-flex;align-items:center;white-space:nowrap}
+#overview-widgets .desk-recent li+li::before{content:'';width:2px;height:2px;background:#65656c;margin:0 7px;border-radius:50%}
+#overview-widgets [data-sign=gain]{color:#9bd4b7!important}#overview-widgets [data-sign=loss]{color:#eda4ad!important}
+#overview-widgets .desk-summary-foot details{position:static!important;max-width:none!important;padding:0!important;margin:0!important;border:0!important;background:none!important;box-shadow:none!important}
+#overview-widgets .desk-summary-foot summary{list-style:none!important;cursor:pointer;position:absolute;top:11px;right:var(--desk-pad);width:max-content;display:flex;align-items:center;gap:6px;min-height:28px;padding:0 10px!important;border:1px solid #414247!important;border-radius:7px!important;background:transparent!important;color:var(--desk-muted);font:500 12px/1 Inter,Arial,sans-serif}
+#overview-widgets summary::-webkit-details-marker{display:none}#overview-widgets :is(summary,button,svg):focus-visible{outline:2px solid #a9c6ff!important;outline-offset:2px!important}
+#overview-widgets .astra-metric-details[open]{padding-bottom:10px!important}
+#overview-widgets .astra-metric-explanations{display:grid!important;grid-template-columns:var(--desk-cols)!important;gap:0!important;margin:0!important;padding:11px 0!important;border:0!important;border-top:1px solid var(--desk-rule)!important;background:none!important;max-width:none!important}
+#overview-widgets .astra-metric-explanations>div{display:grid;grid-template-columns:minmax(0,1fr)!important;align-content:start;gap:4px;padding:2px var(--desk-pad)!important;min-width:0;border:0!important}
+#overview-widgets .astra-metric-explanations dt{font:500 12px/1.3 Inter,Arial,sans-serif;color:#eceef1}#overview-widgets .astra-metric-explanations dd{margin:0;min-block-size:2lh;overflow-wrap:anywhere;color:var(--desk-muted);font:400 12px/1.45 Inter,Arial,sans-serif}
+#overview-widgets .astra-average-strip{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:0!important;margin:0!important;padding:0!important;border:0!important;border-top:1px solid var(--desk-rule)!important}
+#overview-widgets .astra-average-cell{display:flex!important;flex-flow:row wrap!important;align-items:center!important;justify-content:flex-start!important;gap:6px 12px!important;min-width:0;padding:10px var(--desk-pad)!important}
+#overview-widgets .astra-average-cell+.astra-average-cell{border-left:1px solid var(--desk-rule)!important}
+#overview-widgets .astra-average-cell .astra-stat-label{margin:0!important;font-size:12px!important}#overview-widgets .astra-average-cell .astra-stat-value{margin:0!important;font-size:14px!important}
+#overview-widgets #equity-curve{display:block;align-self:start;padding:14px clamp(13px,1.55vw,22px) 0!important;scroll-margin-top:76px;min-height:0!important;overflow:visible!important}
+#equity-curve>.astra-panel-heading{flex-flow:row nowrap!important;text-align:left!important;padding:0 0 12px!important;margin:0!important}
+#equity-curve .astra-chart-note{position:static!important;display:flex;justify-content:flex-end;align-items:center;flex-wrap:wrap;gap:2px 8px!important;padding:0!important;margin:0!important;border:0;font:500 12px/1.35 Inter,Arial,sans-serif!important;color:var(--desk-muted)!important;text-align:right}
+#equity-curve .dashboard-review-range{display:flex!important;flex-wrap:wrap!important;align-items:center;justify-content:space-between!important;gap:0 10px;margin:0!important;padding:12px 0!important;border:0!important}
+#equity-curve .dashboard-range-controls{display:flex!important;justify-content:space-between;flex:none;gap:4px!important;max-width:100%;width:auto!important;padding:0!important;margin:0!important;border:0!important;background:none!important}
+#equity-curve .dashboard-range-controls button{font:500 13px/1 Inter,Arial,sans-serif!important;min-height:30px!important;height:auto!important;padding:0 11px!important;border:0!important;border-radius:999px!important;color:var(--desk-muted)!important;background:none!important;touch-action:manipulation;white-space:nowrap}
+#equity-curve .dashboard-range-controls button[aria-pressed=true]{color:#f6f7f8!important;background:#29292c!important}
+#equity-curve .dashboard-range-controls button:hover{background:#202124!important;color:white!important}
+#equity-curve .dashboard-review-period{display:flex;flex-direction:column;flex:1;min-width:175px;align-items:flex-end;justify-content:center;gap:0;min-block-size:3.5em;box-sizing:border-box;margin:0!important;color:var(--desk-muted);font:500 12px/1.35 Inter,Arial,sans-serif!important;text-align:right}
+#equity-curve .dashboard-review-period small{font:400 11px/1.35 Inter,Arial,sans-serif;color:var(--desk-muted)}
+/* The unavailable message occupies the same plot and legend slots without
+   rendering a fictitious zero line, currency axis or inspectable trade. */
+#equity-curve .desk-unavailable-chart{container-type:inline-size}
+#equity-curve .desk-unavailable-chart .desk-curve-empty{min-height:calc(203px * .875);margin:0}
+@container (width < 420px){#equity-curve .desk-unavailable-chart .desk-curve-empty{min-height:calc(203px * .9)}}
+#overview-widgets .astra-stat-value small{font-size:14px;font-weight:500}
+#equity-curve .desk-curve-empty{display:grid;place-items:center;min-height:220px;color:var(--desk-muted);font:400 13px/1.4 Inter,Arial,sans-serif}
+#equity-curve .astra-chart-main{position:relative;margin:0!important;padding:0!important}#equity-curve .astra-chart-svg{display:block;width:100%;height:auto!important;min-height:0!important;max-height:none!important}
+#equity-curve .astra-chart-axis{stroke:transparent!important}#equity-curve .astra-chart-grid{stroke:#232326!important}#equity-curve .astra-curve{stroke-width:3px!important}
+#equity-curve .desk-series-won{color:#84a1c5}#equity-curve .desk-series-lost{color:#d48f86}#equity-curve .desk-series-lost path[stroke]{stroke-dasharray:5 4;stroke-linecap:round}
+#equity-curve .desk-legend{display:flex;flex-wrap:wrap;justify-content:center;gap:5px 18px;margin-top:12px;padding:14px 0 15px;border-top:1px solid var(--desk-rule);color:#bec0c6;font:500 12px/1.3 Inter,Arial,sans-serif}
+#equity-curve .desk-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}#equity-curve .desk-legend span::before{content:'';width:17px;height:2px;background:#84a1c5}
+#equity-curve .desk-legend [data-key=net]::before{height:3px;background:#4f7dff}#equity-curve .desk-legend [data-tone=split]::before{background:linear-gradient(90deg,#e57c89 50%,#52c79a 50%)}#equity-curve .desk-legend [data-tone=loss]::before{background:#e57c89}#equity-curve .desk-legend [data-tone=profit]::before{background:#52c79a}#equity-curve .desk-legend [data-key=lost]::before{background:repeating-linear-gradient(90deg,#d48f86 0 4px,transparent 4px 6px)}
+#equity-curve .desk-tip{display:grid;position:absolute;z-index:4;gap:0;box-sizing:border-box;min-width:0;width:195px;max-width:100%;padding:10px 12px;background:#19191b!important;border:1px solid #38383d;border-radius:10px;transform:none!important;box-shadow:0 3px 12px #0003;pointer-events:none;text-align:left;color:#ececee;font:500 12px/1.3 Inter,Arial,sans-serif;font-variant-numeric:tabular-nums}
+#equity-curve .desk-tip :is(.desk-tip-head,.desk-tip-total){display:flex;align-items:center;gap:7px}
+#equity-curve .desk-tip-head b{font-size:14px;color:#eee;overflow-wrap:anywhere}#equity-curve .desk-tip-head small{margin-left:auto}#equity-curve .desk-tip-side{font:550 11px/17px Inter,Arial,sans-serif;padding:0 6px;border-radius:5px}#equity-curve .desk-tip-side.long{background:#173b28;color:#a0ecc2}#equity-curve .desk-tip-side.short{background:#41212a;color:#ffc0ca}
+#equity-curve .desk-tip :is(.desk-tip-meta,.desk-tip-label,.desk-tip-head small,.desk-tip-total span){font:400 11px/15px Inter,Arial,sans-serif;color:#b4b4bd}
+#equity-curve .desk-tip-meta{margin:2px 0 6px}#equity-curve .desk-tip-amount{font:600 20px/24px 'Inter Tight Variable',Inter,Arial,sans-serif!important}#equity-curve .desk-tip-total{margin-top:6px;padding-top:6px;border-top:1px solid #353539;justify-content:space-between}#equity-curve .desk-tip-total b{font:600 13px/17px Inter,Arial,sans-serif;color:#eee}
+/* Reconciled cash may cover All but not the seven-day window. Reserve the
+   optional fee badge, explanation and cash-date line for that account only. */
+#overview-widgets[data-cash-history] [data-astra-stat=pnl] .astra-stat-label{min-block-size:3em}
+#overview-widgets[data-cash-history] [data-astra-stat=pnl] .desk-stat-caption{min-block-size:2lh}
+#overview-widgets[data-cash-history] #equity-curve .dashboard-review-period{min-block-size:5.5em}
+@media(min-width:1180px){#overview-widgets .desk-mini{align-self:center;height:clamp(80px,7vw,116px);margin-top:4px}}
+@media(max-width:700px){
+ #overview-widgets{--desk-cols:repeat(2,minmax(0,1fr));--desk-pad:13px;gap:14px}
+ #overview-widgets .desk-summary-head{padding:12px 0 10px}#overview-widgets .astra-stats-panel .astra-stat-strip{padding-block:13px!important;row-gap:17px!important}
+ #overview-widgets .desk-mini{height:47px;margin-top:6px}#overview-widgets .astra-stat-cell:nth-child(odd)>.desk-mini::before{display:none}
+ #overview-widgets .desk-distribution{gap:4px}#overview-widgets .desk-peak-track{height:7px}
+ #overview-widgets .desk-recent{display:grid;align-content:center;justify-items:start;min-height:58px}#overview-widgets .desk-recent li+li::before{margin-inline:4px}#overview-widgets .desk-summary-foot summary{top:7px;min-height:44px}
+ #overview-widgets .astra-average-cell{flex-flow:column!important;align-items:flex-start!important;gap:4px!important}
+ #overview-widgets #equity-curve{padding-top:12px!important}#equity-curve>.astra-panel-heading{padding-bottom:10px!important}
+ #equity-curve .dashboard-range-controls{width:100%!important}#equity-curve .dashboard-range-controls button{min-height:44px!important;padding:0 clamp(3px,1.5vw,10px)!important;font-size:12px!important}
+ #equity-curve .dashboard-review-period{min-width:0;flex:1 1 100%;flex-direction:row;align-items:baseline;justify-content:flex-start;gap:2px 8px;min-block-size:20px;font-size:11px!important;flex-wrap:wrap;text-align:left}
+ #equity-curve .dashboard-review-period small{font-size:10px}#equity-curve .astra-chart-note{font-size:11px!important}
+ #equity-curve .desk-legend{font-size:11px;gap:5px 12px;margin-top:6px;padding:11px 0 12px}
+}
+@media(max-width:600px){#equity-curve .desk-tip{position:static!important;width:100%;margin:6px 0 0;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'head label' 'meta amt' 'total total';column-gap:10px}#equity-curve .desk-tip-head{grid-area:head}#equity-curve .desk-tip-meta{grid-area:meta;margin:2px 0 0}#equity-curve .desk-tip-amount{grid-area:amt;text-align:right}#equity-curve .desk-tip-label{grid-area:label;text-align:right}#equity-curve .desk-tip-total{grid-area:total}}
+@media(max-width:370px){#equity-curve .desk-legend{column-gap:8px}#equity-curve .desk-legend span{gap:3px}}
+@media(max-width:360px){#overview-widgets .desk-recent ol{font-size:12px;gap:4px}#overview-widgets .desk-recent li+li::before{display:none}}

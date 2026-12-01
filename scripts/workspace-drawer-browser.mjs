@@ -1,8 +1,9 @@
 // Run through the isolated real-App harness: npm run test:workspace-drawer.
-import {readFileSync} from 'node:fs';
 import path from 'node:path';
 const menu='.workspace-menu-dialog';
-const geometry=page=>page.evaluate(()=>Object.fromEntries(['.astra-dashboard','.astra-reference-header','.astra-stats-panel','.astra-chart-panel','.astra-recent-trades','.mini-journal'].map(selector=>{const el=document.querySelector(selector),c=getComputedStyle(el);return [selector,{box:el.getBoundingClientRect().toJSON(),font:c.font,background:c.background,border:c.border,padding:c.padding}];})));
+// The approved title/desk changed; pin the original actionable navigation,
+// not an obsolete whole-screen image containing unrelated dashboard widgets.
+const navInventory=page=>page.locator('.workspace-menu-dialog').evaluate(d=>[...d.querySelectorAll('.workspace-brand-button,.astra-rail-account,.workspace-sidebar-link,.cova-profile-trigger')].map(el=>[el.getAttribute('aria-label'),el.getAttribute('data-gooey-key'),el.getAttribute('aria-current')]));
 const settled=page=>page.waitForFunction(()=>!document.querySelector('.workspace-menu-dialog').getAnimations().some(a=>a.playState==='running'||a.playState==='pending'),{},{timeout:3000});
 async function trace(page,action){
  await page.evaluate(()=>{window.__drawerFrames=[];window.__drawerRecording=true;const start=performance.now();function frame(){const el=document.querySelector('.workspace-menu-dialog'),r=el.getBoundingClientRect(),c=getComputedStyle(el);window.__drawerFrames.push({t:performance.now()-start,x:r.x,y:r.y,width:r.width,height:r.height,transform:c.transform,display:c.display,open:el.open,modal:el.matches(':modal'),animations:el.getAnimations().map(a=>({property:a.transitionProperty,duration:a.effect.getTiming().duration,time:a.currentTime}))});if(window.__drawerRecording)requestAnimationFrame(frame);}requestAnimationFrame(frame);});
@@ -14,11 +15,13 @@ export async function runDrawerChecks({open,finish,check,screenshot,report,out})
   let s;try{
    // HEAD assets are rebuilt with HEAD shell AND CSS, same auth/data/clock/flags.
    const baseline=await open({variant:'baseline',width,scenario:'drawer'});
-   const beforeGeometry=await geometry(baseline.page);const before=await screenshot(baseline,'closed');await finish(baseline);
+   const original=await navInventory(baseline.page);await finish(baseline);
    s=await open({width,scenario:'drawer'});const p=s.page,trigger=p.getByRole('button',{name:'Open workspace menu',exact:true});
-   const after=await screenshot(s,'closed');check(s.id+' closed dashboard byte-identical to HEAD',readFileSync(path.join(out,before.replace('.png','-viewport.png'))).equals(readFileSync(path.join(out,after.replace('.png','-viewport.png')))));
-   check(s.id+' closed dashboard geometry and styles identical',JSON.stringify(beforeGeometry)===JSON.stringify(await geometry(p)));
-   if(width<851)continue; // Existing mobile navigation is a separate, unchanged surface.
+   check(s.id+' original workspace destinations, names and active route preserved',JSON.stringify(original)===JSON.stringify(await navInventory(p)));
+   await screenshot(s,'closed');
+   const heading=await p.locator('.astra-header-title h1').boundingBox(), opener=await p.locator('.workspace-menu-trigger:visible,.operator-mobile-menu-toggle:visible').boundingBox();
+   check(s.id+' menu sits immediately left of title',opener.x+opener.width<=heading.x+1&&Math.abs(opener.y+opener.height/2-heading.y-heading.height/2)<4);
+   if(width<851)continue; // Inline mobile navigation is exercised by test:workspace-search.
    await p.emulateMedia({reducedMotion:'no-preference'});
    const opening=await trace(p,()=>trigger.click());report.measurements.push({id:s.id,label:'opening-motion',frames:opening});
    const r=await p.locator(menu).boundingBox();
@@ -51,8 +54,9 @@ export async function runDrawerChecks({open,finish,check,screenshot,report,out})
     for(const shortcut of ['Control+k','Meta+k']){
      await armPause();await trigger.click();await p.waitForFunction(()=>window.__drawerPaused);
      await p.keyboard.press(shortcut);await p.locator('.workspace-search-dialog[open]').waitFor();
-     check(shortcut+' search handoff during entrance leaves one active modal',await p.locator('dialog:modal').count()===1&&await p.locator('.workspace-search-dialog').evaluate(d=>d.contains(document.activeElement)));
+     check(shortcut+' inline finder during entrance leaves only drawer modal',await p.locator('dialog:modal').count()===1&&await p.locator('.workspace-search-dialog').evaluate(d=>d.closest('.workspace-menu-dialog')?.matches(':modal')&&d.contains(document.activeElement)));
      await p.locator(menu).evaluate(d=>d.getAnimations().forEach(a=>a.play()));await settled(p);await p.keyboard.press('Escape');
+     await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-search-trigger-drawer'));await p.keyboard.press('Escape');await settled(p);
      await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-menu-trigger'));
     }
     for(const name of ['Settings','Edit profile'])for(const shortcut of ['Control+k','Meta+k']){
@@ -70,7 +74,7 @@ export async function runDrawerChecks({open,finish,check,screenshot,report,out})
     }
     for(const w of [1280,1279,851]){await trigger.click();await settled(p);await p.setViewportSize({width:w,height:1000});check('drawer remains open above mobile breakpoint '+w,await p.locator(menu).evaluate(d=>d.open));await p.keyboard.press('Escape');await settled(p);}
     await trigger.click();await settled(p);await p.setViewportSize({width:850,height:1000});await settled(p);
-    check('850 breakpoint releases modal and focuses mobile trigger',await p.evaluate(()=>!document.querySelector('dialog:modal')&&document.activeElement===document.querySelector('.workspace-top-header .operator-mobile-menu-toggle')&&getComputedStyle(document.body).overflow!=='hidden'));
+    check('850 breakpoint releases modal and focuses mobile trigger',await p.evaluate(()=>!document.querySelector('dialog:modal')&&document.activeElement===document.querySelector('.workspace-mobile-menu-host .operator-mobile-menu-toggle')&&getComputedStyle(document.body).overflow!=='hidden'));
     await p.setViewportSize({width:1440,height:480});await trigger.click();await settled(p);
     for(const name of ['Accounts','Risk Desk','Insights','Limits','Passport','Profile menu']){
      const b=p.locator(menu).getByRole('button',{name,exact:true});await b.scrollIntoViewIfNeeded();check('480px short drawer '+name+' reachable',await b.evaluate(b=>{const r=b.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.top>=0&&r.bottom<=innerHeight&&(hit===b||b.contains(hit));}));

@@ -38,8 +38,17 @@ export function readWorkspaceSearchJournals(owner: string, accounts: readonly st
 export type SearchJournal = { account: string; date: string; note: string; tradeId: string | null };
 export type SearchSnapshot = { owner: string; trades: readonly Trade[]; names: Record<string, string>; journals: readonly SearchJournal[] };
 type SearchBase = { key: string; title: string; context: string; text: string; searchText: string };
+export const deskSearchTargets = {
+  add: {kind:'Action',title:'Add trade',context:'Log a trade',selector:'.astra-add-trade',aliases:'new manual entry'},
+  import: {kind:'Action',title:'Import trades',context:'Manage trade history',selector:'.astra-import-action',aliases:'upload csv update trades'},
+  summary: {kind:'Section',title:'Trade summary',context:'Review trading statistics',selector:'#desk-summary-title',aliases:'win rate profit statistics'},
+  equity: {kind:'Section',title:'Equity curve',context:'Review the account curve',selector:'#astra-equity-title',aliases:'chart pnl net timeline'},
+  recent: {kind:'Section',title:'Recent trades',context:'Review the trade ledger',selector:'#astra-recent-title',aliases:'history ledger'},
+  score: {kind:'Section',title:'Cova Score',context:'Explore trading factors',selector:'.fx-head h2',aliases:'risk score breakdown'},
+} as const;
+export type DeskTarget = keyof typeof deskSearchTargets;
 export type WorkspaceSearchResult = SearchBase & (
-  { kind: 'Page'; section: Section } | { kind: 'Trade'; trade: Trade; account: string } | { kind: 'Journal note'; journal: SearchJournal }
+  { kind: 'Action' | 'Section'; target: DeskTarget } | { kind: 'Page'; section: Section } | { kind: 'Trade'; trade: Trade; account: string } | { kind: 'Journal note'; journal: SearchJournal }
 );
 const pages: {section: Section; title: string; aliases: string}[] = [
   { section: 'dashboard', title: 'Risk Desk', aliases: 'dashboard overview results performance trades history journal calendar daily notes equity drawdown' },
@@ -60,12 +69,16 @@ function uniqueItems<T>(items: readonly T[], key: (item: T) => string): {item: T
   }
   return [...values].flatMap(([id, variants]) => [...variants].map(([content, item]) => ({item, key: variants.size === 1 ? id : JSON.stringify([id,content])})));
 }
-export function buildWorkspaceSearchIndex(snapshot: SearchSnapshot, owner: string): WorkspaceSearchResult[] {
+export function buildWorkspaceSearchIndex(snapshot: SearchSnapshot, owner: string, targets: readonly DeskTarget[] = []): WorkspaceSearchResult[] {
   if (!owner.trim() || snapshot.owner !== owner) return [];
-  const result: WorkspaceSearchResult[] = pages.map(page => ({kind:'Page',key:`page:${page.section}`,title:page.title,section:page.section,context:'Workspace page',text:page.aliases,searchText:normalize(`${page.title} ${page.aliases}`)}));
+  const result: WorkspaceSearchResult[] = pages.map(page => ({kind:'Page',key:`page:${page.section}`,title:page.title,section:page.section,context:({coach:'Review trading patterns',rules:'Set loss and size limits',dashboard:'Return to the overview',import:'Manage accounts and imports',passport:'Review your trading record'} as Partial<Record<Section,string>>)[page.section] || 'Workspace page',text:page.aliases,searchText:normalize(`${page.title} ${page.aliases}`)}));
+  for (const target of targets) {
+    const {kind,title,context,aliases} = deskSearchTargets[target];
+    result.push({kind,key:`desk:${target}`,target,title,context,text:'',searchText:normalize(`${title} ${context} ${aliases}`)});
+  }
   for (const {item: trade, key} of uniqueItems(snapshot.trades, row => JSON.stringify([tradeAccountKey(row), row.id]))) {
     const account = tradeAccountKey(trade), title = `${trade.market} · ${trade.setup || 'No setup'}`;
-    const context = `${accountLabel(account, snapshot.names)} · ${trade.date}`;
+    const context = `${accountLabel(account, snapshot.names)} · ${trade.date} · ${trade.side}`;
     const timestamps = trade.source?.provider === 'Tradovate' ? `${trade.source.openedAt || ''} ${trade.source.closedAt || ''}` : '';
     result.push({kind:'Trade',key:'trade:'+key,title,context,text:trade.notes,trade,account,searchText:normalize(`${title} ${context} ${trade.side} ${account} ${timestamps} ${trade.notes}`)});
   }
@@ -75,13 +88,23 @@ export function buildWorkspaceSearchIndex(snapshot: SearchSnapshot, owner: strin
   }
   return result;
 }
-export function searchWorkspace(index: readonly WorkspaceSearchResult[], query: string): WorkspaceSearchResult[] {
+// Match ledger chronology: prefer the recorded close, falling back to the trade date.
+function closeTime(trade: Trade) {
+  const closed = trade.source?.provider === 'Tradovate' && trade.source.closedAt ? Date.parse(trade.source.closedAt) : NaN;
+  return Number.isFinite(closed) ? closed : Date.parse(trade.date);
+}
+export function searchWorkspace(index: readonly WorkspaceSearchResult[], query: string, section?: Section): WorkspaceSearchResult[] {
   const text = normalize(query);
-  if (!text) return index.filter(item => item.kind === 'Page');
+  if (!text) {
+    const recent = index.filter(item => item.kind === 'Trade').sort((a,b) => closeTime(b.trade) - closeTime(a.trade) || a.key.localeCompare(b.key)).slice(0, 2);
+    const destinations = ['coach','rules','dashboard'].filter(route => route !== section).flatMap(route => index.filter(item => item.kind === 'Page' && item.section === route));
+    return [...recent, ...destinations];
+  }
   const tokens = [...new Set(text.split(' '))];
   const score = (item: WorkspaceSearchResult) => (normalize(item.title) === text ? 100 : 0) + (item.kind === 'Page' ? 30 : 0) + (tokens.every(token => normalize(item.title).includes(token)) ? 10 : 0);
+  const date = (item: WorkspaceSearchResult) => item.kind === 'Trade' ? item.trade.date : item.kind === 'Journal note' ? item.journal.date : '';
   return index.filter(item => tokens.every(token => item.searchText.includes(token)))
-    .map(item => ({item, score: score(item)})).sort((a,b) => b.score - a.score || (a.item.kind !== 'Page' && b.item.kind !== 'Page' ? (b.item.kind === 'Trade' ? b.item.trade.date : b.item.journal.date).localeCompare(a.item.kind === 'Trade' ? a.item.trade.date : a.item.journal.date) : 0))
+    .map(item => ({item, score: score(item)})).sort((a,b) => b.score - a.score || date(b.item).localeCompare(date(a.item)))
     .map(({item}) => item);
 }
 

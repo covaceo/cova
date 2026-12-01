@@ -1,7 +1,7 @@
 import type { Trade } from './risk';
 type Entry = { contract?: string; id: string; at: string; deltaCents: number; balanceCents: number; category: 'fee' | 'trade' | 'funding'; type: string; currency: 'USD' };
 export type Cash = { status: 'reconciled'; version: 1; accountId: string; currency: 'USD'; window: { startDate: string; endDate: string }; asOf: string; basis: string; grossCents: number; feeCents: number; netCents: number; nonTradingCents: number; openingBalanceCents: number | null; closingBalanceCents: number | null; entries: Entry[] };
-export type CashSummary = { status: 'unavailable'; reason: string } | { status: 'available'; netCents: number; feeCents: number; grossCents: number; asOf: string; startDate: string; endDate: string; points: { label: string; value: number }[] };
+export type CashSummary = { status: 'unavailable'; reason: string } | { status: 'available'; netCents: number; feeCents: number; grossCents: number; asOf: string; startDate: string; endDate: string; points: { label: string; value: number; deltaCents: number; cumulativeCents: number }[] };
 const active = () => localStorage.getItem('cova-active-storage-identity-v1') || '';
 const key = (owner: string, account: string) => `cova-broker-cash-v1:${account}:${owner}`;
 const normalized = (owner: string) => encodeURIComponent(owner.trim().toLowerCase());
@@ -76,17 +76,26 @@ export function brokerCashSummary(trades: Trade[], range: 'all'|'today'|'week'):
     const end=range==='all'?cash.window.endDate:new Date(Date.parse(latest+'T00:00:00Z')+86400000).toISOString().slice(0,10);
     if(start<cash.window.startDate || end>cash.window.endDate)return unavailable;
     const entries=cash.entries.filter(e=>e.at.slice(0,10)>=start && e.at.slice(0,10)<end && e.category!=='funding');
-    const grossCents=entries.filter(e=>e.category==='trade').reduce((a,e)=>a+e.deltaCents,0),feeCents=entries.filter(e=>e.category==='fee').reduce((a,e)=>a+e.deltaCents,0);
+    // Keep every reported subtotal inside the exact numeric minor-unit range.
+    const add = (a: number, b: number) => {
+      const sum = a + b;
+      if (!Number.isSafeInteger(sum)) throw Error('Cash exceeds supported minor-unit range');
+      return sum;
+    };
+    const grossCents=entries.filter(e=>e.category==='trade').reduce((a,e)=>add(a,e.deltaCents),0),feeCents=entries.filter(e=>e.category==='fee').reduce((a,e)=>add(a,e.deltaCents),0);
     // Cash rows are accounting movements, not trades. Collapse to observed UTC
     // days without allocating fees to fills or inventing funding/idle-day points.
     const dailyCents = new Map<string, number>();
     for (const entry of entries) {
       const day = entry.at.slice(0, 10);
-      dailyCents.set(day, (dailyCents.get(day) ?? 0) + entry.deltaCents);
+      dailyCents.set(day, add(dailyCents.get(day) ?? 0, entry.deltaCents));
     }
     let equityCents = 0;
-    const points = [...dailyCents].map(([label, deltaCents]) => ({ label, value: (equityCents += deltaCents) / 100 }));
-    return {status:'available',grossCents,feeCents,netCents:grossCents+feeCents,asOf:cash.asOf,startDate:start,endDate:end,points};
+    const points = [...dailyCents].map(([label, deltaCents]) => {
+      equityCents = add(equityCents, deltaCents);
+      return {label, value: equityCents / 100, cumulativeCents: equityCents, deltaCents};
+    });
+    return {status:'available',grossCents,feeCents,netCents:add(grossCents,feeCents),asOf:cash.asOf,startDate:start,endDate:end,points};
   } catch {return unavailable;}
 }
 

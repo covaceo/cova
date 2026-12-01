@@ -1,5 +1,6 @@
 import { useEffect,useRef,useState } from 'react';
 import { X } from 'lucide-react';
+import { ManualMarketField } from './ManualMarketField';
 import { accountDisplayName, readAccountNames } from '../lib/accountNames';
 import type { ManualTradeDraft } from '../lib/manualTrades';
 export type AddManualTrade=(draft:ManualTradeDraft,account:string)=>string|null;
@@ -12,7 +13,7 @@ export function ManualTradeDialog({accounts,selected,onSave,onClose,owner=""}:{o
  <form onSubmit={e=>{e.preventDefault();const data=new FormData(e.currentTarget);const draft=Object.fromEntries(['date','market','side','contracts','entry','exit','pnl','risk','setup','notes'].map(k=>[k,String(data.get(k)||'')])) as ManualTradeDraft;const message=save.current(draft,account);if(message)setError(message);else onClose();}}>
  <label>Account<select aria-label="Manual trade account" required value={account} onChange={e=>setAccount(e.target.value)}><option value="" disabled>Choose account</option>{accounts.map(a=><option key={a} value={a}>{accountDisplayName(a,readAccountNames(owner))}</option>)}</select></label>
  <div className="manual-trade-fields">
- <label>Date<input name="date" type="date" required/></label><label>Symbol<input name="market" placeholder="MNQ" maxLength={20} required/></label>
+ <label>Date<input name="date" type="date" required/></label><ManualMarketField/>
  <label>Side<select name="side"><option>Long</option><option>Short</option></select></label><label>Quantity<input name="contracts" type="number" min="1" max="100000" step="1" required/></label>
  <label>Entry price<input name="entry" type="number" step="any" required/></label><label>Exit price<input name="exit" type="number" step="any" required/></label>
  <label>Net P&amp;L ($)<input name="pnl" type="number" step="0.01" placeholder="-50.00 or 100.00" required/></label><label>Planned risk ($, optional)<input name="risk" type="number" step="0.01" min="0"/></label>

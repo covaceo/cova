@@ -75,11 +75,13 @@ export async function runVisualChecks({open,finish,check,screenshot,ask,report,o
      check('Short menu last destination reachable',await nav.getByRole('button',{name:'Passport',exact:true}).evaluate(el=>{const r=el.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;}));
      await nav.getByRole('button',{name:'Close workspace menu',exact:true}).click();await p.setViewportSize({width:1536,height:1024});
      await trigger.click();await p.keyboard.press('Control+k');await p.locator('.workspace-search-dialog[open]').waitFor();
-     check('Menu keyboard search handoff',true);await p.keyboard.press('Escape');
+     check('Menu keyboard search stays in drawer',await nav.getByRole('combobox',{name:'Search workspace'}).isVisible());await p.keyboard.press('Escape');
+     await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-search-trigger-drawer'));await p.keyboard.press('Escape');
      await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-menu-trigger'));
      check('Search restores visible menu trigger',await trigger.evaluate(el=>el===document.activeElement));
      await trigger.click();await p.keyboard.press('Meta+k');await p.locator('.workspace-search-dialog[open]').waitFor();
-     check('Menu Meta keyboard search handoff',true);await p.keyboard.press('Escape');
+     check('Menu Meta keyboard search stays in drawer',await nav.getByRole('combobox',{name:'Search workspace'}).isVisible());await p.keyboard.press('Escape');
+     await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-search-trigger-drawer'));await p.keyboard.press('Escape');
      await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-menu-trigger'));
      for(const name of ['Settings','Edit profile'])for(const shortcut of ['Control+k','Meta+k']){
       const label=name+' '+shortcut;
@@ -104,7 +106,7 @@ export async function runVisualChecks({open,finish,check,screenshot,ask,report,o
       await p.waitForFunction(()=>document.activeElement===document.querySelector('.workspace-menu-dialog .cova-profile-trigger'));
       check(label+' Escape closes child only and restores profile focus',await nav.isVisible()&&await p.locator('dialog:modal').count()===1);
       await p.keyboard.press('Escape');await nav.waitFor({state:'hidden'});
-      check(label+' final Escape releases page and phone focus',await p.evaluate(()=>!document.querySelector('dialog:modal')&&getComputedStyle(document.body).overflow!=='hidden'&&document.activeElement===document.querySelector('.workspace-top-header .operator-mobile-menu-toggle')&&document.activeElement.checkVisibility()));
+      check(label+' final Escape releases page and phone focus',await p.evaluate(()=>!document.querySelector('dialog:modal')&&getComputedStyle(document.body).overflow!=='hidden'&&document.activeElement===document.querySelector('.operator-mobile-menu-toggle')&&document.activeElement.checkVisibility()));
       await p.setViewportSize({width:1536,height:1024});
       await launcher.scrollIntoViewIfNeeded();
       check(label+' dashboard hit testing restored',await launcher.evaluate(el=>{const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return hit===el||el.contains(hit);}));
@@ -116,7 +118,7 @@ export async function runVisualChecks({open,finish,check,screenshot,ask,report,o
      check('Breakpoint nested Escape closes settings first',await nav.isVisible()&&!await p.getByRole('dialog',{name:'Settings',exact:true}).count());
      await p.keyboard.press('Escape');await p.waitForTimeout(100);
      check('Menu breakpoint restores page scrolling after child closes',await p.evaluate(()=>!document.querySelector('dialog[open]')&&getComputedStyle(document.body).overflow!=='hidden'));
-     check('Breakpoint close restores visible phone navigation focus',await p.locator('.workspace-top-header .operator-mobile-menu-toggle').evaluate(el=>el===document.activeElement&&el.checkVisibility()));
+     check('Breakpoint close restores visible phone navigation focus',await p.locator('.operator-mobile-menu-toggle').evaluate(el=>el===document.activeElement&&el.checkVisibility()));
      await p.setViewportSize({width:1536,height:1024});
     }
    }

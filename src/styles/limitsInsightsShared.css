@@ -1,3 +1,4 @@
+@import "./deskWorkspacePages.css";
 /* Workspace design: Risk Desk's measured type and control tokens, only on these two screens. */
 .oa-dashboard-app .li-page {
  --li-ink:#f0f3fa; --li-muted:#aab4c3; --li-surface:rgba(12,17,28,.28); --li-edge:rgba(125,148,180,.12); --li-focus:#92b7ff;
