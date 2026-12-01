@@ -18,6 +18,8 @@ const presentationSeams = {
     ]
   ],
   "src/components/ManualTradeDialog.tsx": [
+    ["import { ManualMarketField } from './ManualMarketField';\n", ""],
+    ["<ManualMarketField/>", '<label>Symbol<input name="market" placeholder="MNQ" maxLength={20} required/></label>'],
     [
       " <div className=\"manual-trade-heading\"><button className=\"astra-dialog-close\" type=\"button\" onClick={onClose} aria-label=\"Close Add trade\"><X aria-hidden=\"true\"/></button><h2 id=\"manual-trade-title\">Add trade</h2></div><p>Manual record · USD · never sent to your broker.</p>\n",
       " <button className=\"astra-dialog-close\" type=\"button\" onClick={onClose} aria-label=\"Close Add trade\"><X aria-hidden=\"true\"/></button><h2 id=\"manual-trade-title\">Add trade</h2><p>Manual record · USD · never sent to your broker.</p>\n"

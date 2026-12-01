@@ -124,3 +124,47 @@
   #cova-workspace-search, #cova-workspace-search * { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
   #root .oa-dashboard-app .workspace-search-trigger .workspace-search-chevron { transition:none; transform:none; }
 }
+
+/* Keep the released drawer and compact mobile navigation, moving only the
+   corresponding menu opener to the start of the current page heading. */
+.workspace-mobile-menu-host, [data-workspace-finder-slot]:empty { display:none; }
+.workspace-menu-trigger, .workspace-mobile-menu-host { order:-1; }
+@media(max-width:850px) {
+  #root :is(.workspace-page-title,.astra-header-title):has(.workspace-mobile-menu-host) { display:flex!important; align-items:center; gap:8px; min-width:0; }
+  #root .workspace-mobile-menu-host { display:flex; flex:none; }
+  #root .workspace-mobile-menu-host button.operator-mobile-menu-toggle { display:inline-flex!important; align-items:center; justify-content:center; width:44px!important; height:44px!important; min-height:44px!important; padding:10px!important; margin:0; background:transparent!important; border:0!important; border-radius:8px!important; box-shadow:none!important; }
+  #root .workspace-mobile-menu-host button::before,#root .workspace-mobile-menu-host button::after { display:none!important; }
+  #root .workspace-mobile-menu-host svg { width:22px; height:22px; }
+  #root .workspace-mobile-menu-host button:focus-visible { outline:2px solid #98b8ff!important; outline-offset:-3px; }
+}
+@media(max-width:340px) { #root .astra-header-title:has(.workspace-mobile-menu-host) h1 { font-size:25px!important; } }
+#cova-workspace-search[data-finder-mode]:not([data-finder-mode="detail"]) {
+  display:flex; flex-direction:column; inset:auto; margin:0; padding:0; box-sizing:border-box; overflow:hidden; z-index:1200;
+  border:1px solid #39393e; border-radius:12px; background:#151517; color:#eeeef1; box-shadow:0 14px 48px #0008; font:400 14px/1.35 Inter,Arial,sans-serif;
+}
+#cova-workspace-search[data-finder-mode="floating"] {position:fixed;}
+#cova-workspace-search[data-finder-mode="inline"] {position:static; width:100%; max-width:100%; max-height:min(280px,36dvh); box-shadow:none!important; animation:none;}
+[data-workspace-finder-slot]:not(:empty) {display:block;min-width:0; flex:0 0 auto; margin:3px 0 5px;}
+#root .workspace-sidebar:has([data-finder-mode="inline"]) {overflow-y:auto!important;overscroll-behavior:contain;}
+#root .workspace-sidebar:has([data-finder-mode="inline"]) .workspace-search-trigger-drawer {margin-bottom:0;}
+#cova-workspace-search:not([data-finder-mode="detail"]) .workspace-search-field {margin:0 12px; padding:0; min-height:48px; gap:10px; border:0; border-bottom:1px solid #37373c; border-radius:0; box-shadow:none; background:transparent;}
+#cova-workspace-search:not([data-finder-mode="detail"]) .workspace-search-field:focus-within {border-color:#839cc7;}
+#cova-workspace-search .workspace-search-field input {padding:0!important; height:44px;}
+#cova-workspace-search .workspace-search-results {padding:0 6px 6px;}
+#cova-workspace-search .workspace-search-group-label {padding:12px 8px 5px;color:#b0b2bb;font:550 11px/15px Inter,Arial,sans-serif; text-transform:none; letter-spacing:0;}
+#cova-workspace-search .workspace-search-results [role="option"][data-active] {background:#25282d;}
+#cova-workspace-search .workspace-search-results [role="option"] {padding:8px;}
+#cova-workspace-search .workspace-search-meta {color:#b5b7bf;}
+#cova-workspace-search:not([data-finder-mode="detail"]) :is(.workspace-search-count,.workspace-search-help) {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;margin:0;padding:0;}
+#cova-workspace-search .workspace-search-result-heading small {font-variant-numeric:tabular-nums;max-width:45%;overflow-wrap:anywhere;}
+#cova-workspace-search [data-sign="1"] {color:#a0d8b8;}
+#cova-workspace-search [data-sign="-1"] {color:#eda4ad;}
+
+/* A mobile profile dialog can outlive a breakpoint. Keep its containing
+   elements rendered until native modality ends; never hide the active dialog. */
+@media(min-width:851px) {
+  #root .workspace-top-header:has(#operator-mobile-menu dialog:modal),
+  #root .workspace-top-header #operator-mobile-menu:has(dialog:modal) { display:contents!important; }
+  #root .workspace-top-header:has(#operator-mobile-menu dialog:modal) :is(.header-layout-row,.header-scroll-veil),
+  #root #operator-mobile-menu:has(dialog:modal) > :not(.cova-profile) { display:none!important; }
+}

@@ -16,17 +16,21 @@ const check=(ok,message)=>{if(!ok)failures.push(message);};
 async function setup(width,height,motion){
  const owner=crypto.randomUUID(),c=await browser.newContext({viewport:{width,height},isMobile:width<=850,hasTouch:true,reducedMotion:motion,...(process.env.MENU_VIDEO==='1'&&width===390&&height===844&&motion==='no-preference'?{recordVideo:{dir:path.join(out,'video'),size:{width,height}}}:{})});
  await c.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.fallback():r.abort());
- await c.route('**/api/**',r=>r.request().url().includes('/api/workspace')?r.fallback():r.request().url().includes('/api/auth/consent')?r.fulfill({json:{accepted:true}}):r.fulfill({status:404,json:{error:'Isolated fixture'}}));
+ await c.route('**/api/**',r=>(new URL(r.request().url()).pathname==='/api/workspace' || (r.request().method()==='GET' && new URL(r.request().url()).pathname==='/api/_lib/tradovate-historical-identity.js'))?r.fallback():r.request().url().includes('/api/auth/consent')?r.fulfill({json:{accepted:true}}):r.fulfill({status:404,json:{error:'Isolated fixture'}}));
  await c.addInitScript(owner=>{if(window.top!==window||location.origin==='null')return;window.__owner=owner;window.__qaSession={user:{id:owner,email:'menu-qa@example.invalid',app_metadata:{plan:'pro'}},access_token:'qa-'+owner};localStorage.setItem('cova-auth-session-v1',JSON.stringify({source:'supabase',userId:owner,providerSessionId:'qa-session',email:'menu-qa@example.invalid',signedInAt:new Date().toISOString()}));},owner);
  // Consent is seeded only in the disposable local SQL fixture; empty account mirrors the reported recording.
  assert.equal((await c.request.post(origin+'/api/workspace',{headers:{Authorization:'Bearer qa-'+owner},data:{owner,action:'consent',disclosure:'workspace-cloud-v1'}})).status(),200);
  const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('response',r=>{if(r.status()>=400&&r.url().startsWith(origin+'/')&&/\.(?:css|js|mjs|png|webp|woff2|svg)(?:\?|$)/.test(r.url()))errors.push('Essential asset '+r.status()+' '+r.url());});
- await p.goto(origin+'/#dashboard',{waitUntil:'domcontentloaded'});await p.locator('.astra-dashboard').waitFor({timeout:25000});await p.locator('[data-toast-kind="sign-in"]').waitFor({state:'hidden',timeout:10000});await p.evaluate(()=>document.fonts.ready);
+ await p.goto(origin+'/#dashboard',{waitUntil:'domcontentloaded'});try {await p.locator('.astra-dashboard').waitFor({timeout:25000});} catch(error) {await writeFile(path.join(out,'startup.json'),JSON.stringify({url:p.url(),body:await p.locator('body').innerText(),errors},null,2));throw error;}await p.locator('[data-toast-kind="sign-in"]').waitFor({state:'hidden',timeout:10000});await p.evaluate(()=>document.fonts.ready);
  await p.waitForFunction(()=>getComputedStyle(document.querySelector('.workspace-top-header')).opacity==='1');
  return {p,c,owner};
 }
 async function measure(p){return p.evaluate(()=>{const h=document.querySelector('.workspace-top-header'),m=document.querySelector('#operator-mobile-menu'),title=document.querySelector('.astra-title h1'),s=m&&getComputedStyle(m);return {width:innerWidth,visibleWidth:visualViewport.width,overflow:document.documentElement.scrollWidth-innerWidth,header:JSON.parse(JSON.stringify(h.getBoundingClientRect())),titleTop:title?.getBoundingClientRect().top,menu:m?{rect:JSON.parse(JSON.stringify(m.getBoundingClientRect())),opacity:+s.opacity,transition:s.transitionProperty,position:s.position,transform:s.transform,radius:s.borderRadius,background:s.backgroundColor,scrollHeight:m.scrollHeight,clientHeight:m.clientHeight}:null};});}
-async function tap(p){const b=await p.getByRole('button',{name:'Toggle menu',exact:true}).boundingBox();await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);}
+async function tap(p){
+ const trigger=p.getByRole('button',{name:'Toggle menu',exact:true});
+ if(await trigger.getAttribute('aria-expanded')==='true'){await p.touchscreen.tap(3,3);return;} // Outside the panel and wordmark.
+ await trigger.scrollIntoViewIfNeeded();const b=await trigger.boundingBox();await p.touchscreen.tap(b.x+b.width/2,b.y+b.height/2);
+}
 async function trace(p,label,action){
  await p.evaluate(()=>{window.__menuFrames=[];window.__menuSampling=true;const sample=()=>{if(!window.__menuSampling)return;const h=document.querySelector('.workspace-top-header'),m=document.querySelector('#operator-mobile-menu'),title=document.querySelector('.astra-title h1');window.__menuFrames.push({time:performance.now(),headerBottom:h.getBoundingClientRect().bottom,titleTop:title?.getBoundingClientRect().top,menu:m?{opacity:+getComputedStyle(m).opacity,transform:getComputedStyle(m).transform,top:m.getBoundingClientRect().top}:null});requestAnimationFrame(sample);};sample();});
  await action();await p.waitForTimeout(350);
@@ -34,7 +38,9 @@ async function trace(p,label,action){
 }
 try{
  for(let i=0;i<500&&!log.includes('LOCAL_WORKSPACE_FIXTURE')&&child.exitCode===null;i++)await wait(100);assert(log.includes(origin+'/__workspace'),log);
- for(const[name,engine,opts]of [['chromium',chromium,workspaceBrowserOptions],['webkit',webkit,{}]]){
+ const engines=[['chromium',chromium,workspaceBrowserOptions],['webkit',webkit,{}]];
+ const selected=process.env.MENU_ENGINE?engines.filter(([name])=>name===process.env.MENU_ENGINE):engines;assert(selected.length,'Unknown MENU_ENGINE');
+ for(const[name,engine,opts]of selected){
   browser=await engine.launch({...opts,headless:true});
   const cases=process.env.MENU_QUICK==='1'?[[390,844,'no-preference']]:[[320,568,'no-preference'],[390,844,'no-preference'],[430,932,'no-preference'],[850,650,'no-preference'],[390,400,'no-preference'],[390,844,'reduce'],[851,844,'reduce'],[1440,900,'reduce']];
   for(const[width,height,motion]of cases){

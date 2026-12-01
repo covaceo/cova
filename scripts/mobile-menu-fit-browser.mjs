@@ -37,11 +37,12 @@ try{
   await page.goto(origin+'/#dashboard');await page.locator('.astra-dashboard').waitFor().catch(async e=>{writeFileSync(path.join(out,mode,'boot-error.txt'),await page.locator('body').innerText());await page.screenshot({path:path.join(out,mode,'boot-error.png')});throw e;});await page.evaluate(()=>document.fonts.ready);await page.locator('.cova-sign-in-toast-surface').waitFor({state:'hidden'});await page.waitForTimeout(150);
   const mobile=width<=850;
   if(mobile){await page.getByRole('button',{name:'Toggle menu',exact:true}).click();await page.waitForTimeout(250);}
+  if(!mobile && await page.getByRole('button',{name:'Open workspace menu',exact:true}).isVisible())await page.getByRole('button',{name:'Open workspace menu',exact:true}).click();
   const profile=page.locator('.cova-profile-trigger:visible');await profile.waitFor();
   if(mobile){
    const rows=await page.locator('#operator-mobile-menu > .operator-mobile-menu-link').evaluateAll((els,fn)=>els.map(el=>eval(`(${fn})`)(el)),geometry.toString());
    measurements.push({width,height,state:'navigation',rows});
-   check(`${width}x${height} navigation rows >=44px, left aligned, unboxed`,rows.length===4&&rows.every(r=>r.height>=44&&r.justify!=='center'&&(r.border.startsWith('0px')||r.border.includes('rgba(0, 0, 0, 0)'))),rows);
+   check(`${width}x${height} navigation rows >=44px, left aligned, unboxed`,rows.length===(mode==='before'?4:5)&&rows.every(r=>r.height>=44&&r.justify!=='center'&&(r.border.startsWith('0px')||r.border.includes('rgba(0, 0, 0, 0)'))),rows);
    check(`${width}x${height} menu rows have breathing space`,rows.slice(1).every((r,i)=>r.y-rows[i].bottom>=3));
    await page.screenshot({path:path.join(out,mode,`${width}x${height}-nav.png`)});
   }
@@ -66,7 +67,7 @@ try{
   check(`${width}x${height} ArrowDown enters menu`,await page.evaluate(()=>document.activeElement?.textContent?.trim()==='Edit profile'));
   await page.keyboard.press('End');check(`${width}x${height} End focuses Sign out`,await page.evaluate(()=>document.activeElement?.textContent?.trim()==='Sign out'));
   await page.keyboard.press('Home');await page.keyboard.press('Enter');
-  const dialog=page.locator('dialog[open]');await dialog.waitFor();
+  const dialog=page.locator('.cova-profile-dialog[open]');await dialog.waitFor();
   check(`${width}x${height} actual editable profile opens`,await dialog.locator('#cova-username').isEnabled()&&await dialog.locator('#cova-username').inputValue()==='menu_review');
   const fits=async()=>dialog.evaluate(el=>{const r=el.getBoundingClientRect();return r.x>=0&&r.right<=innerWidth&&r.y>=0&&r.bottom<=innerHeight&&el.scrollWidth<=el.clientWidth;});
   check(`${width}x${height} editor fits viewport`,await fits());await page.screenshot({path:path.join(out,mode,`${width}x${height}-editor.png`)});
@@ -91,7 +92,7 @@ try{
     await page.getByRole('button',{name:'Toggle menu',exact:true}).click();
     const current=page.locator('#operator-mobile-menu > [aria-current="page"]');check(`${width}x${height} ${label} current state`,await current.count()===1&&await current.innerText()===label);
     check(`${width}x${height} ${label} current visual distinction`,await current.evaluate(el=>{const peer=el.parentElement.querySelector('.operator-mobile-menu-link:not([aria-current])');return getComputedStyle(el).backgroundColor!==getComputedStyle(peer).backgroundColor;}));
-    await page.getByRole('button',{name:'Toggle menu',exact:true}).click();
+    await page.keyboard.press('Escape');await page.locator('#operator-mobile-menu').waitFor({state:'detached'});
    }
    await page.getByRole('button',{name:'Toggle menu',exact:true}).click();await page.locator('#operator-mobile-menu .cova-profile-trigger').click();
    const panel=page.locator('#operator-mobile-menu');

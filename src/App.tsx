@@ -165,6 +165,7 @@ export default function App() {
 function TradingApp() {
   const [section, setSection] = useHashSection();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileMenuHost, setMobileMenuHost] = useState<HTMLSpanElement | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | "pricing-pro" | null>(null);
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadAuthSession());
   const authSessionRef = useRef(authSession);
@@ -1468,6 +1469,7 @@ function TradingApp() {
         section={section}
         go={go}
         openAuth={openAuth}
+        workspaceMenuHost={workspaceSync.hasWorkspace && workspaceSync.allowEdit ? mobileMenuHost : null}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
         authSession={authSession}
@@ -1503,7 +1505,7 @@ function TradingApp() {
       <main className="relative z-10">
         {isProtectedSection(section) ? (
           isSignedIn ? (
-            <WorkspaceShell searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
+            <WorkspaceShell setMobileMenuHost={setMobileMenuHost} closeMobileMenu={() => setMobileOpen(false)} searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
               <WorkspaceSyncPanel sync={workspaceSync} />
               {workspaceSync.hasWorkspace && <div {...(!workspaceSync.allowEdit ? { inert: '' } as any : {})} aria-busy={!workspaceSync.allowEdit}>
               {tradeAccounts.some(account => account !== "local") && section !== "oauth" && section !== "dashboard" && section !== "rules" && section !== "coach" && section !== "passport" && section !== "import" && (

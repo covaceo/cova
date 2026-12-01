@@ -357,18 +357,17 @@ async function collapsedWorkspace(width, height) {
   await openDashboard(width, height);
   const chrome = await evaluate(`(() => {
     const visible = (selector) => { const node = document.querySelector(selector); if (!node) return false; const style = getComputedStyle(node); const rect = node.getBoundingClientRect(); return style.display !== 'none' && rect.width > 0 && rect.height > 0; };
-    return { rail: visible('.workspace-sidebar'), desktop: visible('.workspace-top-header .marketing-header'), brand: visible('.workspace-top-header .header-mobile-brand'), toggle: visible('.workspace-top-header .operator-mobile-menu-toggle') };
+    return { rail: visible('.workspace-sidebar'), desktop: visible('.workspace-top-header .marketing-header'), brand: visible('.workspace-top-header .header-mobile-brand'), toggle: visible('.operator-mobile-menu-toggle') };
   })()`);
   assert.deepEqual(chrome, { rail: false, desktop: false, brand: true, toggle: true }, `${width}px must use only collapsed workspace chrome`);
 
   await evaluate("document.activeElement?.blur()");
-  await press("Tab");
-  await press("Tab");
+  for(let step=0;step<16;step++){await press("Tab");if(await evaluate("document.activeElement?.matches('.operator-mobile-menu-toggle')"))break;}
   await sleep(220);
   const toggleFocus = await evaluate(`(() => { const node = document.activeElement; const style = getComputedStyle(node); return { toggle: node.matches('.operator-mobile-menu-toggle'), focusVisible: node.matches(':focus-visible'), outline: style.outline, boxShadow: style.boxShadow, expanded: node.getAttribute('aria-expanded'), controls: node.getAttribute('aria-controls') }; })()`);
   assert.equal(toggleFocus.toggle, true, `${width}px keyboard order must reach the menu toggle`);
   assert.equal(toggleFocus.focusVisible, true);
-  assert.match(toggleFocus.boxShadow, /rgba\(111, 150, 255, 0\.5\).*3px/);
+  assert.match(toggleFocus.outline, /2px/);
   assert.equal(toggleFocus.expanded, "false");
   assert.equal(toggleFocus.controls, "operator-mobile-menu");
   const toggleRect = await evaluate(`(() => { const rect = document.querySelector('.operator-mobile-menu-toggle').getBoundingClientRect(); return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }; })()`);
