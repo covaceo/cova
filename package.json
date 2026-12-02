@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:launch-seven": "npm run test:risk-desk-release && node scripts/limits-title-touch-browser.mjs && node scripts/launch-resources-legal-browser.mjs && node scripts/vendor-compliance-regression.mjs",
     "test:risk-desk-release": "node --test scripts/fracture-score-regression.mjs scripts/recent-trades-ledger-regression.mjs scripts/risk-desk-overview-sources.mjs && node scripts/risk-desk-money-browser.mjs && node scripts/risk-desk-overview-browser.mjs && node scripts/recent-trades-ledger-browser.mjs && node scripts/fracture-score-browser.mjs && node scripts/risk-desk-controls-browser.mjs && npm run test:workspace-search",
     "test:workspace-consistency": "node --test scripts/workspace-seamless-preservation-regression.mjs && node scripts/ask-cova-app-browser.mjs --workspace",
     "test:workspace-drawer": "node scripts/ask-cova-app-browser.mjs --drawer",

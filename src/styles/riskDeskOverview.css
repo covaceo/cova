@@ -91,3 +91,8 @@
 @media(max-width:600px){#equity-curve .desk-tip{position:static!important;width:100%;margin:6px 0 0;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:'head label' 'meta amt' 'total total';column-gap:10px}#equity-curve .desk-tip-head{grid-area:head}#equity-curve .desk-tip-meta{grid-area:meta;margin:2px 0 0}#equity-curve .desk-tip-amount{grid-area:amt;text-align:right}#equity-curve .desk-tip-label{grid-area:label;text-align:right}#equity-curve .desk-tip-total{grid-area:total}}
 @media(max-width:370px){#equity-curve .desk-legend{column-gap:8px}#equity-curve .desk-legend span{gap:3px}}
 @media(max-width:360px){#overview-widgets .desk-recent ol{font-size:12px;gap:4px}#overview-widgets .desk-recent li+li::before{display:none}}
+/* Ease only paint when the range mounts. Markers and amounts never lag the active observation. */
+@keyframes desk-net-range-in { from { opacity: .64; } to { opacity: 1; } }
+@media (prefers-reduced-motion: no-preference) {
+  #equity-curve [data-curve-basis="daily-net"] > .astra-chart-svg { animation: desk-net-range-in 200ms ease-out; }
+}

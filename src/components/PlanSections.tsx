@@ -207,7 +207,7 @@ export function SiteFooter({ go }: { go: (section: "privacy" | "terms" | "securi
           <span>© 2026 Cova.</span>
           <div className="cova-site-footer-meta">
             <nav aria-label="Legal and support">
-              <a href="#disclosures">Risk disclosures</a>
+              <a href="#disclosures">Risk Disclosure</a>
               <button onClick={() => go("privacy")} type="button">Privacy</button>
               <button onClick={() => go("terms")} type="button">Terms</button>
               <button onClick={() => go("security")} type="button">Security</button>

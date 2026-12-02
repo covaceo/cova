@@ -6,9 +6,10 @@ import '../styles/fractureScore.css';
 type Analysis = ReturnType<typeof analyze>;
 const order = [4, 3, 2, 1, 0, 5];
 const polar = (a: number, r: number) => [100 + r * Math.cos(a * Math.PI / 180), 100 + r * Math.sin(a * Math.PI / 180)].join(',');
+const sliceLift = 2.25; // SVG units; only the painted face moves, never its hit region.
 const sectors = Array.from({ length: 6 }, (_, i) => {
   const start = -90 + i * 60, middle = (start + 30) * Math.PI / 180;
-  return { d: `M100,100 L${polar(start, 89)} A89,89 0 0 1 ${polar(start + 60, 89)} Z`, style: { '--dx': `${3.2 * Math.cos(middle)}px`, '--dy': `${3.2 * Math.sin(middle)}px` } as CSSProperties };
+  return { d: `M100,100 L${polar(start, 89)} A89,89 0 0 1 ${polar(start + 60, 89)} Z`, style: { '--dx': `${sliceLift * Math.cos(middle)}px`, '--dy': `${sliceLift * Math.sin(middle)}px` } as CSSProperties };
 });
 
 export function FractureScore({ analysis }: { analysis: Analysis }) {

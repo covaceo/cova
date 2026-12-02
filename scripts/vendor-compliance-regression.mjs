@@ -13,7 +13,7 @@ try {
   const { FUTURES_RISK_DISCLOSURE, HYPOTHETICAL_PERFORMANCE_DISCLOSURE } = await server.ssrLoadModule('/src/lib/vendorCompliance.ts');
   const html = renderToStaticMarkup(createElement(RiskDisclosureFooter));
   const text = html.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'");
-  assert.match(html, /<footer[^>]*aria-label="Risk disclosures"/);
+  assert.match(html, /<footer[^>]*aria-label="Risk Disclosure"/);
   assert.ok(text.includes(FUTURES_RISK_DISCLOSURE));
   assert.ok(text.includes(HYPOTHETICAL_PERFORMANCE_DISCLOSURE));
   assert.match(text, /lose all or more than the initial investment/);

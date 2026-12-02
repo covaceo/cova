@@ -52,19 +52,51 @@ try {
     for(const range of ['Latest session','Last 7 days','All trades']) {const control=p.getByRole('button',{name:range,exact:true});await control.click();assert.equal(await control.getAttribute('aria-pressed'),'true');await reading(analysis(a).score);}
     await card.scrollIntoViewIfNeeded();const svg=card.locator('.fx-chart svg'), labels=card.locator('.fx-options button');
     const center=await svg.locator('text').boundingBox();assert.equal(await labels.count(),6);
+    const hitBoxes = () => svg.locator('.fx-hit').evaluateAll(hits => hits.map(hit => hit.getBoundingClientRect().toJSON()));
+    const stationaryHits = await hitBoxes();
     for(let i=0;i<6;i++) {
+      // Observe the CSS transition caused by real mouse/touch input, not a test animation.
+      const face = svg.locator('.fx-face').nth(i);
+      await face.evaluate(el => {
+        delete el.dataset.elapsed;
+        el.addEventListener('transitionend', function onEnd(event) {
+          if (event.propertyName !== 'transform') return;
+          el.dataset.elapsed = String(event.elapsedTime);
+          el.removeEventListener('transitionend', onEnd);
+        });
+      });
       const pt=await svg.evaluate((el,i)=>{const a=(i*60-60)*Math.PI/180;const pt=new DOMPoint(100+60*Math.cos(a),100+60*Math.sin(a)).matrixTransform(el.getScreenCTM());return [pt.x,pt.y]},i);
       if(mobile)await p.touchscreen.tap(...pt);else await p.mouse.move(...pt);
       await p.waitForFunction(i=>document.querySelectorAll('.fx-face')[i]?.classList.contains('fx-active'),i);
       assert.equal(await card.locator('.fx-options button:visible').count(),6);
       assert.equal(await card.locator('.fx-options button[aria-pressed="true"]').count(),1);
-      await p.waitForFunction(()=>{const offsets=[...document.querySelectorAll('.fx-face')].map(e=>{const m=new DOMMatrix(getComputedStyle(e).transform==='none'?undefined:getComputedStyle(e).transform);return Math.hypot(m.e,m.f)});return offsets.filter(d=>d>0.01).length===1 && offsets.some(d=>d>3 && d<3.5)});
+      await p.waitForFunction(i => document.querySelectorAll('.fx-face')[i].hasAttribute('data-elapsed'), i, {timeout:3000});
+      const duration = Number(await face.getAttribute('data-elapsed'));
+      assert.ok(duration >= .22 && duration <= .35, `Expected a gentle transform transition; got ${duration}s`);
+      const offsets = await svg.locator('.fx-face').evaluateAll(faces => faces.map(face => {
+        const transform = getComputedStyle(face).transform;
+        const m = new DOMMatrix(transform === 'none' ? undefined : transform);
+        return { travel: Math.hypot(m.e, m.f), linear: [m.a, m.b, m.c, m.d] };
+      }));
+      for (const [j, {travel, linear}] of offsets.entries()) {
+        assert.deepEqual(linear, [1, 0, 0, 1], 'No rotation or scaling');
+        if (j === i) assert.ok(travel >= 1.5 && travel <= 2.5, `Short radial lift; got ${travel}`);
+        else assert.ok(travel < .01, 'Inactive slice returns to rest');
+      }
+      assert.deepEqual(await hitBoxes(), stationaryHits);
       assert.deepEqual(await svg.locator('text').boundingBox(),center);
+      assert.equal(await card.locator('.fx-options button[aria-pressed="true"]').innerText(),
+        await card.locator('.fx-evidence [aria-hidden="false"] h3').innerText());
+      if (i === 4) await card.screenshot({path:path.join(out, `score-motion-${width}.png`)});
     }
     await labels.first().focus();await p.keyboard.press('ArrowRight');assert.ok(await labels.nth(1).evaluate(e=>e===document.activeElement));
     if(!mobile){await labels.last().hover();assert.equal(await labels.last().getAttribute('aria-pressed'),'true');await p.mouse.move(1,1);assert.equal(await labels.nth(1).getAttribute('aria-pressed'),'true');}
     await p.emulateMedia({reducedMotion:'reduce'});assert.equal(await card.locator('.fx-active').evaluate(e=>getComputedStyle(e).transform),'none');
-    await labels.first().click();await labels.first().blur();assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    await labels.first().click();await labels.first().blur();
+    assert.equal(await labels.first().getAttribute('aria-pressed'), 'true');
+    assert.ok(await svg.locator('.fx-face').evaluateAll(faces => faces.every(face => getComputedStyle(face).transform === 'none')));
+    assert.ok(await svg.locator('.fx-active').evaluate(face => getComputedStyle(face).stroke !== getComputedStyle(face.parentNode.querySelector('.fx-face:not(.fx-active)')).stroke), 'Motion-free selection keeps its outline');
+    assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await card.screenshot({path:path.join(out,`score-${width}.png`)});
     assert.ok(await card.evaluate(e=>getComputedStyle(e).backgroundColor==='rgb(23, 23, 23)' && getComputedStyle(e).borderRadius==='8px'), 'Approved card shell, not the dashboard panel reset');
     assert.ok(await labels.evaluateAll(els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)), 'No topic label overflow');

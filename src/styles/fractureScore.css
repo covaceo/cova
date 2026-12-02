@@ -32,7 +32,7 @@
 #cova-score .fx-options button:focus-visible { outline:2px solid #a5c1ff; outline-offset:1px; }
 #cova-score .oa-discipline-actions { padding:8px 18px 12px; flex-wrap:wrap; align-items:center; }
 #cova-score .fx-warning-count { font-size:12px; color:#b9bdc2; margin-right:auto; }
-@media (prefers-reduced-motion:no-preference) { #cova-score .fx-face { transition:transform 175ms cubic-bezier(.22,1,.36,1); } }
+@media (prefers-reduced-motion:no-preference) { #cova-score .fx-face { transition:transform 260ms cubic-bezier(.32,0,.24,1); } }
 @media (prefers-reduced-motion:reduce) { #cova-score .fx-face.fx-active { transform:none; stroke:#f3f2ed; stroke-width:2; } }
 @container (max-width:700px) {
   #cova-score .fx-options { grid-template-columns:repeat(2,minmax(0,1fr)); }
