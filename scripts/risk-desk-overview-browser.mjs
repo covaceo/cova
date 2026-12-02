@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
+import { checkChartGestures } from './helpers/check-chart-gestures.mjs';
 import { createServer } from 'vite';
 const styles = [...(await readFile('src/main.tsx','utf8')).matchAll(/^import "([^";]+(?:css|fontsource[^";]*))";/gm)].map(([,s]) => `import '${s.startsWith('./') ? '/src/'+s.slice(2) : s}';`).join('\n');
 const entry = `import React from 'react'; import {createRoot} from 'react-dom/client';
@@ -22,7 +23,9 @@ let browser;
 try {
  await server.listen(); const origin='http://127.0.0.1:'+server.httpServer.address().port;
  browser=await chromium.launch({channel:'chrome'});
- for(const width of [2391,1440,1720,1180,1024,768,540,390,360,320,1920,2560]){
+ const gesturesOnly=process.argv.includes('--chart-gestures');
+ await checkChartGestures(browser,origin);
+ for(const width of gesturesOnly?[]:[2391,1440,1720,1180,1024,768,540,390,360,320,1920,2560]){
   const p=await browser.newPage({viewport:{width,height:width===2391?1250:900},hasTouch:width<=540,reducedMotion:'reduce'});const errors=[];p.on('pageerror',e=>errors.push(e.message));
   await p.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
   await p.goto(origin+'/__overview');await p.locator('.astra-chart-svg').waitFor();await p.evaluate(()=>document.fonts.ready);
@@ -73,7 +76,7 @@ try {
   await p.keyboard.press('Escape');assert.equal(await chart.locator('output').count(),0);
   assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);assert.deepEqual(errors,[]);await p.close();console.log(width+'px: range, geometry, details, inspection pass');
  }
- for(const width of [1440,1180,390,320]){
+ for(const width of gesturesOnly?[]:[1440,1180,390,320]){
   const p=await browser.newPage({viewport:{width,height:900},reducedMotion:'reduce'});await p.route('**/*',r=>r.request().url().startsWith(origin)?r.continue():r.abort());
   await p.goto(origin+'/__overview#cash');const card=p.locator('.astra-stats-panel'),chart=p.locator('#equity-curve');await chart.locator('svg.astra-chart-svg').waitFor();await p.evaluate(()=>document.fonts.ready);
   for(const open of [false,true]){if(open)await card.locator('summary').click();let initial;

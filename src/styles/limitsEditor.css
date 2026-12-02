@@ -192,6 +192,12 @@
 .limits-preview .limits-about p { margin: 12px 0 0; font-size: 13px; line-height: 1.65; }
 .limits-preview .limits-disclaimer { font-size: 12px; line-height: 1.6; margin: 0; padding: 0 2px; }
 .limits-preview .limits-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+/* During an account save the editor is inert and its menu moves to the site
+   header. Keep the opener's space beside the title and the header's row height. */
+@media (max-width: 850px) {
+  .limits-preview .workspace-mobile-menu-host { min-inline-size: 48px; }
+  .workspace-top-header[data-section="rules"] .operator-mobile-menu-toggle { height: 44px !important; }
+}
 @media (max-width: 1100px) {
   .limits-preview .limits-layout { grid-template-columns: minmax(0, 1fr); }
   .limits-preview .limits-review-rail { grid-template-columns: minmax(0, 1fr); }

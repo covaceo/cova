@@ -51,8 +51,10 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
   const [selected, setSelected] = useState<number | null>(null);
   const [pinned, setPinned] = useState(false);
   const pointerType = useRef("");
+  const gesture = useRef<{ id: number; x: number; y: number; axis: 'pending' | 'x' | 'y' } | null>(null);
+  const ignoreTouchClick = useRef(false);
   const [touchSelection, setTouchSelection] = useState(false);
-  useEffect(() => { setSelected(null); setPinned(false); }, [points, basis]);
+  useEffect(() => { gesture.current = null; setSelected(null); setPinned(false); }, [points, basis]);
   useEffect(() => {
     function dismissOutside(event: globalThis.PointerEvent) {
       if (event.target instanceof Node && !svgRef.current?.contains(event.target)) {
@@ -143,19 +145,48 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
     setPinned(true);
     setSelected(event.key === "Home" ? 0 : event.key === "End" ? chart.points.length - 1 : Math.max(0, Math.min(chart.points.length - 1, (selected ?? 0) + (event.key === "ArrowRight" ? 1 : -1))));
   }
-  return <><div className="astra-chart-main" data-equity-tone={tone} data-equity-history={historyTone} style={{ "--astra-equity-accent": linePaint } as CSSProperties} data-chart-selected={selected ?? ""} data-chart-pinned={pinned}>
+  return <><div className="astra-chart-main" data-curve-basis={basis} data-equity-tone={tone} data-equity-history={historyTone} style={{ "--astra-equity-accent": linePaint } as CSSProperties} data-chart-selected={selected ?? ""} data-chart-pinned={pinned}>
     <svg ref={svgRef} className="astra-chart-svg" style={{ touchAction: "pan-y" }} viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" tabIndex={0}
       aria-label={`${dailyNet ? "Daily cumulative net P&L" : "Cumulative reported P&L equity curve"}, ending ${desk ? endpointLabel.replace(/^\+/,'') : money(last.value)}. Curve interpolated between recorded results. ${result === null ? "Account color unavailable." : "Red below the displayed zero P&L baseline for the selected range; green above. Dots mark recorded results."} Arrow keys explore ${dailyNet ? "days" : matchedRows ? "matched rows" : grouped ? "individual closes" : "trades"}, Enter pins a point, Escape clears.`}
-      onPointerDown={event => { pointerType.current = event.pointerType; }}
-      onPointerCancel={() => { setSelected(null); setPinned(false); }}
+      onPointerDown={event => {
+        if (!event.isPrimary) return;
+        pointerType.current = event.pointerType;
+        ignoreTouchClick.current = false;
+        gesture.current = event.pointerType === 'touch' ? { id: event.pointerId, x: event.clientX, y: event.clientY, axis: 'pending' } : null;
+      }}
+      onPointerUp={event => {
+        const drag = gesture.current;
+        if (drag?.id !== event.pointerId) return;
+        if (drag.axis === 'x') { setSelected(pointIndex(event)); setPinned(true); }
+        // Some browsers deliver a compatibility click after a drag. Only taps toggle.
+        ignoreTouchClick.current = drag.axis !== 'pending';
+        gesture.current = null;
+      }}
+      onPointerCancel={event => {
+        if (!event.isPrimary) return;
+        gesture.current = null; ignoreTouchClick.current = true; setSelected(null); setPinned(false);
+      }}
       onKeyDown={onKeyDown}
       onPointerMove={event => {
-        if (event.pointerType !== "touch" && !pinned) { setTouchSelection(false); setSelected(pointIndex(event)); }
+        if (event.pointerType !== 'touch') {
+          if (!pinned) { setTouchSelection(false); setSelected(pointIndex(event)); }
+          return;
+        }
+        const drag = gesture.current;
+        if (!drag || drag.id !== event.pointerId) return;
+        if (drag.axis === 'pending') {
+          const dx = Math.abs(event.clientX - drag.x), dy = Math.abs(event.clientY - drag.y);
+          if (Math.max(dx, dy) < 8) return; // Allow normal tap jitter.
+          drag.axis = dx > dy ? 'x' : 'y';
+          if (drag.axis === 'x') event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        if (drag.axis === 'x') { setTouchSelection(true); setSelected(pointIndex(event)); setPinned(false); }
       }}
       onPointerLeave={event => { if (event.pointerType !== "touch" && !pinned) setSelected(null); }}
       onClick={event => {
         const index = pointIndex(event);
         const touch = pointerType.current === "touch";
+        if (touch && ignoreTouchClick.current) return;
         setTouchSelection(touch);
         // Touch has no hover to leave: a second tap must clear both states.
         if ((touch || desk && pinned) && selected === index) { setSelected(null); setPinned(false); return; }

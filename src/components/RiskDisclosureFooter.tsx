@@ -4,7 +4,7 @@ import { FUTURES_RISK_DISCLOSURE, HYPOTHETICAL_PERFORMANCE_DISCLOSURE } from "..
 // The dedicated risk page below retains its approved markup and styling.
 export function InlineRiskDisclosures() {
   return (
-    <section className="cova-risk-disclosures" aria-label="Risk disclosures">
+    <section className="cova-risk-disclosures" aria-label="Risk Disclosure">
       <p><strong>Futures risk disclosure.</strong> {FUTURES_RISK_DISCLOSURE}</p>
       <p><strong>CFTC hypothetical performance disclosure.</strong> {HYPOTHETICAL_PERFORMANCE_DISCLOSURE}</p>
       <p>Cova’s marketing charts and performance displays are hypothetical, not actual account results. Member reviews depend on the history supplied and are not independently audited. Cova does not execute trades or provide trading signals.</p>
@@ -15,7 +15,7 @@ export function InlineRiskDisclosures() {
 
 export function RiskDisclosureFooter() {
   return (
-    <footer className="cova-risk-footer" aria-label="Risk disclosures">
+    <footer className="cova-risk-footer" aria-label="Risk Disclosure">
       <div className="cova-risk-inner">
         <div className="cova-risk-grid">
           <section aria-labelledby="futures-risk-title">
@@ -30,7 +30,7 @@ export function RiskDisclosureFooter() {
         <p className="cova-risk-context">Cova’s marketing charts and performance displays are hypothetical, not actual account results. Member reviews depend on the history supplied and are not independently audited. Cova does not execute trades or provide trading signals.</p>
         <p className="cova-risk-context">Testimonials appearing on this website may not be representative of other clients or customers and is not a guarantee of future performance or success.</p>
         <nav aria-label="Risk, legal and support">
-          <a href="#disclosures">Risk disclosures</a>
+          <a href="#disclosures">Risk Disclosure</a>
           <a href="#privacy">Privacy</a>
           <a href="#terms">Terms</a>
           <a href="#security">Security</a>
@@ -44,7 +44,7 @@ export function RiskDisclosureFooter() {
 export function RiskDisclosuresPage() {
   return (
     <section className="cova-disclosures-page">
-      <h1>Risk disclosures</h1>
+      <h1>Risk Disclosure</h1>
       <p>Read these disclosures before relying on trading performance information. Cova is for retrospective review, not a promise of future results.</p>
     </section>
   );

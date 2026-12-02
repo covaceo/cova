@@ -10,10 +10,26 @@ const markets = [
   ['RTY', 'E-mini Russell 2000', 'Index futures'],
   ['MES', 'Micro E-mini S&P 500', 'Index futures', 'SPX'],
   ['MNQ', 'Micro E-mini Nasdaq-100', 'Index futures', 'NDX'],
-  ['GC', 'Gold', 'Metals'], ['SI', 'Silver', 'Metals'],
-  ['CL', 'WTI Crude Oil', 'Energy'], ['NG', 'Natural Gas', 'Energy'],
+  ['MYM', 'Micro E-mini Dow', 'Index futures', 'DJIA'],
+  ['M2K', 'Micro E-mini Russell 2000', 'Index futures'],
+  ['GC', 'Gold', 'Metals'], ['MGC', 'Micro Gold', 'Metals'],
+  ['SI', 'Silver', 'Metals'], ['SIL', 'Micro Silver', 'Metals'], ['HG', 'Copper', 'Metals'],
+  ['CL', 'WTI Crude Oil', 'Energy'], ['MCL', 'Micro WTI Crude Oil', 'Energy'], ['NG', 'Natural Gas', 'Energy'],
+  ['ZB', 'U.S. Treasury Bond', 'Treasuries'], ['ZN', '10-Year U.S. Treasury Note', 'Treasuries'],
+  ['ZF', '5-Year U.S. Treasury Note', 'Treasuries'], ['ZT', '2-Year U.S. Treasury Note', 'Treasuries'],
   ['', 'Enter another symbol', 'Other', 'custom manual'],
 ];
+
+function matchingMarkets(query: string) {
+  const symbol = query.trim().toUpperCase();
+  if (!symbol) return markets;
+  const matches = markets.filter(row => row.join(' ').toUpperCase().includes(symbol));
+  const exact = matches.find(row => row[0] === symbol);
+  if (exact) return [exact, ...matches.filter(row => row !== exact)];
+  // Match appendManualTrade's symbol syntax, not broker instrument availability.
+  if (/^[A-Z0-9][A-Z0-9./-]{0,19}$/.test(symbol)) matches.push([symbol, 'Use this symbol', 'Custom symbol']);
+  return matches;
+}
 
 export function ManualMarketField() {
   const id = useId(), listId = `${id}-list`;
@@ -21,7 +37,7 @@ export function ManualMarketField() {
   const [value, setValue] = useState(''), [open, setOpen] = useState(false);
   const [custom, setCustom] = useState(false);
   const [query, setQuery] = useState(''), [active, setActive] = useState(0);
-  const visible = markets.filter(row => row.join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = matchingMarkets(query);
   const optionId = (index:number) => `${id}-option-${index}`;
   function show(last = false) {
     const index = markets.findIndex(row => row[0] === value && value !== '');

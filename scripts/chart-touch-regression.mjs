@@ -47,7 +47,15 @@ for(const width of [1440,768,390,320,430]) {
   if(only==='hover'||only==='all') {
    await page.locator('#outside').tap();const cdp=await context.newCDPSession(page),p=await dot(2);
    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:p.x+3,y:p.y+1}]});await page.waitForTimeout(40);
-   await cleared('touch move is not mouse hover');await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(40);check((await state()).selected,'2','small finger movement still selects on tap completion');
+   await cleared('sub-threshold tap jitter is not mouse hover');await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await page.waitForTimeout(40);check((await state()).selected,'2','small finger movement still selects on tap completion');
+   const end=await dot(3);
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[p]});
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:end.x,y:p.y}]});
+   await page.waitForFunction(()=>document.querySelector('.astra-chart-main').dataset.chartSelected==='3');
+   check(await state(),{selected:'3',pinned:'false',tooltip:true},'horizontal drag follows the finger before release');
+   check(await page.locator('output strong').textContent(),'+$52.18','scrub shows the selected observation delta');
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+   check(await state(),{selected:'3',pinned:'true',tooltip:true},'release pins the inspected observation');
   }
   if(only==='copy'||only==='all') {if(!(await state()).tooltip)await tap(3);check(/Escape|Click to pin/.test(await page.locator('output').innerText()),false,'touch hint does not require keyboard or mouse');check((await page.locator('output').innerText()).includes('Tap again to dismiss'),true,'same-tap dismissal is discoverable');}
   if(only==='viewport'||only==='all') {

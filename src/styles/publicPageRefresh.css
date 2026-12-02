@@ -130,7 +130,7 @@
 .resources-oa-page[data-public-refresh] .resources-oa-boundary { margin-top: 26px; padding: 0; border: 0; color: #a4b1c5; font-size: 13px; gap: 9px; }
 .resources-oa-page[data-public-refresh] .resources-oa-boundary strong { font-weight: 450; }
 .resources-oa-page[data-public-refresh] .resources-oa-boundary span { color: #a4b1c5; }
-.resources-oa-page[data-public-refresh] .resources-oa-utility { margin-top: 68px; padding: 32px 0 0; border-top: 1px solid #27303c; gap: 32px; background: none; }
+.resources-oa-page[data-public-refresh] .resources-oa-utility { margin-top: 68px; padding: 32px 0 0; border: 0; border-top: 1px solid #27303c; border-radius: 0; overflow: visible; gap: 32px; background: none; }
 .resources-oa-page[data-public-refresh] .resources-oa-utility>div { border: 0; border-radius: 0; padding: 0; background: none; }
 .resources-oa-page[data-public-refresh] .resources-oa-utility>div>span { font-size: 17px; font-weight: 450; color: #f4f6fb; }
 .resources-oa-page[data-public-refresh] .resources-oa-utility p { margin-top: 13px; font-size: 14px; line-height: 1.6; color: #a4b1c5; }

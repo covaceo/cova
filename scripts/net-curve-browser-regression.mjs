@@ -52,11 +52,12 @@ try{
   await send('Input.dispatchMouseEvent',{type:'mousePressed',x,y,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x,y,button:'left',clickCount:1});
   await wait(`document.querySelector('.astra-chart-main').dataset.chartPinned==='true'`);await key('Escape',27);
   if(mobile){
-   // Approved touch contract: move is not hover; completed taps pin/toggle.
+   // A deliberate horizontal drag inspects a live point; ordinary taps still pin/toggle.
    const tap=async()=>{await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});};
    const cleared=()=>evaluate(`document.querySelector('.astra-chart-main').dataset.chartSelected===''&&document.querySelector('.astra-chart-main').dataset.chartPinned==='false'&&!document.querySelector('.astra-chart-tooltip')`);
    await send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+12,y}]});await send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y}]});
-   await sleep(80);assert(await cleared(),'finger movement must not create hover detail');
+   const nearest=await evaluate(`Array.from(document.querySelectorAll('.astra-observation')).map((el,i)=>{const b=el.getBoundingClientRect();return {i,d:Math.abs(b.x+b.width/2-${x})}}).sort((a,b)=>a.d-b.d)[0].i`);
+   await wait(`document.querySelector('.astra-chart-main').dataset.chartSelected==='${nearest}' && document.querySelector('.astra-chart-main').dataset.chartPinned==='false' && Boolean(document.querySelector('.astra-chart-tooltip'))`);
    await send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});await tap();await wait(`document.querySelector('.astra-chart-main').dataset.chartPinned==='true'&&Boolean(document.querySelector('.astra-chart-tooltip'))`);
    await contained();
    assert((await evaluate(`document.querySelector('.astra-chart-tooltip').innerText`)).includes('Tap again to dismiss'));
