@@ -7,7 +7,7 @@ export { FeaturesPage } from "./FeaturesShowcasePage";
 export { ResourcesPage } from "./ResourcesQuickStartPage";
 export { CommunityPage } from "./CommunityDiscordPage";
 
-type Section = "overview" | "features" | "pricing" | "resources" | "community" | "dashboard" | "import" | "oauth" | "rules" | "coach" | "passport";
+type Section = "dashboard" | "import";
 type AuthMode = "login" | "signup";
 type PlanTier = "free" | "pro";
 

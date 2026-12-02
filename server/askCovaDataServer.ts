@@ -89,14 +89,7 @@ export function assertAskCovaDataRequest({ body, rawBody, user, environment: env
   if (Buffer.byteLength(JSON.stringify(body)) > 4096) dataFail(413, 'request_too_large');
 }
 
-// Independent read-set fingerprints detect changed tables; they are NOT a
-// cross-table transaction or broker-history completeness attestation.
-const TABLES = [
-  ['workspace_records', 'kind,record_id,account_id,schema_version,payload,revision,created_at,updated_at,deleted_at', 'kind.asc,record_id.asc'],
-  ['passport_rule_plans', 'id,owner_id,limits,created_at', 'id.asc'],
-  ['passport_session_reviews', 'owner_id,session_day,account_key,note,xp,reason,revision,evidence_hash,evidence_as_of,updated_at', 'session_day.asc,account_key.asc'],
-  ['passport_reward_days', 'owner_id,session_day,account_key', 'session_day.asc'],
-] as const;
+const RECORD_FIELDS = 'kind,record_id,account_id,schema_version,payload,revision,created_at,updated_at,deleted_at';
 const MAX_BYTES = 8_388_608;
 const CONTEXT_PAGE_VERSION = 'ask-cova-context-page-v1';
 // 2MiB decoded -> <2.8MB JSON, comfortably below the hosting response limit.
@@ -151,50 +144,33 @@ export async function readAskCovaSourceData(owner: string, rawRest: any, deadlin
   const before = await settings();
   const settingsHash = fingerprint(before);
   const checkSettings = async () => { if (fingerprint(await settings()) !== settingsHash) dataFail(409, 'context_changed'); };
-  const readTables = async (specs: readonly (typeof TABLES[number])[]) => {
-    let totalBytes = 0;
-    const result: Record<string, any[]> = {};
-    for (const [path, select, order] of specs) {
-      const rows: any[] = [];
-      let pages = 0;
-      while (true) {
-        if (++pages > 101) dataFail(422, 'workspace_too_large');
-        const page = inertData(await rest(path, { query: { owner_id: 'eq.' + owner,
-          select, order, limit: '250', offset: String(rows.length) } }));
-        if (!Array.isArray(page)) dataFail(503, 'account_data_unavailable');
-        const bytes = Buffer.byteLength(JSON.stringify(page)); totalBytes += bytes;
-        if (page.length > 250 || rows.length + page.length > 10000 || bytes > 2_097_152 || totalBytes > MAX_BYTES) dataFail(422, 'workspace_too_large');
-        if (!page.length) break; // A short nonempty page is never completeness.
-        for (const row of page) {
-          try { assertDataObject(row, select.split(',')); } catch { dataFail(503, 'account_data_unavailable'); }
-          if (path !== 'workspace_records' && row.owner_id !== owner) dataFail(503, 'account_data_unavailable');
-        }
-        rows.push(...page);
-      }
-      result[path] = rows;
+  const records = [];
+  let totalBytes = 0, pages = 0;
+  while (true) {
+    if (++pages > 101) dataFail(422, 'workspace_too_large');
+    const page = inertData(await rest('workspace_records', { query: { owner_id: 'eq.' + owner,
+      select: RECORD_FIELDS, order: 'kind.asc,record_id.asc', limit: '250', offset: String(records.length) } }));
+    if (!Array.isArray(page)) dataFail(503, 'account_data_unavailable');
+    if (page.length > 250 || records.length + page.length > 10000 || Buffer.byteLength(JSON.stringify(page)) > 2_097_152) dataFail(422, 'workspace_too_large');
+    if (!page.length) break;
+    for (const row of page) {
+      try { assertDataObject(row, RECORD_FIELDS.split(',')); } catch { dataFail(503, 'account_data_unavailable'); }
+      const record = { kind: row.kind, recordId: row.record_id, accountId: row.account_id,
+        schemaVersion: row.schema_version, payload: row.payload, revision: row.revision,
+        createdAt: row.created_at, updatedAt: row.updated_at, deletedAt: row.deleted_at };
+      // Bound the canonical workspace representation, not storage column-name overhead.
+      totalBytes += Buffer.byteLength(JSON.stringify(record)) + 1;
+      if (totalBytes > MAX_BYTES) dataFail(422, 'workspace_too_large');
+      records.push(record);
     }
-    return result;
-  };
-  const rows = await readTables(TABLES);
-  const records = rows.workspace_records.map(r => ({ kind: r.kind, recordId: r.record_id, accountId: r.account_id,
-    schemaVersion: r.schema_version, payload: r.payload, revision: r.revision,
-    createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at }));
+  }
   try { assertRecords(records); } catch { dataFail(503, 'account_data_unavailable'); }
   if (records.some(r => r.revision > before.revision)) dataFail(503, 'account_data_unavailable');
-  const passport = TABLES.slice(1);
-  const hashes = passport.map(([path]) => fingerprint(rows[path]));
-  const recheck = async () => {
-    await checkSettings();
-    const fresh = await readTables(passport);
-    if (passport.some(([path], i) => fingerprint(fresh[path]) !== hashes[i])) dataFail(409, 'context_changed');
-    await checkSettings();
-  };
+  const recheck = checkSettings;
   await recheck();
-  const snapshot = { version: 'ask-cova-data-v1' as const, owner, workspaceRevision: before.revision,
+  const snapshot = { version: 'ask-cova-data-v2' as const, owner, workspaceRevision: before.revision,
     workspaceRecords: records.filter(r => r.kind !== 'broker_cash'),
-    passportPlans: rows.passport_rule_plans, passportReviews: rows.passport_session_reviews,
-    passportRewards: rows.passport_reward_days,
-    complete: { workspace: true, passportPlans: true, passportReviews: true, passportRewards: true } };
+    complete: { workspace: true } };
   if (Buffer.byteLength(JSON.stringify(snapshot)) > MAX_BYTES) dataFail(422, 'workspace_too_large');
   const validated = parseAskCovaDataSnapshot(snapshot);
   if (!validated) dataFail(503, 'account_data_unavailable');
@@ -205,7 +181,7 @@ export async function readAskCovaSourceData(owner: string, rawRest: any, deadlin
 export function askCovaStorageRest(env: any, fetchImpl: typeof fetch) {
   return async (path: string, options: any) => {
     if (!env.SUPABASE_SERVICE_ROLE_KEY || !env.SUPABASE_URL ||
-        (path !== 'workspace_settings' && !TABLES.some(t => t[0] === path)) || options.body !== undefined) dataFail(503, 'account_data_unavailable');
+        (path !== 'workspace_settings' && path !== 'workspace_records') || options.body !== undefined) dataFail(503, 'account_data_unavailable');
     const url = new URL(env.SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/' + path);
     for (const [key, value] of Object.entries(options.query)) url.searchParams.set(key, String(value));
     try {

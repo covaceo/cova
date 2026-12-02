@@ -366,7 +366,7 @@ try {
  }
  check('no page errors',report.errors.length===0,report.errors);
  check('no external requests',report.external.length===0,report.external);
- check('no unexpected mutations reach shared fixture beyond inherited blocked Passport plan lookup',report.requests.filter(request=>request.method!=='GET').every(request=>request.path==='/api/passport'&&JSON.parse(request.body).action==='plan'));
+ check('no writes or retired Passport requests',report.requests.every(request=>request.method==='GET'&&request.path!=='/api/passport'));
  report.complete=true;
 }catch(error){report.fatal=String(error);process.exitCode=1;}
 finally{await browser?.close();if(server)await new Promise(r=>server.close(r));save();}

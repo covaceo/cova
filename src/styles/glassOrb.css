@@ -1,0 +1,14 @@
+.cova-glass-orb { --fog: 94 113 171; --still:0%; position:relative; aspect-ratio:1; width:var(--orb-size,300px); max-width:100%; flex:none; pointer-events:none; isolation:isolate; }
+.cova-glass-orb[data-orb-state=pending] { --fog: 116 69 168; --still:25%; }
+.cova-glass-orb[data-orb-state=success] { --fog: 58 117 105; --still:75%; }
+.cova-glass-orb[data-orb-state=needs-input] { --fog: 152 104 46; --still:50%; }
+.cova-glass-orb[data-orb-state=error] { --fog: 138 83 91; --still:100%; }
+/* Light scattered onto the dark stage beneath the glass, not a flat drop shadow. */
+.cova-glass-orb::after { content:''; position:absolute; z-index:-1; left:13%; right:13%; bottom:3%; height:8%; background:radial-gradient(ellipse,rgb(var(--fog)/.23),transparent 71%); filter:blur(5px); }
+.cova-glass-orb canvas { position:absolute; inset:0; width:100%; height:100%; display:none; }
+.cova-glass-orb[data-orb-renderer=webgl] canvas { display:block; }
+/* No WebGL, failed link or context loss: stills from the local shader captured by
+   the component browser test. Each column represents a real state, not a sequence. */
+.cova-glass-orb[data-orb-renderer=fallback]::before { content:''; position:absolute; inset:12.12%; border-radius:50%;
+  background:#181e2e url('../components/glassOrb/material-stills.webp') var(--still) center / 500% 100% no-repeat;
+  box-shadow:0 0 22px rgb(var(--fog)/.24); }

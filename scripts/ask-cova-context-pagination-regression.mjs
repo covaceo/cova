@@ -1,3 +1,4 @@
+import {fillWorkspaceSnapshot, storageRows} from './helpers/ask-cova-large-workspace.mjs';
 // Real context handler/client; synthetic saved rows only. Run with the no-live guard.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,22 +24,13 @@ const B = '22222222-2222-4222-8222-222222222222';
 const env = { ASK_COVA_ENABLED:'true', ASK_COVA_BETA_USER_ID:A };
 const base = { action:'ask_cova_context', owner:A, account:'local', range:'all' };
 const PAGE = 2097152, MAX = 8388608, VERSION = 'ask-cova-context-page-v1';
-const empty = { version:'ask-cova-data-v1',owner:A,workspaceRevision:1,workspaceRecords:[],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true} };
+const empty = { version:'ask-cova-data-v2',owner:A,workspaceRevision:1,workspaceRecords:[],complete:{workspace:true} };
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
-function largeSnapshot(size=MAX) {
- const snapshot = structuredClone(empty);
- snapshot.passportReviews = Array.from({length:4000},(_,i)=>({owner_id:A,session_day:new Date(Date.UTC(2020,0,1+i)).toISOString().slice(0,10),account_key:'local',note:'Synthetic!',xp:15,reason:'',revision:1,evidence_hash:'a'.repeat(64),evidence_as_of:null,updated_at:'2026-10-29T00:00:00Z'}));
- let remaining = size - Buffer.byteLength(JSON.stringify(snapshot));
- for (const r of snapshot.passportReviews) { const n=Math.min(1990,remaining); r.note += 'x'.repeat(n); remaining-=n; }
- assert.equal(remaining,0,'fixture fits valid note ceilings');
- assert.equal(Buffer.byteLength(JSON.stringify(snapshot)),size);
- assert(data.parseAskCovaDataSnapshot(snapshot),'bounded fixture passes actual parser');
- return snapshot;
-}
-const large = largeSnapshot();
+const large = fillWorkspaceSnapshot(empty, MAX);
+assert(data.parseAskCovaDataSnapshot(large));
 function storage(snapshot=large) {
  const events=[];
- const tables={workspace_records:[],passport_rule_plans:snapshot.passportPlans,passport_session_reviews:snapshot.passportReviews,passport_reward_days:snapshot.passportRewards};
+ const tables={workspace_records:storageRows(snapshot)};
  return { events, rest:async(path,options)=>{
   events.push({path,query:options.query});assert.equal(options.body,undefined);assert.equal(options.query.owner_id,'eq.'+A);
   if(path==='workspace_settings')return [{disclosure_version:'workspace-cloud-v1',revision:snapshot.workspaceRevision,pending_manifest:null}];
@@ -98,7 +90,7 @@ test('actual client reassembles and revalidates all four real server pages befor
  for(let i=1;i<4;i++)assert.deepEqual(calls[i],{...base,cursor:{version:VERSION,owner:A,snapshotHash:hash(Buffer.from(JSON.stringify(large))),totalBytes:MAX,offset:i*PAGE}});
 });
 test('direct cutoff is inclusive and cutoff plus one byte completes via a one-byte final page',async()=>{
- const direct=largeSnapshot(PAGE),paged=largeSnapshot(PAGE+1),first=await serve(base,storage(direct));assert.deepEqual(first.payload,direct);
+ const direct=fillWorkspaceSnapshot(empty,PAGE),paged=fillWorkspaceSnapshot(empty,PAGE+1),first=await serve(base,storage(direct));assert.deepEqual(first.payload,direct);
  const core=await subject(),wire=await proof(core,paged),f=storage(paged),responses=[];let paid=0;
  const result=await core.requestAskCovaQuery(input,new AbortController().signal,async(_,init)=>{const body=JSON.parse(init.body);if(body.action==='ask_cova'){paid++;return new Response(JSON.stringify(wire));}const r=await serve(body,f);responses.push(r.payload);return new Response(JSON.stringify(r.payload),{status:r.status});},()=>true);
  assert.equal(result.status,'ok');assert.equal(responses.length,2);assert.equal(Buffer.from(responses[1].chunk,'base64').length,1);assert.equal(responses[1].nextOffset,null);assert.equal(paid,1);assert.deepEqual(result.reply.snapshot,paged);
@@ -148,14 +140,14 @@ test('client rejects page metadata, gaps, overlaps, base64 and response-size cor
 test('client independently verifies whole hash, UTF8, unique JSON and complete snapshot owner/schema',async()=>{
  const core=await subject(),raw=Buffer.from(JSON.stringify(large));
  const invalidUtf8=Buffer.from(raw);invalidUtf8[PAGE]=255;
- const smaller={...large,passportReviews:large.passportReviews.slice(0,-1)};
+ const smaller={...large,workspaceRecords:large.workspaceRecords.slice(0,-1)};
  const duplicate=JSON.stringify(smaller).replace('{','{"owner":"'+A+'",');
  const variants=[pages.map(p=>({...p,snapshotHash:'a'.repeat(64)})),pagesFor(invalidUtf8),pagesFor(Buffer.from(duplicate)),pagesFor(Buffer.from(JSON.stringify({...smaller,owner:B}))),pagesFor(Buffer.from(JSON.stringify({...smaller,complete:{...smaller.complete,workspace:false}}))),pagesFor(Buffer.from(JSON.stringify({...smaller,workspaceRevision:-1})))];
  for(const variant of variants){let reads=0,paid=0;const result=await core.requestAskCovaQuery(input,new AbortController().signal,async(_,init)=>{if(JSON.parse(init.body).action==='ask_cova'){paid++;return new Response('{}');}return new Response(JSON.stringify(variant[reads++]));},()=>true);assert.equal(result.status,'unavailable');assert.equal(reads,variant.length);assert.equal(paid,0);}
 });
 test('client accepts UTF8 split across pages and a short final page without dropping bytes',async()=>{
  const core=await subject(),bytes=Buffer.from(JSON.stringify(large));assert.equal(bytes[PAGE-1],120);assert.equal(bytes[PAGE],120);bytes[PAGE-1]=0xc3;bytes[PAGE]=0xa9;
- const snapshot=JSON.parse(bytes.toString('utf8'));snapshot.passportReviews.pop();const encoded=Buffer.from(JSON.stringify(snapshot)),variant=pagesFor(encoded),wire=await proof(core,snapshot);let reads=0,paid=0;
+ const snapshot=JSON.parse(bytes.toString('utf8'));snapshot.workspaceRecords.pop();const encoded=Buffer.from(JSON.stringify(snapshot)),variant=pagesFor(encoded),wire=await proof(core,snapshot);let reads=0,paid=0;
  const result=await core.requestAskCovaQuery(input,new AbortController().signal,async(_,init)=>{if(JSON.parse(init.body).action==='ask_cova'){paid++;return new Response(JSON.stringify(wire));}return new Response(JSON.stringify(variant[reads++]));},()=>true);
  assert.equal(result.status,'ok');assert.equal(reads,4);assert.equal(paid,1);assert.deepEqual(result.reply.snapshot,snapshot);assert.equal(Buffer.byteLength(JSON.stringify(result.reply.snapshot)),encoded.length);
 });

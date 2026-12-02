@@ -118,7 +118,7 @@ export function PrivacyPage({ go }: LegalPageProps) {
   const sections: LegalSection[] = [
     {
       title: "Scope and operator",
-      body: <><p>This Privacy Policy explains how the Cova service, website, applications, and support channels collect, use, disclose, and protect personal information. Cova is operated by Rafael Lino, Founder and CEO of Cova, as an unincorporated product based in Manhattan, New York, USA. This Policy applies when you visit covadesk.com, import trade history, use Risk Passport features, contact support, or use an account or supported provider feature when one is available.</p><p className="mt-4">Cova is intended for adults and is not directed to anyone under 18.</p></>,
+      body: <><p>This Privacy Policy explains how the Cova service, website, applications, and support channels collect, use, disclose, and protect personal information. Cova is operated by Rafael Lino, Founder and CEO of Cova, as an unincorporated product based in Manhattan, New York, USA. This Policy applies when you visit covadesk.com, import trade history, use account review features, contact support, or use an account or supported provider feature when one is available.</p><p className="mt-4">Cova is intended for adults and is not directed to anyone under 18.</p></>,
     },
     {
       title: "Information we collect",
@@ -136,7 +136,7 @@ export function PrivacyPage({ go }: LegalPageProps) {
     },
     {
       title: "How we use information",
-      body: <><p>Cova uses information to import and normalize trade history, calculate review metrics, display limits and retrospective insights, operate Passport features, provide support, prevent abuse, debug failures, secure the service, comply with law, and improve reliability. Authentication protects member access. Direct provider synchronization and paid checkout are used only when those features are configured and available.</p><p className="mt-4">Cova does not use connected-account access to place, modify, or cancel trades, withdraw funds, or manage brokerage settings.</p></>,
+      body: <><p>Cova uses information to import and normalize trade history, calculate review metrics, display limits and retrospective insights, provide support, prevent abuse, debug failures, secure the service, comply with law, and improve reliability. Authentication protects member access. Direct provider synchronization and paid checkout are used only when those features are configured and available.</p><p className="mt-4">Cova does not use connected-account access to place, modify, or cancel trades, withdraw funds, or manage brokerage settings.</p></>,
     },
     {
       title: "How we share information",
@@ -187,7 +187,7 @@ export function TermsPage({ go }: LegalPageProps) {
     },
     {
       title: "The Cova service",
-      body: <p>Cova provides tools for importing or synchronizing trade history, reviewing historical behavior, configuring personal review limits, generating retrospective insights, and creating Risk Passport images. Features, limits, beta services, and integrations may change, pause, or be discontinued. Cova does not promise continuous availability of any provider connection.</p>,
+      body: <p>Cova provides tools for importing or synchronizing trade history, reviewing historical behavior, configuring personal review limits, and generating retrospective insights. Features, limits, beta services, and integrations may change, pause, or be discontinued. Cova does not promise continuous availability of any provider connection.</p>,
     },
     {
       title: "Not financial advice",

@@ -7,7 +7,7 @@ import {renderAskCovaQueryAnswer,askCovaQueryHistoryText} from '../../src/lib/as
 import {tradeAccountKey} from '../../src/lib/tradovateHistory.ts';
 export function syntheticSnapshot(owner,trades,workspaceRecords){
  const stamp='2026-10-30T16:00:00.000Z';
- return {version:'ask-cova-data-v1',owner,workspaceRevision:1,workspaceRecords:workspaceRecords||trades.map(t=>({kind:'trade',recordId:t.id,accountId:tradeAccountKey(t),schemaVersion:1,payload:t,revision:1,createdAt:stamp,updatedAt:stamp,deletedAt:null})),passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+ return {version:'ask-cova-data-v2',owner,workspaceRevision:1,workspaceRecords:workspaceRecords||trades.map(t=>({kind:'trade',recordId:t.id,accountId:tradeAccountKey(t),schemaVersion:1,payload:t,revision:1,createdAt:stamp,updatedAt:stamp,deletedAt:null})),complete:{workspace:true}};
 }
 const aggregate=(id,where=[],groupBy=[],measures=[{id:'net',op:'sum',field:'reported_pnl'},{id:'n',op:'count',field:null},{id:'wins',op:'win_rate',field:'reported_pnl'},{id:'pf',op:'profit_factor',field:'reported_pnl'}])=>({id,op:'aggregate',source:'trades',where,groupBy,measures,orderBy:[],mode:'complete',limit:32});
 const predicate=(field,op,type,value)=>({field,op,value:{type,value}});

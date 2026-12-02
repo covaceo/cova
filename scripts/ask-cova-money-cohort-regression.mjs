@@ -26,7 +26,7 @@ function row(id,{kind='net',pnl=10,risk=5,market='NQ'}={}){
  else if(kind!=='unknown')rec.payload.manual={accountKey:'local',currency:'USD',pnlBasis:kind==='gross'?'gross_before_fees':'reported_net'};
  return rec;
 }
-const snapshot=records=>({version:'ask-cova-data-v1',owner:'11111111-1111-4111-8111-111111111111',workspaceRevision:1,workspaceRecords:records,passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}});
+const snapshot=records=>({version:'ask-cova-data-v2',owner:'11111111-1111-4111-8111-111111111111',workspaceRevision:1,workspaceRecords:records,complete:{workspace:true}});
 const plan=query=>({version:'ask-cova-query-plan-v1',decision:{kind:'query',queries:[query]}});
 const query=(change={})=>({id:'cohorts',source:'trades',where:[],op:'aggregate',groupBy:['reported_pnl'],measures:[{id:'n',op:'count',field:null}],orderBy:[],mode:'complete',limit:32,...change});
 const distinct=(field,change={})=>({id:'cohorts',source:'trades',where:[],op:'distinct',field,orderBy:[],mode:'complete',limit:32,...change});

@@ -4,7 +4,7 @@ import {existsSync} from 'node:fs';
 import load from './helpers/load-ts.cjs';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-test('Risk Desk exposes a separate session recap action without replacing Passport',()=>{
+test('Risk Desk exposes the independent session recap action',()=>{
  const {Dashboard}=load('src/components/DashboardView.tsx');const {analyze}=load('src/lib/risk.ts');
  const html=renderToStaticMarkup(React.createElement(Dashboard,{analysis:analyze([row(10,11,10)],[]),rules:[],go:()=>{},journalReview:false}));assert.match(html,/Share recap/);
 });

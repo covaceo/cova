@@ -1,3 +1,4 @@
+import {fillWorkspaceSnapshot, storageRows} from './helpers/ask-cova-large-workspace.mjs';
 // Independent offline review: actual committed default handler and native source.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -12,7 +13,7 @@ const root=process.cwd().replaceAll('\\','/'),out=resolve(process.env.ASK_COVA_E
 const sha=x=>createHash('sha256').update(x).digest('hex');
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222',id='33333333-3333-4333-8333-333333333333';
 const base={action:'ask_cova_context',owner:A,account:'local',range:'all'};
-const empty={version:'ask-cova-data-v1',owner:A,workspaceRevision:1,workspaceRecords:[],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+const empty={version:'ask-cova-data-v2',owner:A,workspaceRevision:1,workspaceRecords:[],complete:{workspace:true}};
 const env={WORKSPACE_SYNC_ENABLED:'true',WORKSPACE_SYNC_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_URL:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',SUPABASE_ANON_KEY:'synthetic-anon',SUPABASE_SERVICE_ROLE_KEY:'synthetic-service',ASK_COVA_ENABLED:'true',ASK_COVA_BETA_USER_ID:A,OPENAI_API_KEY:'synthetic-not-real-provider-key',ASK_COVA_BUDGET_ID:'synthetic-integration',ASK_COVA_BUDGET_MICRO_USD:'1000000',KV_REST_API_URL:'https://synthetic.upstash.io',KV_REST_API_TOKEN:'synthetic-not-real-budget-key-123456789'};
 Object.assign(env,{COVA_BILLING_MODE:'sandbox',COVA_BILLING_ALLOWED_USERS:A+','+B,COVA_BILLING_ORIGIN:'https://synthetic-billing.invalid',STRIPE_SECRET_KEY:'sk_test_synthetic_only_not_real',STRIPE_ACCOUNT_ID:'acct_synthetic',STRIPE_PRO_PRICE_ID:'price_synthetic',STRIPE_PORTAL_CONFIGURATION_ID:'bpc_synthetic'});
 Object.assign(process.env,env);
@@ -37,7 +38,7 @@ function fixture(snapshot=empty,mode='ok'){
  let counts=0,gens=0,settings=0,storageCalls=0;const events=[],payloads=[],commands=[];
  const countsFor=mode==='c1-over'?[8193,1]:mode==='sum-over'?[8192,19905]:[8192,19904];
  const reply=x=>new Response(JSON.stringify(x));
- const tables={workspace_records:snapshot.workspaceRecords.map(r=>({kind:r.kind,record_id:r.recordId,account_id:r.accountId,schema_version:r.schemaVersion,payload:r.payload,revision:r.revision,created_at:r.createdAt,updated_at:r.updatedAt,deleted_at:r.deletedAt})),passport_rule_plans:snapshot.passportPlans,passport_session_reviews:snapshot.passportReviews,passport_reward_days:snapshot.passportRewards};
+ const tables={workspace_records:storageRows(snapshot)};
  let answer;
  const setup=async()=>{const context=await core.buildAskCovaDataContext({snapshot,account:'local',range:'all',conversation});const result=await core.executeAskCovaQuery(context,plan);answer={version:'ask-cova-answer-v2',paragraphs:[{text:'hello, what would you like to review?',evidence:[result.observations[0].id]}],detail:[]};return {body:{...base,action:'ask_cova',protocolVersion:'ask-cova-v4',requestId:id,snapshotDigest:context.snapshotDigest,contextDigest:context.contextDigest,conversation},result};};
  const fetch=async(url,options={})=>{
@@ -69,9 +70,7 @@ function fixture(snapshot=empty,mode='ok'){
 async function invoke(handler,body,f){delegate=f.fetch;let status,payload;const headers={};await handler({method:'POST',url:'/api/workspace',headers:{authorization:'Bearer synthetic-session'},body},{setHeader(k,v){headers[k]=v;},status(n){status=n;return this;},json(value){f.events.push('response');payload=value;return this;}});assert.equal(headers['Cache-Control'],'private, no-store');return{status,payload};}
 
 // Independent maximum-sized valid snapshot, not a mocked partial page.
-const large=structuredClone(empty);
-large.passportReviews=Array.from({length:4000},(_,i)=>({owner_id:A,session_day:new Date(Date.UTC(2020,0,1+i)).toISOString().slice(0,10),account_key:'local',note:'review note',xp:15,reason:'',revision:1,evidence_hash:'a'.repeat(64),evidence_as_of:null,updated_at:'2026-10-30T00:00:00Z'}));
-let remaining=8388608-Buffer.byteLength(JSON.stringify(large));for(const row of large.passportReviews){const n=Math.min(1989,remaining);row.note+='x'.repeat(n);remaining-=n;}assert.equal(remaining,0);assert.equal(Buffer.byteLength(JSON.stringify(large)),8388608);
+const large=fillWorkspaceSnapshot(empty,8388608);
 assert(core.parseAskCovaDataSnapshot(large),'independent large fixture must pass actual parser');const bytes=Buffer.from(JSON.stringify(large));
 
 // Acceptance assertions, not a reproducer that passes on known data loss.

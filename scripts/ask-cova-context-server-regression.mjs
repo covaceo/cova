@@ -27,34 +27,30 @@ function storage(tables=rawData) {
   return {rest,events};
 }
 
-test('source reader scans terminal pages of every direct table, excludes opaque cash, pins independent rereads',async()=>{
+test('source reader scans terminal pages of workspace records, excludes opaque cash and pins the revision',async()=>{
   assert.equal(typeof data.readAskCovaSourceData,'function','missing complete source reader');
   const f=storage();
   const loaded=await data.readAskCovaSourceData(A,f.rest);
-  assert.equal(loaded.snapshot.version,'ask-cova-data-v1');
+  assert.equal(loaded.snapshot.version,'ask-cova-data-v2');
   assert.equal(loaded.snapshot.workspaceRevision,7);
   assert.equal(loaded.snapshot.workspaceRecords.length,1);
-  assert.equal(loaded.snapshot.passportReviews[0].note,'SAVED REVIEW');
-  assert.deepEqual(loaded.snapshot.complete,{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true});
+  assert.ok(!f.events.some(e=>e.path.startsWith('passport_')));
+  assert.deepEqual(loaded.snapshot.complete,{workspace:true});
   assert.doesNotMatch(JSON.stringify(loaded.snapshot),/OPAQUE|fingerprint/);
-  for(const path of Object.keys(rawData)) assert(f.events.some(e=>e.path===path && e.query.offset===String(rawData[path].length)),'terminal sentinel for '+path);
+  for(const path of ['workspace_records']) assert(f.events.some(e=>e.path===path && e.query.offset===String(rawData[path].length)),'terminal sentinel for '+path);
   const before=f.events.length; await loaded.recheck(); assert(f.events.length>before);
   const tables=structuredClone(rawData), mutable=storage(tables);
-  const changing=await data.readAskCovaSourceData(A,mutable.rest);
-  tables.passport_session_reviews[0].note='changed';
+  let rev = settings.revision;
+  const changing=await data.readAskCovaSourceData(A,async(path,o)=>path==='workspace_settings'?[{...settings,revision:rev}]:mutable.rest(path,o));
+  rev++;
   await assert.rejects(changing.recheck(),/context_changed/);
 });
-test('complete pages include the last of ten thousand workspace rows and Passport history beyond ninety',async()=>{
+test('complete pages include the last of ten thousand workspace rows',async()=>{
  const tables=structuredClone(rawData);tables.workspace_records=Array.from({length:10000},(_,i)=>({...accountRow,record_id:'Tradovate:'+(i+1),account_id:'Tradovate:'+(i+1),payload:{name:i===9999?'LAST PAGE SENTINEL':'Synthetic account'}}));
- tables.passport_rule_plans=Array.from({length:125},(_,i)=>({...rawData.passport_rule_plans[0],id:i+1}));
- const day=i=>new Date(Date.UTC(2026,0,1+i)).toISOString().slice(0,10);
- tables.passport_session_reviews=Array.from({length:125},(_,i)=>({...rawData.passport_session_reviews[0],session_day:day(i),note:i===124?'LAST REVIEW SENTINEL':'Synthetic saved review'}));
- tables.passport_reward_days=Array.from({length:125},(_,i)=>({...rawData.passport_reward_days[0],session_day:day(i)}));
  const events=[];
  const rest=async(path,o)=>{events.push({path,offset:o.query.offset});if(path==='workspace_settings')return[settings];const offset=Number(o.query.offset);return tables[path].slice(offset,offset+250);};
  const loaded=await data.readAskCovaSourceData(A,rest);
  assert.equal(loaded.snapshot.workspaceRecords.length,10000);assert.equal(loaded.snapshot.workspaceRecords.at(-1).payload.name,'LAST PAGE SENTINEL');
- assert.equal(loaded.snapshot.passportPlans.length,125);assert.equal(loaded.snapshot.passportReviews.at(-1).note,'LAST REVIEW SENTINEL');assert.equal(loaded.snapshot.passportRewards.length,125);
  assert(events.some(e=>e.path==='workspace_records'&&e.offset==='10000'));
  tables.workspace_records.push({...accountRow,record_id:'Tradovate:10001',account_id:'Tradovate:10001'});
  await assert.rejects(data.readAskCovaSourceData(A,rest),/workspace_too_large/);
@@ -63,9 +59,9 @@ test('source transport rejects page overflow, duplicate records and malformed or
  for(const mode of ['oversize','duplicate','missing','sparse','tombstone']){
   const tables=structuredClone(rawData);
   if(mode==='duplicate')tables.workspace_records.push({...accountRow});
-  if(mode==='missing')tables.passport_session_reviews=null;
+  if(mode==='missing')tables.workspace_records=null;
   if(mode==='tombstone')tables.workspace_records[0].deleted_at=at;
-  if(mode==='sparse')tables.passport_rule_plans=new Array(1);
+  if(mode==='sparse')tables.workspace_records=new Array(1);
   const rest=async(path,o)=>{if(path==='workspace_settings')return[settings];if(path==='workspace_records'&&mode==='oversize')return Array.from({length:251},()=>accountRow);const rows=tables[path];return rows===null?null:rows.slice(Number(o.query.offset),Number(o.query.offset)+250);};
   await assert.rejects(data.readAskCovaSourceData(A,rest),mode==='oversize'?/workspace_too_large/:/account_data_unavailable/);
  }
@@ -108,16 +104,12 @@ test('actual context route is billing-free, typed, complete and independent of i
  const handler=createWorkspaceHandler({enabled:()=>true,environment:()=>({...env,WORKSPACE_SYNC_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_URL:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'}),auth:async(_req,options)=>{authCalls.push(options);return{id:A};},rest:f.rest});
  const result=await request(handler);
  assert.equal(result.status,200,'missing real context route');
- assert.equal(result.payload.version,'ask-cova-data-v1');
- assert.equal(result.payload.passportReviews[0].xp,15);
+ assert.equal(result.payload.version,'ask-cova-data-v2');
+ assert.equal(result.payload.workspaceRecords[0].payload.name,'SAVED ACCOUNT');
  assert.equal(result.headers['Cache-Control'],'private, no-store');
  assert.equal(authCalls.length,1);assert.deepEqual(Object.keys(authCalls[0]).sort(),['billing','fetchImpl']);assert.equal(authCalls[0].billing,false);assert.equal(typeof authCalls[0].fetchImpl,'function');
  assert(load('src/lib/askCovaData.ts').parseAskCovaDataSnapshot(result.payload),'real sibling parser accepts snapshot');
- for(const mutation of [d=>d.passport_rule_plans[0].id=Number.MAX_SAFE_INTEGER+1,d=>d.passport_session_reviews[0].xp=10,d=>d.passport_reward_days.push({...d.passport_reward_days[0]}),d=>d.passport_session_reviews[0].owner_id=B]){
-  const rows=structuredClone(rawData);mutation(rows);
-  const h=createWorkspaceHandler({enabled:()=>true,environment:()=>({...env,WORKSPACE_SYNC_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_URL:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'}),auth:async()=>({id:A}),rest:storage(rows).rest});
-  assert.equal((await request(h)).payload.error,'account_data_unavailable');
- }
+ assert.ok(!f.events.some(e=>e.path.startsWith('passport_')));
 });
 test('context request boundary enforces authenticated beta owner and exact inert body before reads', () => {
   assert.equal(typeof data.assertAskCovaDataRequest, 'function', 'missing real context authorization boundary');

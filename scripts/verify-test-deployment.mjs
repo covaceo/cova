@@ -45,6 +45,10 @@ const invoke = async (handler, req) => {
     status(code) { result.status = code; return this; }, json(body) { result.body = body; return this; } });
   return result;
 };
+const retired = handlers.get('api/passport').module.default;
+for (const action of ['plan', 'inspect', 'review']) {
+  assert.equal((await invoke(retired, { method: 'POST', url: '/api/passport', body: { action } })).status, 410);
+}
 const packed = handlers.get('api/connectors/[action]').module.default;
 let comparisons = 0;
 for (const [action, path] of [['status', '/api/connectors/status'], ['disconnect', '/api/connectors/disconnect'], ['status', '/api/tradovate/status']]) {

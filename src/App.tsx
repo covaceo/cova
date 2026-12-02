@@ -1,3 +1,6 @@
+import './styles/askCovaWorkspace.css';
+import { useReviewRange } from './lib/useReviewRange';
+import { accountDisplayName } from './lib/accountNames';
 import { useAccountNames } from './lib/useAccountNames';
 import { TradovateStopHistoryPage } from './components/TradovateStopHistoryPage';
 import { flushSync } from 'react-dom';
@@ -23,7 +26,7 @@ import {
   Mail,
   Upload,
 } from "lucide-react";
-import { type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, type FormEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Session as SupabaseSession } from "@supabase/supabase-js";
 import {
   analyze,
@@ -54,7 +57,6 @@ import {
 import { Hero } from "./components/MarketingHero";
 import { HomeLanding } from "./components/landing/HomeLanding";
 import { CsvExplainer } from "./components/CsvExplainer";
-import { StoryStrip } from "./components/StoryStrip";
 import { GlassButton } from "./components/GlassButton";
 import { CtaFooter, PlanStrip, SiteFooter } from "./components/PlanSections";
 import { RiskDisclosureFooter, RiskDisclosuresPage } from "./components/RiskDisclosureFooter";
@@ -65,12 +67,10 @@ import { AuthGate, AuthSheet } from "./components/AuthPanels";
 import { CommunityPage, FeaturesPage, PricingPage, ResourcesPage } from "./components/MarketingPages";
 import { PrivacyPage, SecurityPage, TermsPage } from "./components/LegalPages";
 
-import { Passport } from "./components/WorkspaceSections";
 import { LimitsEditor as RulesEngine } from "./components/LimitsEditor";
 import { InsightsView as Coach } from "./components/InsightsView";
 import { Dashboard } from "./components/DashboardView";
 import { ImportDesk } from "./components/ImportDesk";
-import { PassportPlanSync } from "./components/PassportProgress";
 import { Navbar } from "./components/Navbar";
 import { OAuthConnectPage } from "./components/OAuthConnectPage";
 import { Toast } from "./components/Toast";
@@ -96,6 +96,8 @@ import { clearActiveStorageIdentity, removeCurrentIdentityStorage, scopedStorage
 import { getAccountSourceLabel } from "./lib/tradeSourceLabel";
 import { filterTradeAccount, HistorySelectionEpoch, tradeAccountKey } from "./lib/tradovateHistory";
 
+const AskCova = lazy(() => import("./components/AskCova").then(module => ({default: module.AskCova})));
+
 const STORAGE_KEY = "cova-react-risk-os-v2";
 const AUTH_SESSION_KEY = "cova-auth-session-v1";
 const AUTH_INTENT_KEY = "cova-auth-intent-v1";
@@ -109,7 +111,6 @@ type ToastState = { message: string; tone?: ToastTone } | null;
 type PlanTier = "free" | "pro";
 type Entitlements = {
   canEditAdvancedLimits: boolean;
-  canExportPassport: boolean;
   canUseDirectSync: boolean;
   insightLimit: number;
   maxStoredTrades: number;
@@ -130,7 +131,6 @@ type AuthSession = {
 const planEntitlements: Record<PlanTier, Entitlements> = {
   free: {
     canEditAdvancedLimits: false,
-    canExportPassport: false,
     canUseDirectSync: false,
     insightLimit: 2,
     maxStoredTrades: 25,
@@ -139,7 +139,6 @@ const planEntitlements: Record<PlanTier, Entitlements> = {
   },
   pro: {
     canEditAdvancedLimits: true,
-    canExportPassport: true,
     canUseDirectSync: true,
     insightLimit: Number.POSITIVE_INFINITY,
     maxStoredTrades: Number.POSITIVE_INFINITY,
@@ -224,8 +223,7 @@ function TradingApp() {
   const accountMenuAccounts = useMemo(() => tradeAccounts.filter(account => account !== "local" || trades.some(trade => tradeAccountKey(trade) === "local") || Boolean(accountNames.local && accountNames.local !== "Manual account")), [tradeAccounts, trades, accountNames]);
   const analysis = useMemo(() => analyze(visibleTrades, rules), [visibleTrades, rules]);
   const visibleRiskScore = visibleTrades.length ? analysis.score : null;
-  const hasSampleTrades = visibleTrades.some((trade) => trade.id.startsWith("demo-"));
-  const isSampleReview = hasSampleTrades;
+  const reviewRange = useReviewRange();
   const brokerLabel = getAccountSourceLabel(visibleTrades, tradeAccount === "local" || isManualAccountKey(tradeAccount) ? null : brokerStatus);
   const dashboardPrincipal: ImportPrincipal | null = authSession ? {
     identity: toImportPrincipalIdentity(authSession),
@@ -1258,6 +1256,7 @@ function TradingApp() {
   }
 
   const workspaceSearchSource = {
+    askCovaEnabled,
     owner: searchLedgerOwnerRef.current,
     scopeKey: JSON.stringify(dashboardPrincipal),
     trades,
@@ -1280,6 +1279,12 @@ function TradingApp() {
     },
   };
   const dashboardSelectionCurrent = historySelection.current.capture();
+  const askScopeCurrent = () => window.location.hash === '#ask-cova' && dashboardSelectionCurrent() && reviewRange.current();
+  async function captureAskScope() {
+    if (!askScopeCurrent()) return null;
+    const savedCurrent = await workspaceSync.captureAskCovaAuthority();
+    return savedCurrent && askScopeCurrent() ? () => askScopeCurrent() && savedCurrent() : null;
+  }
   const manualTradePrincipal = manualTradeAuth.current.capture(dashboardPrincipal);
   const journalActions = {
     accountStorage: workspaceSync.enabled && workspaceSync.phase !== "local",
@@ -1448,15 +1453,6 @@ function TradingApp() {
     return receipt;
   }
 
-  function openPassport() {
-    if (!isSignedIn) {
-      go("passport");
-      openAuth("login");
-      announce("Sign in to open your Risk Passport.", "info");
-      return;
-    }
-    go("passport");
-  }
 
   return (
     <BillingProvider enabled={isBillingEnabled()} key={authSession?.userId || "signed-out"} ownerId={authSession?.source === "supabase" ? authSession.userId : undefined} onPlan={(owner, plan) => { if(authSessionRef.current?.userId === owner) setAuthSession(current => current?.userId === owner ? {...current, plan, subscriptionStatus:plan === "pro" ? "active" : "none"} : current); }}>
@@ -1466,6 +1462,7 @@ function TradingApp() {
       <div className="pointer-events-none fixed inset-0 z-0 bg-grid opacity-70" />
 
       <Navbar
+        askCovaEnabled={askCovaEnabled}
         section={section}
         go={go}
         openAuth={openAuth}
@@ -1500,7 +1497,6 @@ function TradingApp() {
       />
       <Toast toast={toast} />
       <HomeScreenInstall owner={authSession?.source === 'supabase' ? authSession.userId : undefined} eligible={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.hasWorkspace && workspaceSync.allowEdit && section === 'dashboard' && !mobileOpen && !authMode && !passwordRecoverySession && !pendingSupabaseSession && !toast} />
-      {isSignedIn&&authSession?.userId&&workspaceSync.canPublishPlan&&<PassportPlanSync key={authSession.userId} owner={authSession.userId} rules={rules}/>}
 
       <main className="relative z-10">
         {isProtectedSection(section) ? (
@@ -1508,27 +1504,35 @@ function TradingApp() {
             <WorkspaceShell setMobileMenuHost={setMobileMenuHost} closeMobileMenu={() => setMobileOpen(false)} searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
               <WorkspaceSyncPanel sync={workspaceSync} />
               {workspaceSync.hasWorkspace && <div {...(!workspaceSync.allowEdit ? { inert: '' } as any : {})} aria-busy={!workspaceSync.allowEdit}>
-              {tradeAccounts.some(account => account !== "local") && section !== "oauth" && section !== "dashboard" && section !== "rules" && section !== "coach" && section !== "passport" && section !== "import" && (
-                <div className="mx-4 mt-24 sm:mx-6 lg:mt-4" data-account-switcher>
-                  <TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} />
-
-                </div>
-              )}
-              {section === "dashboard" && <Dashboard askCovaAuthorityKey={workspaceSync.askCovaAuthorityKey} captureAskCovaAuthority={workspaceSync.captureAskCovaAuthority} askCovaEnabled={askCovaEnabled} askCovaOwner={authSession?.userId} askCovaReady={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit} noteDraftOwner={dashboardPrincipal?.identity} key={`${authSession?.userId || authSession?.email}:${tradeAccount}`} analysis={analysis} rules={rules} go={go} accountControl={ <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} onSaveTradeNote={saveTradeNote} journalActions={journalActions} onConfirmManualNet={confirmManualNetRows} onAddManualTrade={addManualTrade} onDeleteManualTrade={deleteManualTrade} manualAccounts={[...new Set([...tradeAccounts,"local"])]} selectedAccount={tradeAccount} rithmicSyncAvailable={brokerStatus?.provider === "Rithmic" && brokerStatus.status === "imported"} />}
+              {section === "dashboard" && <Dashboard reviewRange={reviewRange} askCovaEnabled={askCovaEnabled} noteDraftOwner={dashboardPrincipal?.identity} key={`${authSession?.userId || authSession?.email}:${tradeAccount}`} analysis={analysis} rules={rules} go={go} accountControl={ <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} onSaveTradeNote={saveTradeNote} journalActions={journalActions} onConfirmManualNet={confirmManualNetRows} onAddManualTrade={addManualTrade} onDeleteManualTrade={deleteManualTrade} manualAccounts={[...new Set([...tradeAccounts,"local"])]} selectedAccount={tradeAccount} rithmicSyncAvailable={brokerStatus?.provider === "Rithmic" && brokerStatus.status === "imported"} />}
               {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={() => { if (workspaceSync.enabled) { announce("Keep sample trades separate from your saved account workspace.", "info"); return; } const demoTrades = entitlements.plan === "free" ? sampleTrades.slice(0, entitlements.maxStoredTrades) : sampleTrades; tradesRef.current = demoTrades; setTrades(demoTrades); selectTradeAccount("local"); setRules(defaultRules); clearBrokerStatus(); window.dispatchEvent(new CustomEvent("cova:broker-status")); setStatus("Demo trades restored."); announce("Demo trades restored.", "success"); }} upgradeToPro={upgradeToPro} />}
               {section === "oauth" && <OAuthConnectPage firmId={oauthFirmId} onApprove={completeFirmOAuth} onCancel={cancelFirmOAuth} />}
               {section === "rules" && <RulesEngine analysis={analysis} entitlements={entitlements} rules={rules} setRules={setRules} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
               {section === "coach" && <Coach analysis={analysis} entitlements={entitlements} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
-              {section === "passport" && !workspaceSync.canPublishPlan && (
-                <section className="workspace-storage-required" aria-labelledby="passport-storage-title">
-                  <div className="workspace-page-title"><h1>Passport</h1><WorkspaceMenuButton /></div>
-                  <h2 id="passport-storage-title">Account storage is needed for Passport</h2>
-                  <p>Your Risk Desk still works in browser-only mode. Review account storage to use your saved Passport.</p>
-                  <button type="button" onClick={() => void workspaceSync.reload()}>Review account storage</button>
+              {section === "ask-cova" && (askCovaEnabled && authSession?.userId ? (
+                <section className="ask-cova-workspace" aria-label="Ask Cova workspace">
+                  <header className="workspace-page-title ask-cova-workspace-header">
+                    <WorkspaceMenuButton />
+                    <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>
+                    <label className="ask-cova-range-label"><span className="sr-only">Review range</span><select aria-label="Review range" value={reviewRange.value} onChange={event => {
+                      const value = event.currentTarget.value;
+                      if (value === 'today' || value === 'week' || value === 'all') reviewRange.change(value);
+                    }}><option value="today">Latest session</option><option value="week">Last 7 days</option><option value="all">All trades</option></select></label>
+                  </header>
+                  <Suspense fallback={<p role="status">Loading Ask Cova…</p>}>
+                    <AskCova ownerId={authSession.userId} account={tradeAccount} accountLabel={accountDisplayName(tradeAccount, accountNames)}
+                      range={reviewRange.value} trades={analysis.trades} ready={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit}
+                      authorityKey={workspaceSync.askCovaAuthorityKey} captureAuthority={captureAskScope}
+                      interactionCurrent={askScopeCurrent} />
+                  </Suspense>
+                </section>
+              ) : (
+                <section className="workspace-storage-required">
+                  <div className="workspace-page-title"><h1>Workspace</h1><WorkspaceMenuButton /></div>
+                  <p>This page is unavailable for this session.</p>
                   <button type="button" onClick={() => go("dashboard")}>Back to Risk Desk</button>
                 </section>
-              )}
-              {section === "passport" && workspaceSync.canPublishPlan && <Passport key={`${authSession?.userId || authSession?.email}:${tradeAccount}`} analysis={analysis} entitlements={entitlements} isSampleReview={isSampleReview} go={go} upgradeToPro={upgradeToPro} ownerId={authSession?.userId} trades={visibleTrades} rules={rules} accountControl={<div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount}/></div>}/>}
+              ))}
               </div>}
             </WorkspaceShell>
           ) : <AuthGate devPreviewEmail={DEV_PREVIEW_EMAIL} openAuth={openAuth} onDevPreview={signInAsDevPreview} />
@@ -1538,10 +1542,9 @@ function TradingApp() {
             <RouteFrame key="overview">
               <HomeLanding go={go}>
                             <Hero go={go} openAuth={openAuth} isSignedIn={isSignedIn} />
-                            <StoryStrip openPassport={openPassport} />
               <PlanStrip currentPlan={authSession?.plan ?? null} go={go} openAuth={openAuth} proCheckoutAvailable={proCheckoutAvailable} upgradeToPro={upgradeToPro} />
               <ProviderResources compact />
-              <CtaFooter go={go} isSignedIn={isSignedIn} openAuth={openAuth} openPassport={openPassport} />
+              <CtaFooter go={go} isSignedIn={isSignedIn} openAuth={openAuth} />
               </HomeLanding>
             </RouteFrame>
           )}

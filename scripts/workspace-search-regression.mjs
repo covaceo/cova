@@ -53,7 +53,8 @@ test('only mounted desk actions and sections are searchable; neither crowds sugg
 });
 test('exact page names rank above notes and aliases lead to actual routes', () => {
   const index=api.buildWorkspaceSearchIndex(snapshot({trades:[row({notes:'Limits Insights Risk Desk'})]}),'owner-a');
-  for(const [query,route] of [['limits','rules'],['insights','coach'],['csv','import'],['journal','dashboard'],['proof','passport']]) assert.equal(api.searchWorkspace(index,query)[0]?.section,route);
+  for(const [query,route] of [['limits','rules'],['insights','coach'],['csv','import'],['journal','dashboard']]) assert.equal(api.searchWorkspace(index,query)[0]?.section,route);
+  assert.equal(api.searchWorkspace(index,'proof').some(item=>item.kind==='Page'),false);
 });
 test('identical duplicate IDs dedupe; conflicting same-account rows remain individually inspectable', () => {
   const a=row(), b=row({manual:{...a.manual,accountKey:'Manual:second'}});

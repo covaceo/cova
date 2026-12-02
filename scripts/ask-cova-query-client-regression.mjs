@@ -13,7 +13,7 @@ async function subject(){
  return client;
 }
 const input={owner:'11111111-1111-4111-8111-111111111111',account:'local',range:'all',requestId:'22222222-2222-4222-8222-222222222222',conversation:{message:'what days am i most profitable',history:[]}};
-const snapshot={version:'ask-cova-data-v1',owner:input.owner,workspaceRevision:1,workspaceRecords:[],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+const snapshot={version:'ask-cova-data-v2',owner:input.owner,workspaceRevision:1,workspaceRecords:[],complete:{workspace:true}};
 test('fresh complete data uses actual shared digests and v4 exact payload, never old topics or raw records',async()=>{
  const core=await subject(),calls=[];
  const context=await core.buildAskCovaDataContext({snapshot,account:input.account,range:input.range,conversation:input.conversation});
@@ -59,7 +59,7 @@ test('saved authority is checked after delayed context and answer bodies and dur
  }
 });
 test('strict context decoding rejects partial, foreign, duplicate and invalid UTF8 before generation',async()=>{
- const core=await subject();const bodies=[JSON.stringify({...snapshot,complete:{...snapshot.complete,passportReviews:false}}),JSON.stringify({...snapshot,owner:'33333333-3333-4333-8333-333333333333'}),'{"version":"ask-cova-data-v1",'+JSON.stringify(snapshot).slice(1),new Uint8Array([0xc3,0x28])];
+ const core=await subject();const bodies=[JSON.stringify({...snapshot,complete:{...snapshot.complete,workspace:false}}),JSON.stringify({...snapshot,owner:'33333333-3333-4333-8333-333333333333'}),'{"version":"ask-cova-data-v2",'+JSON.stringify(snapshot).slice(1),new Uint8Array([0xc3,0x28])];
  for(const body of bodies){let calls=0;const result=await core.requestAskCovaQuery(input,new AbortController().signal,async()=>{calls++;return new Response(body);},()=>true);assert.equal(result.status,'unavailable');assert.equal(calls,1);}
 });
 test('success decoder accepts exact server byte ceiling, rejects overflow and duplicate proof keys',async()=>{

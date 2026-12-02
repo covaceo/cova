@@ -3,7 +3,7 @@ import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { useState } from "react";
 import "../styles/publicPageRefresh.css";
 
-type Section = "overview" | "features" | "pricing" | "resources" | "community" | "dashboard" | "import" | "oauth" | "rules" | "coach" | "passport";
+type Section = "import" | "dashboard" | "rules" | "community";
 type AuthMode = "login" | "signup";
 
 
@@ -39,13 +39,6 @@ export function ResourcesPage({ go }: { go: (section: Section) => void; openAuth
       action: "Open limits",
       onClick: () => go("rules"),
     },
-    {
-      number: "05",
-      title: "Share your Passport",
-      body: "Choose privacy settings, then export the results you want to share.",
-      action: "Open Passport",
-      onClick: () => go("passport"),
-    },
   ];
 
 
@@ -56,7 +49,7 @@ export function ResourcesPage({ go }: { go: (section: Section) => void; openAuth
         <header className="resources-oa-intro">
           <div>
             <h1>Start with the trades you already have.</h1>
-            <p>Check your file, review the account, and choose what to share.</p>
+            <p>Check your file, review your account, and set your limits.</p>
           </div>
           <button className="resources-oa-primary" onClick={() => go("import")} type="button">
             Upload CSV
@@ -74,9 +67,9 @@ export function ResourcesPage({ go }: { go: (section: Section) => void; openAuth
             <div className="resources-oa-board-header">
               <div>
                 <span className="resources-guide-context">Quick start</span>
-                <strong>From export to proof</strong>
+                <strong>From export to review</strong>
               </div>
-              <span>5 steps · completed trades</span>
+              <span>{quickStartSteps.length} steps · completed trades</span>
             </div>
 
             <div className="resources-oa-content">

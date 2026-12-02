@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 const root = resolve(import.meta.dirname, '..');
 const entries = [
-  ['server/passport.ts', 'api/passport.js'],
+
   ['server/workspace.ts', 'api/workspace.js'],
   ['scripts/test-connectors-entry.mjs', 'api/connectors/[action].js'],
 ];

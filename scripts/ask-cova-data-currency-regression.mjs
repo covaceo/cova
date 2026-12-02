@@ -16,7 +16,7 @@ test('source and native v4 issued USD atoms keep approved leading dollar only in
  const native=await nativeCore();
  for(const [name,api] of [['source',{...D,...Q,...A}],['native',native]])await t.test(name,async()=>{
  for(const [amount,expected] of [[12.34,'$12.34'],[-12.34,'−$12.34'],[0,'$0.00'],[90071992547409.9,'$90071992547409.90']]){
-  const snapshot={version:'ask-cova-data-v1',owner:'11111111-1111-4111-8111-111111111111',workspaceRevision:1,workspaceRecords:[row('one',amount)],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+  const snapshot={version:'ask-cova-data-v2',owner:'11111111-1111-4111-8111-111111111111',workspaceRevision:1,workspaceRecords:[row('one',amount)],complete:{workspace:true}};
   const c=await api.buildAskCovaDataContext({snapshot,account:'local',range:'all',conversation:{message:'what is my result',history:[]}});
   const result=await api.executeAskCovaQuery(c,{version:'ask-cova-query-plan-v1',decision:{kind:'query',queries:[{id:'money',op:'rows',source:'trades',where:[],fields:['reported_pnl','setup_text'],orderBy:[],mode:'complete',limit:20}]}});
   const money=result.cells.find(c=>c.field==='reported_pnl'),label=result.cells.find(c=>c.field==='setup_text');

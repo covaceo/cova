@@ -5,7 +5,7 @@ import load from './helpers/load-ts.cjs';
 const D=load('src/lib/askCovaData.ts'),Q=load('src/lib/askCovaQuery.ts'),A=load('src/lib/askCovaQueryAnswer.ts');
 async function result(two=false){
  const owner='11111111-1111-4111-8111-111111111111';
- const snapshot={version:'ask-cova-data-v1',owner,workspaceRevision:0,workspaceRecords:[],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+ const snapshot={version:'ask-cova-data-v2',owner,workspaceRevision:0,workspaceRecords:[],complete:{workspace:true}};
  const context=await D.buildAskCovaDataContext({snapshot,account:'local',range:'all',conversation:{message:'hello',history:[]}});
  const query=id=>({id,op:'aggregate',source:'trades',where:[],groupBy:[],measures:[{id:'count',op:'count',field:null}],orderBy:[],mode:'complete',limit:1});
  return Q.executeAskCovaQuery(context,{version:'ask-cova-query-plan-v1',decision:two?{kind:'query',queries:[query('first'),query('second')]}:{kind:'converse',reason:'greeting'}});

@@ -4,7 +4,7 @@ import {currency,basis} from './askCova';
 import {cents} from './journalAccuracy';
 import type {Trade} from './risk';
 import {queryDecimal, ASK_COVA_QUERY_FIELDS} from './askCovaQueryFields';
-export type AskCovaEvidenceSupport={kind:'trade'|'daily_note'|'rules'|'account'|'passport_plans'|'passport_reviews'|'passport_rewards';recordId:string;accountId:string;field?:string};
+export type AskCovaEvidenceSupport={kind:'trade'|'daily_note'|'rules'|'account';recordId:string;accountId:string;field?:string};
 export type QueryValue={value:string|boolean|null;reason:string|null;currency:string|null;basis:string|null;ratio?:{n:bigint;d:bigint}};
 export type QueryRow={values:Record<string,QueryValue>;support:AskCovaEvidenceSupport[]};
 export const value=(v:string|boolean|null,reason:string|null=null,currency:string|null=null,basis:string|null=null):QueryValue=>({value:v,reason:v===null?(reason??'missing'):null,currency,basis});
@@ -21,7 +21,7 @@ export function compareValues(a:QueryValue,b:QueryValue,numeric=false):number{
 }
 export function askCovaQueryRows(context:AskCovaDataContext):Record<string,QueryRow[]>{
  const a=askCovaDataAuthority(context),records=[...a.records].sort((a,b)=>JSON.stringify([a.kind,a.recordId])<JSON.stringify([b.kind,b.recordId])?-1:1),trades=records.filter(r=>r.kind==='trade');
- const accounts=[...new Set([...records.map(r=>r.accountId),...a.reviews.map(r=>r.account_key),...a.rewards.map(r=>r.account_key)])].sort(),alias=(id:string)=>'account_'+accounts.indexOf(id);
+ const accounts=[...new Set(records.map(r=>r.accountId))].sort(),alias=(id:string)=>'account_'+accounts.indexOf(id);
  const stamp=instantValue;
  const weekday=(day:string)=>value(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][new Date(day+'T00:00:00Z').getUTCDay()]);
  const meta=(r:typeof records[number])=>({record_ref:value('record_'+records.indexOf(r)),account_alias:value(alias(r.accountId)),revision:decimalNumber(r.revision),created_at:stamp(r.createdAt),updated_at:stamp(r.updatedAt)});
@@ -36,9 +36,6 @@ export function askCovaQueryRows(context:AskCovaDataContext):Record<string,Query
  }),daily_notes:records.filter(r=>r.kind==='daily_note').map(r=>{const p=r.payload,linked=trades.find(t=>t.recordId===p.tradeId&&t.accountId===r.accountId);return {support:support(r),values:{...meta(r),date:value(p.date as string),note_text:value(p.note as string),has_note:value(!!String(p.note).trim()),linked_trade_ref:linked?value('record_'+records.indexOf(linked)):value(null,p.tradeId===null?'not_linked':'outside_scope_or_missing'),link_status:value(p.tradeId===null?'not_linked':linked?'in_scope':'outside_scope_or_missing')}};}),
  rules:records.filter(r=>r.kind==='rules').flatMap(r=>(r.payload.rules as any[]).map((p,i)=>({support:[{...support(r)[0],field:p.id}],values:{...meta(r),rule_ref:value('rule_'+i),rule_name:value(p.name),rule_metric:value(p.metric),rule_limit:decimalNumber(p.limit),rule_enabled:value(p.enabled),rule_severity:value(p.severity),rule_scope:value('owner_global_current_not_historical')}}))),
  accounts:records.filter(r=>r.kind==='account').map(r=>({support:support(r),values:{...meta(r),account_name:value(r.payload.name as string),source_provider:value(r.accountId.startsWith('Tradovate:')?'Tradovate':r.accountId.startsWith('Rithmic:')?'Rithmic':'Manual')}})),
- passport_plans:[...a.plans].sort((a,b)=>a.id-b.id).map((p,i)=>({support:[{kind:'passport_plans',recordId:String(p.id),accountId:'all'}],values:{record_ref:value('plan_'+i),date:value(new Date(p.created_at).toISOString().slice(0,10)),created_at:stamp(p.created_at),max_daily_loss:decimalNumber(p.limits.maxDailyLoss),max_trade_loss:decimalNumber(p.limits.maxTradeLoss),max_contracts:decimalNumber(p.limits.maxContracts),max_loss_streak:decimalNumber(p.limits.maxLossStreak),plan_scope:value('owner_global_historical_saved_plan_not_broker_certification')}})),
- passport_reviews:[...a.reviews].sort((a,b)=>JSON.stringify([a.session_day,a.account_key])<JSON.stringify([b.session_day,b.account_key])?-1:1).map((p,i)=>({support:[{kind:'passport_reviews',recordId:JSON.stringify([p.session_day,p.account_key]),accountId:p.account_key}],values:{record_ref:value('review_'+i),account_alias:value(alias(p.account_key)),date:value(p.session_day),note_text:value(p.note),xp:decimalNumber(p.xp),reason:value(p.reason),revision:decimalNumber(p.revision),evidence_ref:value('evidence_'+i),evidence_as_of:stamp(p.evidence_as_of),updated_at:stamp(p.updated_at)}})),
- passport_rewards:[...a.rewards].sort((a,b)=>a.session_day<b.session_day?-1:1).map((p,i)=>({support:[{kind:'passport_rewards',recordId:p.session_day,accountId:p.account_key}],values:{record_ref:value('reward_'+i),account_alias:value(alias(p.account_key)),date:value(p.session_day)}})),
  capabilities:Object.entries(ASK_COVA_UNAVAILABLE).map(([capability,reason])=>({support:[],values:{capability:value(capability),status:value('unavailable'),reason:value(reason)}}))};
  // Fail closed on recognizable credential material; this is not a perfect secret detector.
  for(const [source,rows] of Object.entries(tables))for(const row of rows)for(const [field,v] of Object.entries(row.values))if(ASK_COVA_QUERY_FIELDS[source][field]?.untrusted&&typeof v.value==='string'&&sensitiveAskCovaText(v.value))row.values[field]=value(null,'sensitive_text_withheld');

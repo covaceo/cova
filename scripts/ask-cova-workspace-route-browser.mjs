@@ -1,0 +1,106 @@
+// Imported by the isolated full-App beta browser harness. No external services.
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { chooseAccount, accountValue } from './helpers/account-picker.mjs';
+const chat = '[data-ask-cova]';
+export async function runWorkspaceRouteChecks({run,owner,other,out}) {
+  for (const width of [1440,390]) await run(`desk, navigation and saved scope ${width}`, async open => {
+    const s=await open('allowed',{width,answered:true,entry:'dashboard'}),p=s.page;
+    await p.locator('.ask-cova-launcher').waitFor();
+    assert.equal(await p.locator(chat).count(),0,'no embedded chat on Risk Desk');
+    await p.getByRole('button',{name:'Last 7 days',exact:true}).click();
+    await p.locator('.ask-cova-launcher').click();await p.waitForURL(/#ask-cova$/);
+    await p.locator(chat).waitFor();
+    assert.equal(await p.getByLabel('Review range').inputValue(),'week');
+    assert.equal(await accountValue(p),'local');
+    assert.equal(s.asks.length,0);assert.equal(s.contexts.length,0);
+    await p.locator('[data-toast-kind="sign-in"]').waitFor({state:'hidden'});
+    const controls=await p.locator('.ask-cova-workspace-header :is(select,button)').evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility()).map(el=>{
+      const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
+      return {name:el.getAttribute('aria-label'),fits:r.left>=0 && r.right<=innerWidth,clickable:!!hit&&el.contains(hit)};
+    }));
+    assert.ok(controls.length>=3 && controls.every(c=>c.fits&&c.clickable),JSON.stringify(controls));
+    await p.screenshot({path:path.join(out,`workspace-${width}.png`)});
+    await p.getByRole('button',{name:'Review my results',exact:true}).click();
+    await p.locator('[data-cova-answer]').first().waitFor();
+    assert.deepEqual(s.asks.map(({owner,account,range})=>({owner,account,range})),[{owner,account:'local',range:'week'}]);
+    await chooseAccount(p,'all');
+    assert.equal(await p.locator('[data-cova-answer]').count(),0,'account change clears history');
+    await p.getByLabel('Review range').selectOption('today');
+    await p.goBack();await p.locator('.astra-dashboard').waitFor();
+    assert.equal(await accountValue(p),'all');assert.equal(await p.getByRole('button',{name:'Latest session',exact:true}).getAttribute('aria-pressed'),'true');
+    const menu=p.getByRole('button',{name:width<768?'Toggle menu':'Open workspace menu',exact:true});
+    await menu.click();
+    const drawer=p.locator(width<768?'#operator-mobile-menu':'#cova-workspace-menu');
+    assert.equal(await drawer.getByRole('button',{name:'Passport',exact:true}).count(),0);
+    await drawer.getByRole('button',{name:'Ask Cova',exact:true}).click();await p.locator(chat).waitFor();
+    await menu.click();await drawer.getByRole('button',{name:'Insights',exact:true}).click();await p.waitForURL(/#coach$/);
+    assert.equal(await p.getByRole('button',{name:/passport/i}).count(),0);
+    await menu.click();await drawer.getByRole('button',{name:'Search workspace',exact:true}).click();
+    await p.locator('#cova-workspace-search input').fill('Ask Cova');
+    await p.getByRole('option',{name:/Ask Cova/i}).click();await p.locator(chat).waitFor();
+    await p.goBack();await p.waitForURL(/#coach$/);assert.equal(await p.locator(chat).count(),0);
+    assert.equal(s.asks.length,1,'only the explicit question dispatched');
+  });
+  for(const mode of ['allowed','denied']) await run(`retired bookmark and history: ${mode}`,async open=>{
+    const s=await open(mode,{entry:'passport',answered:true}),p=s.page;
+    await p.waitForURL(/#ask-cova$/);await p.locator('[data-astra-route="ask-cova"]').waitFor();
+    if(mode==='allowed')await p.locator(chat).waitFor();
+    else {await p.getByText('This page is unavailable for this session.').waitFor();assert.equal(await p.locator(chat).count(),0);}
+    await p.evaluate(()=>location.hash='rules');await p.getByRole('heading',{name:'Limits',exact:true}).waitFor();
+    await p.evaluate(()=>location.hash='passport');await p.waitForURL(/#ask-cova$/);
+    await p.goBack();await p.waitForURL(/#rules$/);
+    if(mode==='denied'){
+      await p.getByRole('button',{name:'Open workspace menu'}).click();const drawer=p.locator('#cova-workspace-menu');
+      assert.equal(await drawer.getByRole('button',{name:'Ask Cova',exact:true}).count(),0);
+      await drawer.getByRole('button',{name:'Search workspace'}).click();await p.locator('#cova-workspace-search input').fill('Ask Cova');
+      await p.getByText('0 results',{exact:true}).waitFor();assert.equal(await p.getByRole('option').count(),0);
+    }
+    if(mode==='allowed'){
+      await p.getByRole('button',{name:'Open workspace menu'}).click();const drawer=p.locator('#cova-workspace-menu');
+      await drawer.getByRole('button',{name:'Profile menu'}).click();await drawer.getByRole('menuitem',{name:'Settings'}).click();
+      const settings=p.getByRole('dialog',{name:'Settings'});
+      for(const tab of await settings.getByRole('tab').all()) {
+        await tab.click();assert.doesNotMatch(await settings.innerText(),/passport|shareable trading card/i);
+        assert.equal(await settings.locator('[href*="passport" i]').count(),0);
+      }
+      await settings.getByRole('tab',{name:'Connections'}).click();await settings.getByRole('button',{name:'Manage connections'}).click();await p.waitForURL(/#import$/);
+    }
+    assert.deepEqual(s.asks,[]);assert.deepEqual(s.contexts,[]);
+  });
+  await run('public shared-card fragment is discarded without decoding, including SPA Back',async open=>{
+    // The original public app emitted #passport=<base64url JSON>; it was not an account bookmark.
+    const marker='retired-public-card-fixture',payload=Buffer.from(JSON.stringify({accountLabel:marker})).toString('base64url');
+    const s=await open('denied',{entry:'passport='+payload,live:false}),p=s.page;
+    await p.waitForURL(/#overview$/);
+    assert.equal(await p.locator(chat).count(),0);
+    await p.evaluate(()=>location.hash='features');await p.waitForURL(/#features$/);
+    await p.evaluate(payload=>location.hash='passport='+payload,payload);await p.waitForURL(/#overview$/);
+    assert.equal(await p.evaluate(({marker,payload})=>[document.body.innerText,JSON.stringify(localStorage),JSON.stringify(sessionStorage)].some(t=>t.includes(marker)||t.includes(payload)),{marker,payload}),false);
+    await p.goBack();await p.waitForURL(/#features$/);assert.deepEqual([s.caps,s.asks,s.contexts],[[],[],[]]);
+  });
+  await run('leaving while a context read is pending never dispatches the metered question',async open=>{
+    const s=await open('allowed',{answered:true,entry:'dashboard'}),p=s.page;
+    await p.locator('.ask-cova-launcher').click();await p.locator(chat).waitFor();s.holdContext=true;
+    const contextRead=p.waitForRequest(r=>r.method()==='POST'&&r.postDataJSON()?.action==='ask_cova_context');
+    await p.getByRole('button',{name:'Review my results',exact:true}).click();await contextRead;
+    await p.goBack();await p.locator('.astra-dashboard').waitFor();s.releaseContext();
+    await p.locator('.ask-cova-launcher').click();await p.locator(chat).waitFor();
+    assert.equal(s.contexts.length,1);assert.equal(s.asks.length,0);assert.equal(await p.locator('[data-cova-answer]').count(),0);
+  });
+  for(const successor of ['same-owner','different-owner']) await run(`answered chat revoked synchronously: ${successor}`,async open=>{
+    const s=await open('allowed',{answered:true}),p=s.page;
+    await p.getByRole('button',{name:'Review my results',exact:true}).click();await p.locator('[data-cova-answer]').first().waitFor();
+    const before=[s.asks.length,s.contexts.length];s.current=successor==='same-owner'?owner:other;s.mode='denied';
+    const denied=p.waitForResponse(r=>new URL(r.url()).pathname==='/api/workspace' && r.request().method()==='POST' && r.request().postDataJSON()?.action==='ask_cova_access' && r.request().headers().authorization==='Bearer synthetic-successor');
+    denied.catch(()=>{});
+    const result=await p.evaluate(id=>{
+      const el=document.querySelector('[data-ask-cova]'),button=el.querySelector('.ask-cova-questions button');
+      window.__qaChange(id,'synthetic-successor');button.click();
+      return {connected:el.isConnected,answer:!!document.querySelector('[data-cova-answer]')};
+    },s.current);
+    assert.deepEqual(result,{connected:false,answer:false});assert.deepEqual(await (await denied).json(),{owner:s.current,enabled:false});
+    assert.equal(s.caps.length,2);assert.equal(s.caps[1].body.owner,s.current);
+    assert.equal(await p.locator(chat).count(),0);assert.deepEqual([s.asks.length,s.contexts.length],before);
+  });
+}
