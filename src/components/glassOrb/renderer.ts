@@ -27,7 +27,9 @@ void main(){
  float edge=1.-smoothstep(1.-2.1/pixels,1.+2.1/pixels,r);
  float aura=exp(-4.4*max(0.,r-1.))*(1.-smoothstep(1.06,1.32,r));
  vec3 bloom=rimColor*(.44+.36*energy);
- if(r>1.012){gl_FragColor=vec4(bloom,aura*(.15+.19*energy));return;}
+ // Output premultiplied color: transparent canvas pixels contribute no blue to the page.
+ float glowAlpha=aura*(.15+.19*energy);
+ if(r>1.012){gl_FragColor=vec4(bloom*glowAlpha,glowAlpha);return;}
  vec3 normal=vec3(p,z), ray=refract(vec3(0.,0.,-1.),normal,1./1.4);
  float chord=2.*dot(-ray,normal); vec3 volume=vec3(0.);
  for(int i=0;i<10;i++){
@@ -52,7 +54,8 @@ void main(){
  col+=light*.34*exp(-dot(h,h)*52.)+vec3(.95,.97,1.)*exp(-d*d*1200.);
  vec2 echo=p-vec2(.46,-.48);col+=light*.065*exp(-dot(echo,echo)*56.);
  col+=(hash(vec3(gl_FragCoord.xy,19.))-.5)*.018;
- gl_FragColor=vec4(mix(bloom,col,edge),mix(aura*(.15+.19*energy),1.,edge));
+ float opacity=mix(glowAlpha,1.,edge);
+ gl_FragColor=vec4(mix(bloom*glowAlpha,clamp(col,0.,1.),edge),opacity);
 }`;
 
 /** Owns precisely one canvas/context. Releasing an old StrictMode mount cannot lose its successor. */
@@ -60,7 +63,7 @@ export function mountGlassOrb(host: HTMLDivElement, initial: GlassOrbState) {
   const canvas=document.createElement('canvas');
   host.appendChild(canvas);
   let gl: WebGLRenderingContext | null=null;
-  try { gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:false,antialias:false,depth:false,stencil:false,powerPreference:'low-power'}); } catch { /* Static fallback is always present. */ }
+  try { gl=canvas.getContext('webgl',{alpha:true,premultipliedAlpha:true,antialias:false,depth:false,stencil:false,powerPreference:'low-power'}); } catch { /* Static fallback is always present. */ }
   const ctx=gl;
   if(!ctx) return { setState:(_state:GlassOrbState)=>{}, dispose:()=>canvas.remove() };
   const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
