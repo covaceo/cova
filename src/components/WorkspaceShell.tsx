@@ -1,5 +1,5 @@
 import { COVA_SCORE_NAME, covaScoreReading } from '../lib/covaScorePresentation';
-import { Activity, BarChart3, ChevronDown, ChevronRight, Gauge, BookUser, ArrowLeft, ArrowRight, Menu, Search, X } from "lucide-react";
+import { Activity, BarChart3, ChevronDown, ChevronRight, Gauge, MessageCircle, ArrowLeft, ArrowRight, Menu, Search, X } from "lucide-react";
 import { WorkspaceNavIcon } from "./WorkspaceNavIcon";
 
 import { WorkspaceSearch, type WorkspaceSearchSource, type WorkspaceSearchHandle } from "./WorkspaceSearch";
@@ -21,6 +21,7 @@ const workspaceNavGroups = [
     label: "Review",
     items: [
       { id: "dashboard", label: "Risk Desk", icon: BarChart3 },
+      { id: "ask-cova", label: "Ask Cova", icon: MessageCircle },
 
     ],
   },
@@ -29,12 +30,6 @@ const workspaceNavGroups = [
     items: [
       { id: "coach", label: "Insights", icon: Activity },
       { id: "rules", label: "Limits", icon: Gauge },
-    ],
-  },
-  {
-    label: "Proof",
-    items: [
-      { id: "passport", label: "Passport", icon: BookUser },
     ],
   },
 ] satisfies { items: WorkspaceNavItem[]; label: string }[];
@@ -129,9 +124,9 @@ export function WorkspaceShell({ setMobileMenuHost, closeMobileMenu, brokerLabel
           <GooeyNavSurface active={section === "oauth" ? "import" : section} className="cova-gooey-sidebar">
           {workspaceNavGroups.map((group) => (
             <div className="workspace-sidebar-group" key={group.label}>
-              <p className="workspace-sidebar-group-label">{({ Review: "Workspace", Proof: "Your record" }[group.label] || group.label)}</p>
+              <p className="workspace-sidebar-group-label">{(group.label === "Review" ? "Workspace" : group.label)}</p>
               <div className="workspace-sidebar-group-links">
-                {group.items.map((item) => {
+                {group.items.filter(item => item.id !== "ask-cova" || searchSource?.askCovaEnabled).map((item) => {
                   // Route identity is unchanged by the new presentation.
                   const active = isWorkspaceNavActive(section, item.id);
                   return (

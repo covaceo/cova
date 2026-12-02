@@ -16,7 +16,7 @@ type MinimalPricingProps = {
   page?: boolean;
   plans: readonly MinimalPlan[];
   currentPlan: "free" | "pro" | null;
-  go: (section: "dashboard" | "import" | "passport") => void;
+  go: (section: "dashboard" | "import") => void;
   openAuth: (mode: "signup") => void;
   proCheckoutAvailable: boolean;
   upgradeToPro: () => void;
@@ -41,7 +41,7 @@ export function MinimalPlanPricing({ plans, currentPlan, go, openAuth, proChecko
     <section id="plans" className="deferred-paint-section plans-section pricing-showcase cova-minimal-pricing" data-pricing-layout="minimal" data-pricing-page={page || undefined} aria-labelledby="minimal-pricing-title">
       <header className="minimal-pricing-header">
         <Heading id="minimal-pricing-title">Try Cova before you pay.</Heading>
-        <p>Start with 25 trades. Upgrade for unlimited imports and Passport exports.</p>
+        <p>Start with 25 trades. Upgrade for unlimited trade imports.</p>
       </header>
       <div className="minimal-pricing-grid">
         {plans.map((plan) => {
@@ -85,9 +85,9 @@ export function MinimalPlanPricing({ plans, currentPlan, go, openAuth, proChecko
                 <summary>Doesn't include<ChevronDown aria-hidden="true" /></summary>
                 <ul>{plan.notIncluded.map((feature) => <li key={feature}><X aria-hidden="true" /><span>{feature}</span></li>)}</ul>
               </details>
-              <button className="minimal-plan-secondary" onClick={() => go(isPro ? "passport" : "dashboard")} type="button">
-                {isPro ? "See Passport" : "Review Account"}<ArrowUpRight aria-hidden="true" />
-              </button>
+              {!isPro && <button className="minimal-plan-secondary" onClick={() => go("dashboard")} type="button">
+                Review Account<ArrowUpRight aria-hidden="true" />
+              </button>}
             </article>
           );
         })}

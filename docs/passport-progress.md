@@ -1,32 +1,13 @@
-# Passport session progression
+# Passport retirement
 
-The original shareable Passport remains visible before progression. Existing rank, identity editing and PNG exports are separate from the new process level. Accounts and the sidebar use the approved utility layout; broker logos identify providers, not endorsements.
+`/api/passport` is intentionally a small HTTP 410 compatibility handler. Every method, query and body action ends there, before authentication, billing, evidence processing or data access. Vercel has no alternate Passport rewrite. There is no server-side share/export API; those operations were browser-only. Trade recap is separate.
 
-## Reward contract
+Ask Cova's workspace-only snapshot (`ask-cova-data-v2`) excludes archived plans, reviews and rewards. Older snapshots and plans requesting these sources are rejected rather than interpreted as empty history. An already-open old app may need to reload.
 
-- One level, one progress bar, one review flow for the latest imported UTC session in the selected account.
-- Each level requires 100 XP. A qualifying green session earns 60 XP; a qualifying red or flat session earns 15 XP. Dollar amount, trade count and position size do not scale rewards.
-- The owner's enabled daily-loss, trade-loss, position-size and loss-streak limits must have been saved on the server before the session's first entry. No retroactive pre-session plans are invented.
-- The server reconstructs closed-entry evidence and replays the existing cash-window reconciliation. Missing or inconsistent after-fee evidence cannot earn XP. Trade-level limits use the existing imported entry facts, without inventing fee allocations.
-- Imported facts remain user supplied. Server scoring is not independent broker verification and does not certify profitability or live-trading readiness.
-- A reward day is permanently bound to the first positively rewarded account. A second account cannot stack XP for that UTC day. Saving the same review again does not add XP.
-- Later complete evidence can revise an existing award downward or upward. Stale evidence and conflicting revisions are rejected. XP is not part of the financial ledger or the Bronze–Diamond rank.
+## Database release gate
 
-## Storage and privacy
+Removing the app alone does **not** revoke PostgREST access. The original migration granted authenticated owners table reads and `passport_save_plan` execution; the service role also had snapshot/commit access. `supabase/migrations/20261201010000_retire_passport_access.sql` revokes the table and function privileges for API roles. Apply it only through a separately approved database release. No data is migrated, deleted or rewritten. The database owner retains access for authorized privacy work, and existing account-deletion foreign keys remain in force. Previously downloaded images and old local copies cannot be recalled.
 
-`20260923010000_passport_progress.sql` adds owner-isolated plans, session receipts and reward-day bindings. Authenticated clients may read their own rows and save timestamped plans; only the server's service role can score and commit rewards. Review notes are stored with the profile. The existing browser-local journal is updated only after an explicit review save, for the selected account. Imported trade rows, broker credentials and cash movements are not stored in the progression tables.
+## Local verification
 
-Owner changes abort pending UI requests and clear the previous owner's display. API requests verify the signed-in owner before reading or writing. Deleting the auth user cascades the new records.
-
-## Server packaging
-
-The server imports the committed, reproducible `api/_lib/passport-runtime.mjs` bundle. `npm run build` regenerates it from shared source without changing financial modules. A native Node ESM startup regression and a generated-source freshness check prevent a Vite-only test from hiding extensionless-import failures in Vercel.
-
-## Verification
-
-- `npm run test:passport-progress`: scoring, cash evidence, PostgreSQL permissions/RLS, idempotence, account binding, revisions and compiled API authentication/server-scored success.
-- `node scripts/passport-utility-browser-regression.mjs`: real component desktop/phone rendering, card-first order, privacy and native PNG downloads in all formats; transport-mocked review, reload, duplicate-award, owner-switch and error-recovery UI cases. Synthetic fixtures are not authenticated customer evidence.
-- `node scripts/accounts-browser-regression.mjs`: provider controls, Manage/confirmation flows, reconnect/unavailable/busy states and viewport containment.
-- Production database setup must be checked independently of local tests. Transactional fixture tests must roll back all synthetic rows.
-
-Production UI release uses the normal reviewed branch/PR deployment path. A successful database migration alone is not an application deployment.
+`npm run test:passport-retirement` exercises the deployed-format API and workspace handlers with no external transport, and the migration in disposable in-memory PostgreSQL. The database test seeds historical records under the old grants and verifies permissions, unchanged records and the existing owner-deletion cascade. It never connects to a target project.

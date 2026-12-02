@@ -307,7 +307,7 @@ export function OAuthConnectPage({ firmId, onApprove, onCancel }: { firmId: Prop
                 <div className="mt-8 grid gap-3">
                   {[
                     ["Account identity", "Labels which funded account the history belongs to."],
-                    ["Trades, fills, and statements", "Builds your review dashboard, journal stats, and Risk Passport."],
+                    ["Trades, fills, and statements", "Builds your review dashboard and journal stats."],
                     ["Performance summary", "Calculates risk score, drawdown, profit factor, and limits followed."],
                     ["Revocation path", "Disconnect in Cova and revoke provider authorization separately when the provider offers that control."],
                   ].map(([label, body]) => (

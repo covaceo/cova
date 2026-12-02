@@ -1,4 +1,4 @@
-export type DashboardReviewTarget = "import" | "rules" | "coach" | "passport";
+export type DashboardReviewTarget = "import" | "rules" | "coach";
 
 type DashboardReviewState = {
   behaviorFlags: { severity: "info" | "warning" | "critical" | "positive" }[];
@@ -21,5 +21,5 @@ export function getDashboardSummaryAction(analysis: DashboardReviewState): { lab
   if (analysis.breaches.length) return { label: "Review warnings", target: "rules" };
   if (getActionableReviewCount(analysis)) return { label: "Review warnings", target: "coach" };
   if (analysis.evidenceQuality.level !== "high") return { label: "Add more trades", target: "import" };
-  return { label: "Open Passport", target: "passport" };
+  return { label: "Review insights", target: "coach" };
 }

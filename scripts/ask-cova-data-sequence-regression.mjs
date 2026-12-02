@@ -14,7 +14,7 @@ test('planner metadata advertises only the exercised bounded sequence contract a
 const D=load('src/lib/askCovaData.ts'),Q=load('src/lib/askCovaQuery.ts'),A=load('src/lib/askCovaQueryAnswer.ts'),legacy=load('src/lib/askCova.ts');
 const stamp='2026-10-30T10:00:00Z';
 const row=(id,pnl,date,extra={})=>({kind:'trade',recordId:'manual-'+id,accountId:'local',schemaVersion:1,revision:1,createdAt:stamp,updatedAt:stamp,deletedAt:null,payload:{id:'manual-'+id,date,market:'NQ',side:'Long',contracts:1,entry:100,exit:101,pnl,risk:0,setup:'',notes:'',manual:{accountKey:'local',currency:'USD',pnlBasis:'reported_net'},...extra}});
-const snapshot=records=>({version:'ask-cova-data-v1',owner:'11111111-1111-4111-8111-111111111111',workspaceRevision:1,workspaceRecords:records,passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}});
+const snapshot=records=>({version:'ask-cova-data-v2',owner:'11111111-1111-4111-8111-111111111111',workspaceRevision:1,workspaceRecords:records,complete:{workspace:true}});
 const context=(records,extra={})=>D.buildAskCovaDataContext({snapshot:snapshot(records),account:'local',range:'all',conversation:{message:'Explain my drawdown',history:[]},...extra});
 const query=(extra={})=>({id:'sequence',op:'sequence',source:'trades',where:[],metric:'reported_drawdown',order:'verified_close',mode:'complete',limit:1,...extra});
 const plan=q=>({version:'ask-cova-query-plan-v1',decision:{kind:'query',queries:[q]}});

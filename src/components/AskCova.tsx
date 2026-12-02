@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Send, X } from 'lucide-react';
+import { ArrowUp, X } from 'lucide-react';
 import type { Trade } from '../lib/risk';
 import { ASK_COVA_QUESTIONS } from '../lib/askCova';
 import { AskCovaDataEvidence } from './AskCovaDataEvidence';
@@ -9,6 +9,7 @@ import { MAX_ASK_COVA_INPUT } from '../lib/askCovaIntent';
 import { askCovaAccessCurrent } from '../lib/askCovaClient';
 import { requestAskCovaQuery, ASK_COVA_QUERY_TIMEOUT_MS } from '../lib/askCovaQueryClient';
 import { TradeHistoryDialog } from './TradeHistoryDialog';
+import { GlassOrb } from './GlassOrb';
 import '../styles/askCova.css';
 
 export type AskCovaProps = {
@@ -25,6 +26,7 @@ export type AskCovaProps = {
   ownerCurrent?: (owner: string) => boolean;
 };
 const MAX_EXCHANGES = 20;
+const INVALID_MESSAGE = "I couldn't send that message. Try a shorter message without special control characters.";
 type Reply = Extract<Awaited<ReturnType<typeof requestAskCovaQuery>>, { status: 'ok' }>['reply'];
 type Exchange = { id: number; text: string; savedCurrent?: () => boolean; previousSnapshotDigest?: string; context?: ChatContext; historyText?: string; fromComposer?: boolean; reply?: Reply; detailSource?: { exchange: Exchange; reply: Reply; contextDigest: string }; local?: string };
 
@@ -159,7 +161,7 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     const history = conversation.current.exchanges.flatMap<AskCovaChatMessage>(item => item.reply && item.historyText
       ? [{ role: 'user', content: item.text }, { role: 'assistant', content: item.historyText }] : []);
     const context = createAskCovaConversation(text, history);
-    if (!context) { setError("I couldn't send that message. Try a shorter message without special control characters."); return; }
+    if (!context) { setError(INVALID_MESSAGE); return; }
     const previousSnapshotDigest = [...conversation.current.exchanges].reverse().find(item => item.reply)?.reply?.snapshotDigest;
     const exchange = { id: ++sequence.current, text, context, fromComposer, previousSnapshotDigest };
     if (!append(exchange)) return;
@@ -192,15 +194,22 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     choose(text, true);
   }
   const evidence = evidenceReply ? evidenceReply.snapshot.workspaceRecords.filter(record => record.kind === 'trade' && !record.deletedAt && evidenceReply.tradeIds.includes(record.recordId)).map(record => record.payload as unknown as Trade) : [];
-  return <section className="ask-cova" aria-labelledby="ask-cova-title" data-ask-cova>
+  // The checked reply has no clarification/approval flag. Never infer one from prose.
+  const orbState = busy ? 'pending' : error === INVALID_MESSAGE ? 'needs-input' : error ? 'error' : exchanges.some(item => item.reply) ? 'success' : 'idle';
+  const stateLabel = busy ? 'Checking your results' : orbState === 'needs-input' ? 'A new message is needed.' : error ? 'Couldn’t finish this request.' : orbState === 'success' ? 'Answer ready.' : ready ? 'Ready when you are.' : 'Waiting for saved data.';
+  return <section className="ask-cova" aria-labelledby="ask-cova-title" data-ask-cova data-thread-active={exchanges.length > 0 || !!error}>
     <div className="ask-cova-heading"><div className="ask-cova-title"><h2 id="ask-cova-title">Ask Cova</h2><span className="ask-cova-beta">Beta</span></div>
       <div className="ask-cova-heading-actions">{(exchanges.length > 0 || error) && <button className="astra-text-link" type="button" aria-label="Clear conversation" onClick={() => { if (interactionCurrent()) clear(); }}>Clear</button>}
       {onClose && <button className="astra-text-link" type="button" aria-label="Close Ask Cova" onClick={onClose}><X aria-hidden="true" /></button>}</div>
     </div>
-    {accountLabel && <p className="ask-cova-scope">{accountLabel} · {range === 'all' ? 'All trades' : range === 'week' ? 'Last 7 days' : 'Latest session'}</p>}
-    <div ref={scroll} className="ask-cova-scroll" onScroll={event => { const el = event.currentTarget; followTail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>
+    <div className="ask-cova-stage">
+      {visible && <GlassOrb state={orbState} />}
+      <p className="ask-cova-state" role="status" data-cova-processing={busy ? true : undefined}>{stateLabel}{busy && <span className="ask-cova-dots"><i>…</i></span>}</p>
+      {accountLabel && <p className="ask-cova-scope">{accountLabel} · {range === 'all' ? 'All trades' : range === 'week' ? 'Last 7 days' : 'Latest session'}</p>}
+    </div>
+    <div ref={scroll} className="ask-cova-scroll" role={ready && exchanges.length ? 'log' : undefined} aria-label={ready && exchanges.length ? 'Conversation with Cova' : undefined} aria-live={ready && exchanges.length ? 'polite' : undefined} aria-relevant="additions text" onScroll={event => { const el = event.currentTarget; followTail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>
     {trades.length === 0 && onRangeChange && <div className="ask-cova-actions" role="group" aria-label="Saved data range">{([{ id: 'today', label: 'Latest saved day' }, { id: 'week', label: 'Last 7 calendar days' }, { id: 'all', label: 'All saved history' }] as const).map(option => <button className="astra-text-link" type="button" key={option.id} aria-pressed={range === option.id} onClick={() => { if (interactionCurrent() && currentEpoch(epoch) && checkAuthority()) onRangeChange(option.id); }}>{option.label}</button>)}</div>}
-    {!ready ? <p className="ask-cova-notice">Save your account workspace before asking Cova.</p> : exchanges.length > 0 && <div className="ask-cova-conversation" role="log" aria-label="Conversation with Cova" aria-live="polite" aria-relevant="additions text">
+    {!ready ? <p className="ask-cova-notice">Save your account workspace before asking Cova.</p> : exchanges.length > 0 && <div className="ask-cova-conversation">
       {exchanges.map(exchange => <div className="ask-cova-exchange" key={exchange.id}>
         <p className="ask-cova-question"><span className="sr-only">You: </span>{exchange.text}</p>
         {exchange.detailSource && exchange.detailSource.contextDigest === exchange.detailSource.reply.contextDigest && conversation.current.exchanges.some(item => item.id === exchange.detailSource!.exchange.id && item.reply === exchange.detailSource!.reply) && <div className="ask-cova-reply">{exchange.detailSource.reply.detail.map((text,index)=><p data-cova-detail key={index}>{text}</p>)}</div>}
@@ -220,7 +229,7 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
         </div>}
       </div>)}
 
-      {busy && <p className="ask-cova-processing" role="status" data-cova-processing><span className="ask-cova-dots" aria-hidden="true"><i /><i /><i /></span>Checking your results…</p>}
+
     </div>}
     {error && <div className="ask-cova-error"><p role="status">{error}</p>{selected && <button className="astra-text-link" type="button" onClick={() => void ask(selected, epoch)}>Try again</button>}</div>}
     {atLimit && <p className="ask-cova-notice" role="status">This conversation has reached 20 messages. Clear it to start another review.</p>}
@@ -233,9 +242,9 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
       <textarea ref={composer} aria-label="Message Cova" placeholder="Message Cova" rows={1} maxLength={MAX_ASK_COVA_INPUT} value={draft} disabled={!ready || busy || atLimit} onChange={event => { if (interactionCurrent() && currentEpoch(epoch)) { conversation.current.draft = event.target.value; setDraft(event.target.value); } }} onKeyDown={event => {
         if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send(epoch); }
       }} />
-      <button className="astra-button" type="submit" aria-label="Send message" disabled={!draft.trim() || !ready || busy || atLimit}><Send aria-hidden="true" /></button>
+      <button className="astra-button" type="submit" aria-label="Send message" disabled={!draft.trim() || !ready || busy || atLimit}><ArrowUp aria-hidden="true" /></button>
     </form>
-    <details className="ask-cova-privacy"><summary>Data shared <span>· Sent for AI responses</span></summary><p className="ask-cova-notice">Your message, recent Cova chat, and relevant saved account data, including notes, rules and Passport, are sent for AI responses. Only your selected account and date range are used; current rules and plans are owner-wide.</p></details>
+    <details className="ask-cova-privacy"><summary>Data shared <span>· Sent for AI responses</span></summary><p className="ask-cova-notice">Your message, recent Cova chat, and relevant saved account data, including notes and rules, are sent for AI responses. Only your selected account and date range are used; current rules are owner-wide.</p></details>
     </div>
     {visible && evidenceReply && evidence.length > 0 && <TradeHistoryDialog title="Trades behind this answer" scopeLabel="Selected answer" trades={evidence} journalReview={true} showSummary={false} onClose={() => { if (currentEpoch(epoch)) setEvidenceReply(null); }} />}
   </section>;

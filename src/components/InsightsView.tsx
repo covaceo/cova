@@ -206,6 +206,5 @@ export function InsightsView({ analysis, entitlements, go, upgradeToPro, account
       </div>
 
     </>}
-    <footer className="ip-footer">{analysis.tradeCount > 0 && <button className="li-button li-button-quiet" type="button" onClick={() => go("passport")}>Share Risk Passport<ArrowUpRight aria-hidden="true" /></button>}</footer>
   </section>;
 }

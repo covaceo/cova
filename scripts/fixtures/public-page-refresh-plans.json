@@ -14,13 +14,11 @@
       "1 workspace",
       "25 stored trades total",
       "Up to 25 trades per import",
-      "1 current Risk Passport view",
       "2 current insight notes",
       "Starter risk limits"
     ],
     "notIncluded": [
       "Advanced limit editing",
-      "Passport image export",
       "Direct account sync"
     ]
   },
@@ -34,11 +32,10 @@
     ],
     "badge": "Active trader",
     "index": "COVA / 02",
-    "description": "For funded traders who want deeper reviews, export tools, and configurable limits.",
+    "description": "For funded traders who want deeper reviews and configurable limits.",
     "included": [
       "Unlimited trade imports",
       "Unlimited reviewed trades",
-      "Unlimited Passport image exports",
       "Full editable risk limits",
       "Full three-part insight brief",
       "Direct sync access when configured"

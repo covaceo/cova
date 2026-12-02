@@ -40,8 +40,7 @@ import "./styles/threeUiLanding.css";
 import "./styles/featuresShowcase.css";
 import "./styles/resourcesQuickStart.css";
 import "./styles/communityDiscordPage.css";
-import "./styles/passportHolo.css";
-import "./styles/passportWorkspace.css";
+
 import "./styles/astraWorkspace.css";
 import "./styles/astraWorkspaceContent.css";
 import "./styles/astraDashboard.css";
@@ -50,13 +49,12 @@ import "./styles/approvedWorkspace.css";
 import "./styles/userProfile.css";
 import "./styles/billing.css";
 import "./styles/tradeHistory.css";
-import "./styles/homeStory.css";
-import "./styles/publicPassportExample.css";
+
 import "./styles/siteInteractionPolish.css";
 import "./styles/deskJournal.css";
 import "./styles/workspaceUtility.css";
 import "./styles/workspaceStorage.css";
-import "./styles/passportProgress.css";
+
 import "./styles/tradingCalendar.css";
 import "./styles/workspaceDashboardShell.css";
 import "./styles/workspaceSidebarMotion.css";

@@ -28,8 +28,6 @@ export function askCovaVisibleNotices(notices: readonly string[]): string[] {
     if (sequence) return [`${sequence[1]}: closing order is unclear; no sequence result is available.`];
     const scope: Record<string,string> = {
       'These saved rules are owner-global current configuration, not historical rules in force. Limits have their rule-specific units; no currency is inferred.': 'Current rules apply across your accounts, not historically. Units vary by rule; currency is not assumed.',
-      'Passport plans are separate owner-global saved historical limits, not the current workspace rules or broker-certified compliance.': 'Saved Passport limits apply across your accounts; they are not current rules or verified broker compliance.',
-      'Passport records describe saved reviews and reward allocation, not independently verified broker outcomes.': 'Saved reviews and rewards, not verified broker results.',
       'Journal groups use validated fill links before query filters; not certified completed positions. Groups may be censored by selected dates.': 'Linked fills, not confirmed completed positions; date filters can leave groups incomplete.',
       'Quoted saved text is self-reported, not verified financial evidence.': 'Saved text is self-reported, not verified financial evidence.',
       'Loss streak is the longest consecutive run of negative reported trade records; zero and positive results reset the run. It is not a completed-position streak or a prediction.': 'Longest run of losing trade records, not completed positions. Breakeven or a win resets it; this is not a prediction.',

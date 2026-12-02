@@ -1,23 +1,20 @@
 import { motion, useReducedMotion } from "motion/react";
 import { RiskDeskSample } from "./landing/RiskDeskFeature";
 import "../styles/publicPageRefresh.css";
-import { PublicPassportExampleCard } from "./PublicPassportExampleCard";
 import { FeaturesTabHighlight } from "./FeaturesTabHighlight";
 import {
-  AlertTriangle,
   ArrowUpRight,
   BookOpen,
   ClipboardCheck,
-  Fingerprint,
   Gauge,
   SlidersHorizontal,
 } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { StartFreeButton } from "./StartFreeButton";
 
-type Section = "overview" | "features" | "pricing" | "resources" | "community" | "dashboard" | "import" | "oauth" | "rules" | "coach" | "passport";
+type Section = "dashboard" | "import" | "rules" | "coach";
 type AuthMode = "login" | "signup";
-type FeatureId = "trade-journal" | "risk-review" | "limits" | "insights" | "passport";
+type FeatureId = "trade-journal" | "risk-review" | "limits" | "insights";
 type FeatureIcon = typeof Gauge;
 
 const OA_LAYOUT_SPRING = { type: "spring", stiffness: 550, damping: 40 } as const;
@@ -82,18 +79,6 @@ const featureSystems = [
     evidence: ["Notes linked to your trades", "Trade and limit context"],
     trust: "Insights summarize completed trades. They are not financial advice or trade calls.",
     Icon: ClipboardCheck,
-  },
-
-  {
-    id: "passport",
-    label: "Passport",
-    route: "passport",
-    action: "Open Passport",
-    outcome: "Build proof of discipline worth sharing.",
-    summary: "Share your account results and how you followed your rules. Choose what stays private.",
-    evidence: ["Editable privacy and share modes", "Exportable trading cards"],
-    trust: "Sample preview shown. Your Passport uses your data and privacy settings.",
-    Icon: Fingerprint,
   },
 ] satisfies FeatureSystem[];
 
@@ -204,21 +189,10 @@ function InsightsInstrument() {
 }
 
 
-function PassportInstrument({ active }: { active: boolean }) {
-  return (
-    <div className="features-instrument features-passport-instrument">
-      <InstrumentHeader label="SAMPLE / NOT VERIFIED" meta="RISK PASSPORT" />
-      <div className="features-passport-preview"><PublicPassportExampleCard active={active} /></div>
-      <footer className="features-instrument-footer"><span>SAMPLE REVIEW</span><span>Your exports use your data and privacy settings.</span></footer>
-    </div>
-  );
-}
-
-function FeatureInstrument({ featureId, active }: { featureId: FeatureId; active: boolean }) {
+function FeatureInstrument({ featureId }: { featureId: FeatureId }) {
   if (featureId === "trade-journal") return <TradeJournalInstrument />;
   if (featureId === "limits") return <LimitsInstrument />;
   if (featureId === "insights") return <InsightsInstrument />;
-  if (featureId === "passport") return <PassportInstrument active={active} />;
   return <RiskReviewInstrument />;
 }
 
@@ -276,7 +250,7 @@ export function FeaturesPage({ go, openAuth, isSignedIn = false }: { go: (sectio
         <header className="features-showcase-intro">
           <div>
             <h1><span>One account.</span> <em>One review system.</em></h1>
-            <p>Cova turns trade history into risk review, guardrails, insights, and proof.</p>
+            <p>Review your trades, check your limits, and see which sessions need a closer look.</p>
           </div>
           <StartFreeButton icon onClick={() => isSignedIn ? go("dashboard") : openAuth("signup")}>
             {isSignedIn ? "Open dashboard" : "Sign up"}
@@ -335,7 +309,7 @@ export function FeaturesPage({ go, openAuth, isSignedIn = false }: { go: (sectio
                     transition={layoutTransition}
                     variants={OA_PANEL_VARIANTS}
                   >
-                    <FeatureInstrument featureId={feature.id} active={isActive} />
+                    <FeatureInstrument featureId={feature.id} />
                   </motion.div>
                 </div>;
               })}

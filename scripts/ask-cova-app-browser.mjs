@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {build} from 'vite';
 import react from '@vitejs/plugin-react';
 import {chromium} from 'playwright';
-import {readFileSync,writeFileSync,mkdirSync,existsSync} from 'node:fs';
+import {readFileSync,writeFileSync,mkdirSync,existsSync,mkdtempSync,symlinkSync,rmSync,unlinkSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {createServer} from 'node:http';
@@ -47,22 +47,34 @@ function hasVisibleFocus(focus){
 }
 const baselineFiles=['src/App.tsx','src/components/DashboardView.tsx','src/components/TradeHistoryDialog.tsx','src/components/WorkspaceShell.tsx','src/components/MiniJournal.tsx'];
 const fixtureLabel='LOCAL QA · Synthetic trades · Mock auth/cloud/AI authored answer · No paid calls';
-function isolation(variant){return {name:'ask-cova-full-app-isolation',enforce:'pre',load(id){
- const rel=path.relative(root,id).replaceAll('\\','/');
+function isolation(variant,buildRoot){return {name:'ask-cova-full-app-isolation',enforce:'pre',load(id){
+ const rel=path.relative(buildRoot,id).replaceAll('\\','/');
  // Record every local module/asset actually loaded, including transitive canonical CSS.
- const clean=id.split('?')[0],file=path.relative(root,clean).replaceAll('\\','/');
+ const clean=id.split('?')[0],file=path.relative(buildRoot,clean).replaceAll('\\','/');
  if((file.startsWith('src/')||file==='index.html')&&existsSync(clean)){
-  const hash=hashFile(clean);report.sourceHashes[file]??=hash;
+  const hash=hashFile(clean);if(buildRoot===root)report.sourceHashes[file]??=hash;else report.baselineSourceHashes[file]=hash;
   (report.buildSourceHashes[variant]??={})[file]=hash;
  }
  if(rel==='src/lib/supabaseClient.ts')return readFileSync(id,'utf8').replace('export function getSupabaseClient() {','function unusedRealSupabaseClient() {').replace('export function getSupabaseAuthSessionId(accessToken: string)','function unusedRealSessionId(accessToken: string)')+'\nexport const getSupabaseAuthSessionId=()=>"qa-session";export const getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:window.__qaSession}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}}),signOut:async()=>({error:null})}});';
  if(rel==='src/lib/profileRepository.ts')return `export const createProfileRepository=()=>({load:async(user_id)=>({user_id,username:'sample_review',avatar_data:null,username_changed_at:'2020-01-01T00:00:00Z'}),save:async()=>{throw Error('Read-only isolated fixture')}});`;
- if(variant==='baseline'&&(((workspaceMode||drawerMode)&&rel.startsWith('src/')&&/\.(tsx?|css|json)$/.test(rel))||baselineFiles.includes(rel)||(drawerMode&&rel==='src/styles/askCovaPanel.css'))){const source=baselineSource(rel);report.baselineSourceHashes[rel]=createHash('sha256').update(source).digest('hex');report.buildSourceHashes[variant][rel]=report.baselineSourceHashes[rel];return source;}
+ if(variant==='baseline'&&buildRoot===root&&(((workspaceMode||drawerMode)&&rel.startsWith('src/')&&/\.(tsx?|css|json)$/.test(rel))||baselineFiles.includes(rel)||(drawerMode&&rel==='src/styles/askCovaPanel.css'))){const source=baselineSource(rel);report.baselineSourceHashes[rel]=createHash('sha256').update(source).digest('hex');report.buildSourceHashes[variant][rel]=report.baselineSourceHashes[rel];return source;}
  },transform(code,id){if(workspaceMode&&id.replaceAll('\\','/').endsWith('/src/components/OAuthConnectPage.tsx'))return code.replace('const devProviderPreview = isLocalPreview() && firm.id !== "other";', 'const devProviderPreview = !window.__workspaceUnavailable && isLocalPreview() && firm.id !== "other";');},transformIndexHtml(){return [{tag:'div',attrs:{id:'qa-disclosure',style:'position:fixed;bottom:0;left:0;right:0;z-index:2147483647;pointer-events:none;padding:5px 12px;background:#202020;color:#eee;font:12px/1.5 sans-serif;text-align:center;overflow-wrap:anywhere'},children:fixtureLabel,injectTo:'body-prepend'}];}};}
-let browser,server,core;
+// Build the reference from one immutable tree. Mixing HEAD App with current modules
+// cannot resolve retired components and is not evidence of dashboard parity.
+let browser,server,core,reference,legacyPassport=false;
+function materializeReference(){
+ reference=mkdtempSync(path.join(out,'head-source-'));
+ const archive=path.join(reference,'source.tar');
+ execFileSync('git',['archive','--format=tar','--output',archive,report.base,'src','public','api','assets','index.html','package.json','postcss.config.js','tailwind.config.ts','tsconfig.json','tsconfig.app.json','tsconfig.node.json'],{cwd:root});
+ execFileSync('tar',['-xf','source.tar'],{cwd:reference});unlinkSync(archive);
+ legacyPassport=existsSync(path.join(reference,'src/components/StoryStrip.tsx')) && existsSync(path.join(reference,'api/_lib/passport-evidence.ts'));
+ symlinkSync(path.join(root,'node_modules'),path.join(reference,'node_modules'),process.platform==='win32'?'junction':'dir');
+ return reference;
+}
 try{
  for(const variant of ((drawerMode||workspaceMode) ? ['enabled','baseline'] : (process.argv.includes('--panel') || process.argv.includes('--visual')) ? ['enabled'] : ['enabled','disabled','baseline'])){
-  await build({root,base:'/',configFile:false,envDir:false,logLevel:'error',plugins:[isolation(variant),react()],define:{'import.meta.env.VITE_WORKSPACE_SYNC_ENABLED':'"true"','import.meta.env.VITE_ASK_COVA_ENABLED':JSON.stringify((variant==='enabled'||drawerMode||workspaceMode)?'true':'false')},build:{outDir:path.join(out,'site',variant),emptyOutDir:true}});
+  const buildRoot=variant==='baseline'&&!workspaceMode&&!drawerMode?materializeReference():root;
+  await build({root:buildRoot,base:'/',configFile:false,envDir:false,logLevel:'error',plugins:[isolation(variant,buildRoot),react()],define:{'import.meta.env.VITE_WORKSPACE_SYNC_ENABLED':'"true"','import.meta.env.VITE_ASK_COVA_ENABLED':JSON.stringify((variant==='enabled'||drawerMode||workspaceMode)?'true':'false')},build:{outDir:path.join(out,'site',variant),emptyOutDir:true}});
   report.builds.push({variant,mode:'production',entry:'index.html -> src/main.tsx -> actual App',canonicalCSS:true,envFiles:false});save();
  }
  const coreEntry=path.join(root,'__query_app_core__.ts');await build({root,configFile:false,envDir:false,logLevel:'error',plugins:[{name:'query-core-fixture',resolveId(id){if(id.endsWith('__query_app_core__.ts'))return coreEntry;},load(id){if(id===coreEntry)return ['askCovaData','askCovaQuery','askCovaQueryAnswer'].map(name=>`export * from '${path.join(root,'src/lib',name+'.ts').replaceAll('\\','/')}';`).join('\n');}}],build:{ssr:coreEntry,outDir:path.join(out,'core'),emptyOutDir:true,rollupOptions:{output:{entryFileNames:'ask-core.mjs'}}}});
@@ -106,13 +118,13 @@ try{
       state.capabilities.push(body);
       return route.fulfill({json:{owner,enabled:true}});
      }
-     if(body.action==='ask_cova_context'){assert.deepEqual(body,{action:'ask_cova_context',owner,account:body.account,range:body.range});assert.equal(req.headers().authorization,'Bearer synthetic-qa-token');return route.fulfill({json:{version:'ask-cova-data-v1',owner,workspaceRevision:1,workspaceRecords:scenarioCloud,passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}},headers:{'Cache-Control':'private, no-store'}});}
+     if(body.action==='ask_cova_context'){assert.deepEqual(body,{action:'ask_cova_context',owner,account:body.account,range:body.range});assert.equal(req.headers().authorization,'Bearer synthetic-qa-token');return route.fulfill({json:{version:'ask-cova-data-v2',owner,workspaceRevision:1,workspaceRecords:scenarioCloud,complete:{workspace:true}},headers:{'Cache-Control':'private, no-store'}});}
      if(body.action!=='ask_cova'){state.writes.push(body);return route.fulfill({status:403,json:{error:'Read-only QA; unintended write blocked'}});}
      try{
       assert.equal(body.owner,owner);assert.equal(body.protocolVersion,'ask-cova-v4');
       assert.equal(req.headers().authorization,'Bearer synthetic-qa-token');
       assert.deepEqual(Object.keys(body).sort(),['action','owner','account','range','snapshotDigest','contextDigest','requestId','protocolVersion','conversation'].sort());
-      const snapshot={version:'ask-cova-data-v1',owner,workspaceRevision:1,workspaceRecords:scenarioCloud,passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+      const snapshot={version:'ask-cova-data-v2',owner,workspaceRevision:1,workspaceRecords:scenarioCloud,complete:{workspace:true}};
       const catalog=await core.buildAskCovaDataContext({snapshot,account:body.account,range:body.range,conversation:body.conversation});
       assert.equal(body.contextDigest,catalog.contextDigest,'Shared core recomputes digest from complete synthetic cloud snapshot');assert.equal(body.snapshotDigest,catalog.snapshotDigest);
       const plan={version:'ask-cova-query-plan-v1',decision:{kind:'query',queries:[{id:'summary',op:'aggregate',source:'trades',where:[],groupBy:[],measures:[{id:'net',op:'sum',field:'reported_pnl'},{id:'count',op:'count',field:null}],orderBy:[],mode:'complete',limit:32}]}};
@@ -143,25 +155,25 @@ try{
   await page.waitForTimeout(300);
   check(id+' actual Risk Desk route',new URL(page.url()).hash==='#dashboard'&&await page.getByRole('heading',{name:'Risk Desk',exact:true}).isVisible());
   check(id+' actual auth plan retained',await page.evaluate(()=>JSON.parse(localStorage.getItem('cova-auth-session-v1')).plan)===plan);
-  // Approved relocation: full legacy workflows deliberately open the eligible launcher.
-  if(variant==='enabled'&&!drawerMode&&!workspaceMode&&!process.argv.includes('--panel')&&!process.argv.includes('--visual'))await page.getByRole('button',{name:'Ask Cova',exact:true}).click();
+  if(variant==='enabled'&&!drawerMode&&!workspaceMode&&!process.argv.includes('--panel')&&!process.argv.includes('--visual')){
+   assert.equal(await page.locator('[data-ask-cova]').count(),0,'no embedded chat on Risk Desk');
+   await page.locator('.ask-cova-launcher').click();await page.waitForURL(/#ask-cova$/);
+   await page.getByRole('region',{name:'Ask Cova workspace',exact:true}).locator('[data-ask-cova]').waitFor();
+   assert.equal(state.asks.length,0,'navigation is never a paid action');
+  }
   return state;
  }
- async function withWorkspace(page,action){
-  const launcher=page.getByRole('button',{name:'Ask Cova',exact:true});
-  const reopen=await launcher.count()>0&&await launcher.getAttribute('aria-expanded')==='true';
-  if(await page.locator('#ask-cova-panel[aria-modal=true]').count())await page.getByRole('button',{name:'Close Ask Cova',exact:true}).click();
-  await action();
-  if(reopen&&await launcher.getAttribute('aria-expanded')!=='true')await launcher.click();
- }
- async function chooseAccount(page,account){await withWorkspace(page,()=>chooseAccountOriginal(page,account));}
- async function changeRange(page,label){await withWorkspace(page,()=>page.getByRole('button',{name:label,exact:true}).click());}
+ async function chooseAccount(page,account){await chooseAccountOriginal(page,account);}
+ async function changeRange(page,label){await page.getByRole('combobox',{name:'Review range',exact:true}).selectOption({label});}
  async function finish(s){
   s.releaseHeld?.();
-  const known=s.writes.filter(w=>w.url==='/api/passport'&&w.body===JSON.stringify({action:'plan',limits:{maxDailyLoss:2500,maxTradeLoss:1600,maxContracts:5,maxLossStreak:3},owner}));
-  check(s.id+' no new writes beyond HEAD plan-sync attempt',s.writes.length===known.length&&known.length===(s.expectedPlanWrites ?? (s.local?0:1)),s.writes);
+  if(s.variant==='baseline' && !workspaceMode && !drawerMode && legacyPassport){
+   const expected={url:'/api/passport',body:JSON.stringify({action:'plan',limits:{maxDailyLoss:2500,maxTradeLoss:1600,maxContracts:5,maxLossStreak:3},owner})};
+   assert.deepEqual(s.writes,[expected],'only the known historical plan-sync attempt, blocked locally with 403');
+   assert.deepEqual(s.api.filter(r=>r.url==='/api/passport'),[{url:'/api/passport',method:'POST'}]);
+  }else check(s.id+' no product writes or legacy Passport calls',s.writes.length===0&&!s.api.some(r=>r.url==='/api/passport'),s.writes);
   check(s.id+' exact discovery count',s.capabilities.length===((s.variant==='enabled'||drawerMode||workspaceMode)?1:0),s.capabilities);
-  report.requests.push({id:s.id,api:s.api,capabilities:s.capabilities,asks:s.asks,blockedBaselinePlanWrites:known});await s.context.close();save();
+  report.requests.push({id:s.id,api:s.api,capabilities:s.capabilities,asks:s.asks,unexpectedWrites:s.writes});await s.context.close();save();
  }
  async function screenshot(s,label,selector){await s.page.mouse.move(0,0);await s.page.waitForTimeout(200);
  // Logo assets can finish after the route/font gate under concurrent browser load.
@@ -367,7 +379,20 @@ try{
    for(const name of ['Attach trade','Save note'])check(disabled.id+' journal action retained '+name,await baseline.page.getByRole('button',{name,exact:true}).isEnabled()===await disabled.page.getByRole('button',{name,exact:true}).isEnabled());
    const beforeRows=await baseline.page.locator('[data-recent-trade]').evaluateAll(els=>els.map(el=>el.dataset.recentTrade));
    check(disabled.id+' retained recent trade identities',JSON.stringify(beforeRows)===JSON.stringify(await disabled.page.locator('[data-recent-trade]').evaluateAll(els=>els.map(el=>el.dataset.recentTrade))));
-   if(width>=851){await disabled.page.getByRole('button',{name:'Open workspace menu',exact:true}).click();check(disabled.id+' navigation content retained behind approved compact menu',await baseline.page.locator('.workspace-sidebar').innerText()===await disabled.page.locator('.workspace-sidebar').innerText());await screenshot(disabled,'workspace-menu','.workspace-menu-dialog');await disabled.page.keyboard.press('Escape');}
+   if(width>=851){
+    for(const item of [baseline,disabled])await item.page.getByRole('button',{name:'Open workspace menu',exact:true}).click();
+    const oldMenu=baseline.page.locator('.workspace-sidebar'),newMenu=disabled.page.locator('.workspace-sidebar');
+    let expected=await oldMenu.innerText();
+    if(legacyPassport){
+     const group=oldMenu.locator('.workspace-sidebar-group').filter({has:baseline.page.getByRole('button',{name:'Passport',exact:true})});
+     assert.equal(await group.count(),1);assert.equal(await group.locator('button').count(),1);
+     const text=await group.innerText();assert.match(text,/^your record\s+passport$/i);assert.ok(expected.includes(text));
+     await group.evaluate(el=>el.style.display='none');expected=await oldMenu.innerText();
+    }
+    check(disabled.id+' navigation content retained except retired Passport group',expected===await newMenu.innerText(),{expected,actual:await newMenu.innerText()});
+    assert.equal(await newMenu.getByRole('button',{name:/^(Ask Cova|Passport)$/}).count(),0);
+    await screenshot(disabled,'workspace-menu','.workspace-menu-dialog');for(const item of [baseline,disabled])await item.page.keyboard.press('Escape');
+   }
    report.comparisons.push({plan,width,baseline:a,disabled:b,byteIdentical:equal,approvedDifference:'Seamless v3 measured Risk Desk frame, collapsed navigation, actual recent table fields, metric disclosure and journal preview; all financial fields and navigation preserved separately'});
    // Existing plan-specific Rules and Insights UI remain exactly as HEAD; do not trigger paid upgrades.
    if(width===1440||width===390){
@@ -376,6 +401,14 @@ try{
     const reply=await ask(enabled);check(enabled.id+' Ask works for existing '+plan+' plan',!!reply);
     for(const route of ['rules','coach','import']){
      for(const s of [baseline,enabled]){await s.page.evaluate(route=>{location.hash='#'+route;},route);await s.page.waitForTimeout(600);await s.page.evaluate(()=>document.fonts.ready);}
+     if(route==='coach' && legacyPassport){
+      const footer=baseline.page.locator('footer.ip-footer');assert.equal(await footer.count(),1);
+      assert.equal(await footer.innerText(),'Share Risk Passport');assert.equal(await footer.locator('button').count(),1);
+      assert.equal(await enabled.page.locator('footer.ip-footer').count(),0);
+      await screenshot(baseline,'coach-unmodified');
+      // Only the historical reference omits the exact retired footer. Preserve whole-page text and pixel equality.
+      await footer.evaluate(el=>el.style.display='none');
+     }
      const beforeText=await baseline.page.locator('#root').innerText(),afterText=await enabled.page.locator('#root').innerText();
      check(enabled.id+' '+route+' final destination',new URL(enabled.page.url()).hash==='#'+route);
      check(enabled.id+' existing '+plan+' '+route+' text unchanged',beforeText===afterText,{baseline:beforeText,candidate:afterText});
@@ -389,9 +422,9 @@ try{
  check('No browser page errors',report.errors.length===0,report.errors);
  check('No external network attempts',report.externalBlocked.length===0,report.externalBlocked);
  report.completed=true;
- report.notes=['HEAD and candidate both automatically attempt one Passport plan-sync POST after cloud readiness. Every attempt was blocked with HTTP 403; no real plan was written. This is existing App behavior, not an Ask Cova write.','Original approved-integration evidence remains in ../ask-cova-evidence/app and is never written by this harness. Composer/thread scenarios are additive, not replacements for existing scope, currency, storage, touch and pixel-parity gates.','Typing screenshots are captured only while the real client awaits a deliberately held local mock response. No typing preview is fabricated.','Result and drawdown answers intentionally use the same four scoped IDs; distinct checked details additionally prove earlier-reply actions do not alias the latest answer.','sourceHashes and buildSourceHashes include transitive local canonical CSS/modules. Baseline source overrides remain only the original HEAD App/Dashboard/TradeHistory seams; no App or ownerCurrent replacement is introduced. Browser Enter/Shift+Enter/IME edge cases beyond this real-App flow belong to the separately owned component suite.'];
+ report.notes=['The read-only fixture rejects writes and checks that the retired Passport endpoint is never requested.','Original approved-integration evidence remains in ../ask-cova-evidence/app and is never written by this harness. Composer/thread scenarios are additive, not replacements for existing scope, currency, storage, touch and pixel-parity gates.','Typing screenshots are captured only while the real client awaits a deliberately held local mock response. No typing preview is fabricated.','Result and drawdown answers intentionally use the same four scoped IDs; distinct checked details additionally prove earlier-reply actions do not alias the latest answer.','sourceHashes and buildSourceHashes include transitive local canonical CSS/modules. The default reference builds the archived HEAD app with its own modules and assets. Only the retired Insights footer is hidden in the adjusted reference capture; the unmodified capture is retained. Browser Enter/Shift+Enter/IME edge cases beyond this real-App flow belong to the separately owned component suite.'];
 }catch(error){report.fatal=String(error);console.error(error);process.exitCode=1;}
-finally{if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));report.endSourceHashes={};for(const [file,hash] of Object.entries(report.sourceHashes)){const current=existsSync(path.join(root,file))?hashFile(path.join(root,file)):null;report.endSourceHashes[file]=current;const buildHashes=Object.fromEntries(Object.entries(report.buildSourceHashes).filter(([,files])=>file in files).map(([variant,files])=>[variant,files[file]]));check('Candidate stayed fixed: '+file,current===hash&&Object.entries(buildHashes).every(([variant,value])=>value===(variant==='baseline'?(report.baselineSourceHashes[file]??hash):hash)),{start:hash,end:current,builds:buildHashes});}save();}
+finally{if(reference){const deps=path.join(reference,'node_modules');if(existsSync(deps))unlinkSync(deps);rmSync(reference,{recursive:true,force:true});}if(browser)await browser.close();if(server)await new Promise(r=>server.close(r));report.endSourceHashes={};for(const [file,hash] of Object.entries(report.sourceHashes)){const current=existsSync(path.join(root,file))?hashFile(path.join(root,file)):null;report.endSourceHashes[file]=current;const buildHashes=Object.fromEntries(Object.entries(report.buildSourceHashes).filter(([,files])=>file in files).map(([variant,files])=>[variant,files[file]]));check('Candidate stayed fixed: '+file,current===hash&&Object.entries(buildHashes).every(([variant,value])=>value===(variant==='baseline'?(report.baselineSourceHashes[file]??hash):hash)),{start:hash,end:current,builds:buildHashes});}save();}
 writeFileSync(path.join(out,'README.md'),`# Ask Cova full-App QA\n\n${report.disclosure}\n\nSource base: ${report.base}. Source hashes and exhaustive assertions: results.json.\n\nSample account A: four manual self-reported net USD trades (825, -275, 450, 350), October 20/24/28/30 2026. Sample account B: -900 and 75 USD, October 20/24 2026. Synthetic private notes retained locally and never included in Ask request.\n\nViewports: desktop 1440, tablet 768, phone 390, narrow 320. Screenshots use real src/main.tsx and canonical CSS from a production-mode Vite fixture with envDir:false. Disabled comparison references HEAD App/Dashboard/TradeHistory source with identical isolation. No production code changed by this script.\n\nChecks: ${report.checks.length} passed; ${report.failures.length} failed. ${report.fatal||''}\n\nNo live backend, provider quality, actual billing, or release deployment is claimed. Fixture servers and browser are shut down after execution.\n`);
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
 const previews=[...new Set(report.screenshots)].filter(f=>f.startsWith('enabled-pro-saved-')).sort((a,b)=>{const width=f=>Number(f.match(/saved-(\d+)/)?.[1]);return width(b)-width(a)||a.localeCompare(b);});

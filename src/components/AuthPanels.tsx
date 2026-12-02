@@ -92,7 +92,7 @@ export function AuthGate({ devPreviewEmail, openAuth, onDevPreview }: AuthGatePr
           <p className="mt-7 font-body text-xs uppercase tracking-[0.24em] text-[#b5c9ff]">Private workspace</p>
           <h2 className="mt-4 font-heading text-5xl italic leading-[1.02] tracking-normal md:text-7xl">Sign in to view account stats.</h2>
           <p className="mx-auto mt-5 max-w-xl font-body font-light leading-relaxed text-white/58">
-            Cova hides uploads, risk scores, limit warnings, insights, and Passport details until you sign in.
+            Cova hides uploads, risk scores, limit warnings, and insights until you sign in.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <GlassButton strong onClick={() => openAuth("login")}>Sign in</GlassButton>
@@ -643,7 +643,7 @@ export function AuthSheet({
                   <p className="mt-3 font-body text-sm font-light leading-6 text-white/58">{isSignup
                     ? pricingProSignup
                       ? "Create a free account first. After you verify your email and sign in, return to Pricing and choose Upgrade to Pro."
-                      : "Create a free account to save imports, limits, review notes, and Passport preferences. No payment required."
+                      : "Create a free account to save imports, limits, and review notes. No payment required."
                     : "Enter your email and password to continue."}</p>
 
                   <EmailField email={email} setEmail={setEmail} inputRef={emailInputRef} />

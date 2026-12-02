@@ -1,14 +1,13 @@
 import { MinimalPlanPricing } from "./landing/MinimalPlanPricing";
 import { motion } from "motion/react";
 import { ArrowUpRight, Check, X } from "lucide-react";
-import { GlassButton } from "./GlassButton";
 import { StartFreeButton } from "./StartFreeButton";
 import { FooterBrandOrbs } from "./FooterBrandOrbs";
 import { InlineRiskDisclosures } from "./RiskDisclosureFooter";
 import { StructureFlowCollection } from "./structureFlow/StructureFlowCollection";
 
 type PlanTier = "free" | "pro";
-type PlanRoute = "dashboard" | "import" | "passport";
+type PlanRoute = "dashboard" | "import";
 type FooterRoute = PlanRoute | "privacy" | "terms" | "security";
 type AuthMode = "signup";
 
@@ -25,13 +24,11 @@ export const planOptions = [
       "1 workspace",
       "25 stored trades total",
       "Up to 25 trades per import",
-      "1 current Risk Passport view",
       "2 current insight notes",
       "Starter risk limits",
     ],
     notIncluded: [
       "Advanced limit editing",
-      "Passport image export",
       "Direct account sync",
     ],
   },
@@ -42,11 +39,10 @@ export const planOptions = [
     priceNote: ["month", "founding price"],
     badge: "Active trader",
     index: "COVA / 02",
-    description: "For funded traders who want deeper reviews, export tools, and configurable limits.",
+    description: "For funded traders who want deeper reviews and configurable limits.",
     included: [
       "Unlimited trade imports",
       "Unlimited reviewed trades",
-      "Unlimited Passport image exports",
       "Full editable risk limits",
       "Full three-part insight brief",
       "Direct sync access when configured",
@@ -72,7 +68,7 @@ export function PlanStrip({ compact = false, currentPlan, go, openAuth, proCheck
         <div className="pricing-showcase-header">
           <HeadingTag className="pricing-showcase-title">Try Cova before you pay.</HeadingTag>
           <p className="pricing-showcase-summary">
-            Start with 25 trades. Upgrade for unlimited imports and Passport exports.
+            Start with 25 trades. Upgrade for unlimited trade imports.
           </p>
         </div>
 
@@ -154,9 +150,9 @@ export function PlanStrip({ compact = false, currentPlan, go, openAuth, proCheck
                   </div>
                 </div>
 
-                <button className="plan-secondary-action" onClick={() => go(isPro ? "passport" : "dashboard")} type="button">
-                  {isPro ? "See Passport" : "Review Account"}<ArrowUpRight aria-hidden="true" />
-                </button>
+                {!isPro && <button className="plan-secondary-action" onClick={() => go("dashboard")} type="button">
+                  Review Account<ArrowUpRight aria-hidden="true" />
+                </button>}
               </motion.article>
             );
           })}
@@ -166,7 +162,7 @@ export function PlanStrip({ compact = false, currentPlan, go, openAuth, proCheck
   );
 }
 
-export function CtaFooter({ go, isSignedIn, openAuth, openPassport }: { go: (section: FooterRoute) => void; isSignedIn: boolean; openAuth: (mode: AuthMode) => void; openPassport: () => void }) {
+export function CtaFooter({ go, isSignedIn, openAuth }: { go: (section: FooterRoute) => void; isSignedIn: boolean; openAuth: (mode: AuthMode) => void }) {
   return (
     <>
       <section aria-labelledby="cova-closing-title" className="cova-closing-section">
@@ -184,14 +180,11 @@ export function CtaFooter({ go, isSignedIn, openAuth, openPassport }: { go: (sec
             <span>Stop repeating the trade</span>{" "}
             <span>that keeps costing you.</span>
           </h2>
-          <p className="cova-closing-summary">Review behavior. Tighten limits. Build proof of discipline.</p>
+          <p className="cova-closing-summary">Review your completed trades and check them against your limits.</p>
           <div className="cova-closing-actions">
             <StartFreeButton className="cova-closing-primary" icon onClick={isSignedIn ? () => go("dashboard") : () => openAuth("signup")}>
               {isSignedIn ? "Open dashboard" : "Sign up"}
             </StartFreeButton>
-            <button className="cova-closing-secondary" onClick={openPassport} type="button">
-              {isSignedIn ? "Open Risk Passport" : "Explore Risk Passport"} <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
           </div>
         </div>
       </section>

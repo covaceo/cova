@@ -1,6 +1,6 @@
 # Cova
 
-Cova is a static web MVP for funded and prop futures traders. It imports CSV trades, shows risk habits in plain language, checks trades against editable limits, gives coaching notes, and creates a shareable Risk Passport through the URL hash.
+Cova is a static web MVP for funded and prop futures traders. It imports CSV trades, shows risk habits in plain language, checks trades against editable limits, and gives coaching notes.
 
 Run it locally with Vite:
 
@@ -38,10 +38,10 @@ Local development also exposes a **Dev preview** button on locked screens and in
 
 The app now has a small entitlement layer, so plan copy and behavior stay aligned:
 
-- **Free:** manual CSV import/paste, up to 25 stored trades, starter limits, two insight notes, one Risk Passport preview.
-- **Cova Pro:** unlimited imports/history, advanced limits, full insight notes, Passport export/share controls, and direct sync eligibility when connectors are live.
+- **Free:** manual CSV import/paste, up to 25 stored trades, starter limits, and two insight notes.
+- **Cova Pro:** unlimited imports/history, advanced limits, full insight notes, and direct sync eligibility when connectors are live.
 
-Recommended early pilot price: **$29/month** for funded futures traders. The free version should show what Cova does quickly; the paid version should save history, notes, and shareable risk profiles over time.
+Recommended early pilot price: **$29/month** for funded futures traders. Free is for a small trade sample; Pro supports reviewing a longer trade history.
 
 For Stripe, set one of these client-visible redirect targets:
 

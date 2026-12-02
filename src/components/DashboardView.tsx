@@ -1,9 +1,9 @@
 import type { ConfirmManualNet } from '../lib/manualTrades';
 import { ArrowUpRight, ChevronDown, FileUp, MessageCircle } from "lucide-react";
 import '../styles/askCovaPanel.css';
-import { useAccountNames } from '../lib/useAccountNames';
-import { accountDisplayName } from '../lib/accountNames';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useReviewRange } from '../lib/useReviewRange';
+import type { Section } from '../lib/appRoutes';
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { analyze, type RiskRule, type Trade } from "../lib/risk";
 
 import { journalSummary, moneyText, journalReviewEnabled } from "../lib/journalAccuracy";
@@ -32,20 +32,14 @@ import { brokerCashSummary } from '../lib/brokerCash';
 import { signedMoney } from "../lib/dashboardPresentation";
 export { signedMoney } from "../lib/dashboardPresentation";
 
-const DASHBOARD_RANGE_KEY = "cova-dashboard-range-v1";
-const AskCova = lazy(() => import('./AskCova').then(module => ({ default: module.AskCova })));
 const IMPORT_PROVIDER_HINT_KEY = "cova-import-provider-v1";
-type Section = "overview" | "features" | "pricing" | "resources" | "community" | "dashboard" | "import" | "oauth" | "rules" | "coach" | "passport";
 type TimeRange = "today" | "week" | "all";
 type Analysis = ReturnType<typeof analyze>;
 
 
-export function Dashboard({ noteDraftOwner, askCovaEnabled = false, askCovaOwner, askCovaReady = false, askCovaAuthorityKey, captureAskCovaAuthority, analysis, rules, go, rithmicSyncAvailable = false, onSaveTradeNote, journalReview = journalReviewEnabled(), accountControl, journalActions, onConfirmManualNet, onAddManualTrade, onDeleteManualTrade, manualAccounts = ["local"], selectedAccount = "local" }: {
-  askCovaOwner?: string;
+export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange, analysis, rules, go, rithmicSyncAvailable = false, onSaveTradeNote, journalReview = journalReviewEnabled(), accountControl, journalActions, onConfirmManualNet, onAddManualTrade, onDeleteManualTrade, manualAccounts = ["local"], selectedAccount = "local" }: {
   askCovaEnabled?: boolean;
-  askCovaReady?: boolean;
-  askCovaAuthorityKey?: string;
-  captureAskCovaAuthority?: () => Promise<(() => boolean) | null>;
+  reviewRange?: ReturnType<typeof useReviewRange>;
   noteDraftOwner?: string;
   journalActions?: JournalActions;
   onAddManualTrade?: AddManualTrade;
@@ -58,67 +52,8 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, askCovaOwner
   analysis: Analysis; rules: RiskRule[]; go: (section: Section) => void; rithmicSyncAvailable?: boolean;
   onSaveTradeNote?: (id: string, notes: string) => boolean;
 }) {
-  const [range, setRange] = useState<TimeRange>(() => readDashboardRange());
-  const [askOpen, setAskOpen] = useState(false);
-  const askEligible = Boolean(askCovaEnabled && askCovaOwner);
-  const accountNames = useAccountNames(noteDraftOwner || '');
-  const askVisible = useRef(false);
-  const askLauncher = useRef<HTMLButtonElement>(null);
-  function toggleAsk(open: boolean) {
-    askVisible.current = open;
-    setAskOpen(open);
-    if (!open) { releaseAskModal.current(); askLauncher.current?.focus({ preventScroll: true }); }
-  }
-  const askPanel = useRef<HTMLElement>(null);
-  const releaseAskModal = useRef<() => void>(() => {});
-  useEffect(() => {
-    if (!askOpen || !askEligible) return;
-    const panel = askPanel.current;
-    if (!panel) return;
-    const media = window.matchMedia('(max-width: 1279px)');
-    let release = () => {};
-    const focusPanel = () => {
-      if (!panel.contains(document.activeElement) && !document.querySelector('dialog[open]'))
-        (panel.querySelector<HTMLElement>('[aria-label="Close Ask Cova"]') || panel).focus({ preventScroll: true });
-    };
-    const update = () => {
-      release();
-      panel.setAttribute('role', media.matches ? 'dialog' : 'complementary');
-      if (media.matches) {
-        panel.setAttribute('aria-modal', 'true');
-        const siblings: { el: HTMLElement; inert: boolean }[] = [];
-        for (let node: HTMLElement | null = panel; node?.parentElement; node = node.parentElement) {
-          for (const sibling of Array.from(node.parentElement.children)) {
-            if (sibling !== node && sibling instanceof HTMLElement) { siblings.push({ el: sibling, inert: sibling.inert }); sibling.inert = true; }
-          }
-          if (node.parentElement === document.body) break;
-        }
-        // CSS owns this sheet's scroll lock. A nested native dialog can then
-        // restore its own inline overflow without retaining a stale sheet lock on resize.
-        release = () => { siblings.forEach(({el,inert}) => { el.inert = inert; }); panel.removeAttribute('aria-modal'); };
-        focusPanel();
-      } else { panel.removeAttribute('aria-modal'); release = () => {}; }
-      releaseAskModal.current = release;
-    };
-    const viewport = () => {
-      panel.style.setProperty('--ask-viewport-height', `${window.visualViewport?.height ?? window.innerHeight}px`);
-      panel.style.setProperty('--ask-viewport-top', `${window.visualViewport?.offsetTop ?? 0}px`);
-    };
-    const keys = (event: KeyboardEvent) => {
-      if (document.querySelector('dialog[open]')) return; // Native evidence owns Escape and Tab first.
-      if (event.key === 'Escape') { event.preventDefault(); toggleAsk(false); }
-      if (media.matches && event.key === 'Tab') {
-        const controls = Array.from(panel.querySelectorAll<HTMLElement>('button:not(:disabled),textarea:not(:disabled),summary,a[href],[tabindex="0"]')).filter(el => el.checkVisibility() && !el.closest('[hidden]'));
-        const first = controls[0], last = controls[controls.length - 1];
-        if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) { event.preventDefault(); last?.focus(); }
-        else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) { event.preventDefault(); first?.focus(); }
-      }
-    };
-    update(); viewport(); focusPanel();
-    media.addEventListener('change', update); document.addEventListener('keydown', keys);
-    window.visualViewport?.addEventListener('resize', viewport); window.visualViewport?.addEventListener('scroll', viewport);
-    return () => { release(); releaseAskModal.current = () => {}; media.removeEventListener('change', update); document.removeEventListener('keydown', keys); window.visualViewport?.removeEventListener('resize', viewport); window.visualViewport?.removeEventListener('scroll', viewport); };
-  }, [askOpen, askEligible]);
+  const fallbackRange = useReviewRange();
+  const {value: range, change: setRange} = reviewRange || fallbackRange;
   const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [attachedTradeId, setAttachedTradeId] = useState<string | null>(null);
@@ -152,16 +87,13 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, askCovaOwner
     }
     go("import");
   }
-  useEffect(() => {
-    try { localStorage.setItem(DASHBOARD_RANGE_KEY, range); } catch { /* Preserve in-memory range. */ }
-  }, [range]);
 
   return <section className="dashboard-workspace astra-dashboard" data-oa-dashboard="dark" data-astra-dashboard="integrated" data-dashboard-visual="reference">
     <header className="dashboard-workspace-header astra-title astra-reference-header">
       <div className="astra-header-title"><h1>Risk Desk</h1><WorkspaceMenuButton /></div>
       <div className="astra-header-controls">
         {accountControl}
-        {askEligible && <button ref={askLauncher} className="astra-button ask-cova-launcher" type="button" aria-controls="ask-cova-panel" aria-expanded={askOpen} onClick={() => toggleAsk(!askVisible.current)}><MessageCircle aria-hidden="true" />Ask Cova</button>}
+        {askCovaEnabled && <button className="astra-button ask-cova-launcher" type="button" onClick={() => go("ask-cova")}><MessageCircle aria-hidden="true" />Ask Cova</button>}
 
         {hasTradeHistory && <SessionRecapAction trades={analysis.trades} selectedAccount={selectedAccount} onConfirmManualNet={onConfirmManualNet} />}
 
@@ -186,7 +118,7 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, askCovaOwner
         </details>
       </div>
     </header>
-    <div className="dashboard-ask-layout" data-ask-open={askEligible && askOpen}>
+    <div className="dashboard-ask-layout">
     <div className="dashboard-ask-content">
 
 
@@ -226,7 +158,6 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, askCovaOwner
     <TradingCalendar key={selectedAccount} trades={analysis.trades} />
     {!hasTradeHistory && <MiniJournal initialDate={new Date().toLocaleDateString("en-CA")} actions={journalActions} trades={analysis.trades} onOpenTrade={id => { setAttachedTradeId(id); setHistoryOpen(true); }} />}
     </div>
-    {askCovaEnabled && askCovaOwner && <aside ref={askPanel} tabIndex={-1} aria-label="Ask Cova" id="ask-cova-panel" className="ask-cova-panel" hidden={!askOpen}><Suspense fallback={<p role="status">Loading Ask Cova…</p>}><AskCova visible={askOpen} interactionCurrent={() => askVisible.current} onClose={() => toggleAsk(false)} accountLabel={accountDisplayName(selectedAccount, accountNames)} onRangeChange={setRange} authorityKey={askCovaAuthorityKey} captureAuthority={captureAskCovaAuthority} ownerId={askCovaOwner} account={selectedAccount} range={range} trades={analysis.trades} ready={askCovaReady} /></Suspense></aside>}
     </div>
 
     {manualOpen && onAddManualTrade && <ManualTradeDialog owner={noteDraftOwner} accounts={manualAccounts} selected={selectedAccount} onSave={onAddManualTrade} onClose={() => setManualOpen(false)} />}
@@ -256,8 +187,4 @@ function filterTradesByRange(trades: Trade[], range: TimeRange) {
   const end = new Date(`${latestDate}T00:00:00`);
   const start = new Date(end); start.setDate(start.getDate() - 6);
   return sorted.filter((trade) => { const date = new Date(`${trade.date}T00:00:00`); return date >= start && date <= end; });
-}
-function readDashboardRange(): TimeRange {
-  try { const value = localStorage.getItem(DASHBOARD_RANGE_KEY); if (value === "today" || value === "week" || value === "all") return value; } catch { return "all"; }
-  return "all";
 }

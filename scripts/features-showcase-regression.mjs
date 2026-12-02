@@ -1,3 +1,4 @@
+import {beforePublicRetirement} from './helpers/public-retirement-seams.mjs';
 import {restoreApprovedPublicRefreshSource} from './helpers/approved-public-page-refresh.mjs';
 import {restoreApprovedHeroCtaSource} from './helpers/approved-hero-cta.mjs';
 import assert from "node:assert/strict";
@@ -23,6 +24,26 @@ const digest = (source) => createHash("sha256").update(source.split(CRLF).join(L
 assert.equal(digest(["protected", "content", ""].join(CRLF)), digest(["protected", "content", ""].join(LF)), "Preservation hashes must be checkout-independent.");
 assert.notEqual(digest(["protected", "content", ""].join(LF)), digest(["changed", "content", ""].join(LF)), "Line-ending normalization must still reject content edits.");
 
+// Compare every reconstructed file to launch-seven, not to a moving candidate.
+const beforeRetirement = {
+  "src/components/PlanSections.tsx": "5e1672bd243959969584b28f6d355e2fdfce7587b100126967a495649a3e94ba",
+  "src/components/MarketingPages.tsx": "f5204d408c7fb26d4b86ac048a91f15a0ad93a4b10081eec85ca1afb72d38631",
+  "src/components/landing/MinimalPlanPricing.tsx": "0ff25bbf17c5b6ce14345322b784d49cebe4cfed59dcf3ef7b444d321f82d1ed",
+  "src/components/FeaturesShowcasePage.tsx": "4530e0c32c908552da3a62054b579f002c38a82dc6a0b4c3f754b2db6baf4683",
+  "src/components/ResourcesQuickStartPage.tsx": "f081e8420b892fd9643a9cc5768faf70c73909ab6dd525883376d01ecef4a9fe"
+};
+for (const [path, hash] of Object.entries(beforeRetirement)) {
+  assert.equal(digest(beforePublicRetirement(path, await read(path))), hash, path);
+}
+for (const [path, anchor, mutation] of [
+  ['src/components/PlanSections.tsx', '25 stored trades total', '250 stored trades total'],
+  ['src/components/FeaturesShowcasePage.tsx', 'route: "dashboard"', 'route: "import"'],
+]) {
+  const source = await read(path);
+  assert.equal(source.split(anchor).length, 2, 'One mutation target: ' + path);
+  assert.throws(() => assert.equal(digest(beforePublicRetirement(path, source.replace(anchor, mutation))), beforeRetirement[path]));
+}
+
 const [packageJson, marketingPages, features, css, main, hero, story, plans, landingCss, browserAudit] = await Promise.all([
   read("package.json"),
   read("src/components/MarketingPages.tsx"),
@@ -42,11 +63,11 @@ assert.match(packageJson, /"test":\s*"[^"]*test:features-showcase-browser/, "The
 assert.match(packageJson, /"test:features-showcase-browser":\s*"npm run build && node scripts\/features-showcase-browser-regression\.mjs"/);
 
 assert.equal(digest(restoreApprovedTestimonialSource(hero)), "83ad1f5e4ff78c5df233b32a0b9d21c07cf45c8504dd69503d8058d8686659d8", "The owner-approved orbital landing hero must remain content-stable (LF normalized).");
-assert.match(story, /data-home-story="card-first"/, "The approved homepage card-first composition must remain present beside Features.");
+assert.equal(story, "", "The retired homepage Passport story must not be reintroduced.");
 // Founder correction extracts the original footer for every tab and moves providers before the unchanged CTA.
-assert.equal(digest(restoreApprovedPricingSource(plans).toString()), "fd5fda299c03bc6e7b6786ec38448c471212c42d74eee72a879514b470a21500", "Pricing and footer source must remain content-stable (LF normalized).");
+assert.equal(digest(restoreApprovedPricingSource(beforePublicRetirement("src/components/PlanSections.tsx", plans)).toString()), "fd5fda299c03bc6e7b6786ec38448c471212c42d74eee72a879514b470a21500", "Pricing and footer source must remain content-stable (LF normalized).");
 assert.equal(digest(restoreApprovedHeroCtaSource("src/styles/threeUiLanding.css",landingCss)), "632d8716b9790625823c223b2bc75c7203439c5b04dba5e2dac4372e190ddfc3", "The approved landing stylesheet must remain content-stable (LF normalized).");
-const oldMarketing = restoreApprovedPublicRefreshSource("src/components/MarketingPages.tsx",marketingPages);
+const oldMarketing = restoreApprovedPublicRefreshSource("src/components/MarketingPages.tsx",beforePublicRetirement("src/components/MarketingPages.tsx",marketingPages));
 const pricingSection = oldMarketing.slice(oldMarketing.indexOf("export function PricingPage"));
 assert.equal(digest(pricingSection), "df97decaa65f05ab4690d8994f8daf9734b4df548ba9e23a0f4d0e9ad72679e0", "Pricing must remain content-stable (LF normalized) inside the final marketing release.");
 
@@ -55,7 +76,7 @@ assert.doesNotMatch(marketingPages, /featureGroups|FeatureActionCard|Everything 
 
 assert.match(features, /export function FeaturesPage/);
 assert.match(features, /One account\.[\s\S]*One review system\./);
-assert.match(features, /Cova turns trade history into risk review, guardrails, insights, and proof\./);
+assert.match(features, /Review your trades, check your limits, and see which sessions need a closer look\./);
 assert.match(features, /useState<FeatureId>\("risk-review"\)/, "Risk Review must be the default selected system from the approved concept.");
 assert.match(features, /role="tablist"/);
 assert.match(features, /aria-orientation=\{compactTabs \? "horizontal" : "vertical"\}/, "ARIA orientation must follow the rendered desktop/mobile selector axis.");
@@ -86,15 +107,15 @@ const expectedFeatures = [
   ["risk-review", "Risk Review", "dashboard", "Review account"],
   ["limits", "Limits", "rules", "Set limits"],
   ["insights", "Insights", "coach", "See insights"],
-  ["passport", "Passport", "passport", "Open Passport"],
 ];
 for (const [id, label, route, action] of expectedFeatures) {
   assert.match(features, new RegExp(`id: "${id}"[\\s\\S]*label: "${label}"[\\s\\S]*route: "${route}"[\\s\\S]*action: "${action}"`), `Missing approved feature wiring for ${label}.`);
 }
-assert.equal((features.match(/id: "(?:trade-journal|risk-review|limits|insights|passport)"/g) ?? []).length, 5, "Features must expose exactly five approved systems.");
+assert.equal((features.match(/id: "(?:trade-journal|risk-review|limits|insights)"/g) ?? []).length, 4, "Features must expose exactly four approved systems.");
 assert.match(features, /SAMPLE REVIEW/);
 assert.match(features, /IMPORTED HISTORY/);
-assert.match(features, /SAMPLE \/ NOT VERIFIED/);
+assert.doesNotMatch(features, /Passport|exportable trading cards/i);
+assert.match(features, /SAMPLE IMPORT/);
 assert.match(features, /Cova reviews history only\. No orders\. No money movement\./);
 assert.doesNotMatch(features, /liquid-glass|FeatureActionCard|LucideIcon|rounded-\[/, "The new feature explorer must not regress into generic glass/card primitives.");
 assert.doesNotMatch(`${features}\n${css}`, /#18c887|#b9f5df|#f0bb91|emerald|copper/i, "Features must use Cobalt Market without legacy green or copper identity.");

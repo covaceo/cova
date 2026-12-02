@@ -7,7 +7,7 @@ import load from './helpers/load-ts.cjs';
 const D=load('src/lib/askCovaData.ts'),Q=load('src/lib/askCovaQuery.ts'),A=load('src/lib/askCovaQueryAnswer.ts');
 const owner='11111111-1111-4111-8111-111111111111',stamp='2026-10-30T15:00:00Z';
 const record=(id,pnl,market,date)=>({kind:'trade',recordId:'manual-'+id,accountId:'local',schemaVersion:1,revision:1,createdAt:stamp,updatedAt:stamp,deletedAt:null,payload:{id:'manual-'+id,date,market,side:'Long',contracts:1,entry:100,exit:101,pnl,risk:0,setup:'synthetic setup',notes:'synthetic note',manual:{accountKey:'local',currency:'USD',pnlBasis:'reported_net'}}});
-const snapshot={version:'ask-cova-data-v1',owner,workspaceRevision:1,workspaceRecords:[record('a',10,'NQ','2026-10-29'),record('b',-5,'NQ','2026-10-30'),record('c',40,'ES','2026-10-30')],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+const snapshot={version:'ask-cova-data-v2',owner,workspaceRevision:1,workspaceRecords:[record('a',10,'NQ','2026-10-29'),record('b',-5,'NQ','2026-10-30'),record('c',40,'ES','2026-10-30')],complete:{workspace:true}};
 const aggregate=(groupBy,measures,orderBy=[],where=[])=>({version:'ask-cova-query-plan-v1',decision:{kind:'query',queries:[{id:'answer',op:'aggregate',source:'trades',where,groupBy,measures,orderBy,mode:'complete',limit:20}]}});
 test('actual screenshot messages bind contexts; synthetic generic plans have native browser-target ESM replay parity',async()=>{
  const code=['askCovaData','askCovaQuery','askCovaQueryAnswer'].map(name=>'export * from '+JSON.stringify(process.cwd().split(String.fromCharCode(92)).join('/')+'/src/lib/'+name+'.ts')+';').join('');

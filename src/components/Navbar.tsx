@@ -4,7 +4,7 @@ import { ProfileMenu } from "./UserProfile";
 import { createPortal } from "react-dom";
 import { Menu, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { isWorkspaceNavActive, type Section } from "../lib/appRoutes";
+import { isProtectedSection, isWorkspaceNavActive, type Section } from "../lib/appRoutes";
 import { StartFreeButton } from "./StartFreeButton";
 import { PublicNavbarSurface } from "./PublicNavbarSurface";
 import { GooeyNavSurface } from "./ui/GooeyNavSurface";
@@ -12,16 +12,12 @@ import { GooeyNavSurface } from "./ui/GooeyNavSurface";
 type AuthMode = "login" | "signup";
 type AuthSession = { email: string } | null;
 
-function isProtectedSection(section: Section) {
-  return ["dashboard", "import", "oauth", "rules", "coach", "passport"].includes(section);
-}
-
 const appNav = [
   { id: "dashboard", label: "Risk Desk" },
 
   { id: "coach", label: "Insights" },
   { id: "rules", label: "Limits" },
-  { id: "passport", label: "Passport" },
+  { id: "ask-cova", label: "Ask Cova" },
 ] satisfies { id: Section; label: string }[];
 
 const marketingNav = [
@@ -32,7 +28,8 @@ const marketingNav = [
   { label: "Community", action: "community" },
 ] satisfies { action: Section; label: string }[];
 
-export function Navbar({ workspaceMenuHost, section, go, openAuth, mobileOpen, setMobileOpen, authSession, riskScore, signOut, deleteAccount }: {
+export function Navbar({ askCovaEnabled = false, workspaceMenuHost, section, go, openAuth, mobileOpen, setMobileOpen, authSession, riskScore, signOut, deleteAccount }: {
+  askCovaEnabled?: boolean;
   workspaceMenuHost?: HTMLSpanElement | null;
   section: Section;
   go: (section: Section) => void;
@@ -49,6 +46,7 @@ export function Navbar({ workspaceMenuHost, section, go, openAuth, mobileOpen, s
   const reducedMotion = useReducedMotion();
   const usesWorkspaceChrome = Boolean(authSession) && isProtectedSection(section);
   const isAppMode = Boolean(authSession) || usesWorkspaceChrome;
+  const availableNav = appNav.filter(item => item.id !== "ask-cova" || askCovaEnabled);
   const scoreReading = covaScoreReading(riskScore);
 
   useEffect(() => {
@@ -136,7 +134,7 @@ export function Navbar({ workspaceMenuHost, section, go, openAuth, mobileOpen, s
           <nav className={`header-nav-group marketing-nav-group ${usesWorkspaceChrome ? "product-nav-group" : ""}`} aria-label="Primary navigation" onPointerLeave={() => setHoveredNav(null)} onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setHoveredNav(null); }}>
             <GooeyNavSurface active={hoveredNav ?? section} className="cova-gooey-header">
             {usesWorkspaceChrome ? (
-              appNav.map((item) => (
+              availableNav.map((item) => (
                 <button
                   key={item.id}
                   data-gooey-key={item.id}
@@ -243,7 +241,7 @@ export function Navbar({ workspaceMenuHost, section, go, openAuth, mobileOpen, s
             transition={{duration:reducedMotion ? 0 : .2}}
           >
             {usesWorkspaceChrome && <><button type="button" className="operator-mobile-menu-link operator-mobile-menu-link-inactive flex w-full items-center justify-between px-4 py-3" data-workspace-find="inline" aria-label="Search workspace" aria-haspopup="listbox" aria-expanded={false} onClick={e=>requestSearch(e.currentTarget)}>Search workspace<Search aria-hidden="true" size={16} /></button><div data-workspace-finder-slot="" /></>}
-            {isAppMode ? appNav.map((item) => (
+            {isAppMode ? availableNav.map((item) => (
               <button
                 key={item.id}
                 aria-current={isWorkspaceNavActive(section, item.id) ? "page" : undefined}
@@ -290,4 +288,3 @@ export function Navbar({ workspaceMenuHost, section, go, openAuth, mobileOpen, s
     </motion.header>
   );
 }
-

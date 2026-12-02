@@ -24,7 +24,8 @@ test('compact preference retains named navigation, active route, risk score, and
     assert.match(html,/aria-label="Expand sidebar"[^>]*aria-expanded="false"/);
     assert.match(html,/aria-label="Search workspace"[^>]*aria-expanded="false"/);
     assert.doesNotMatch(html,/<input[^>]*aria-label="Search workspace"/,'compact search cannot leave an invisible focusable input');
-    for(const label of ['Risk Desk','Limits','Insights','Passport','Accounts']) assert.ok(html.includes(`aria-label="${label}"`),label);
+    for(const label of ['Risk Desk','Limits','Insights','Accounts']) assert.ok(html.includes(`aria-label="${label}"`),label);
+    assert.doesNotMatch(html,/aria-label="(?:Passport|Ask Cova)"/,'No retired navigation or undiscovered private tool in the default rail');
     assert.equal((html.match(/aria-current="page"/g)||[]).length,1);
     assert.match(html,/Cova risk score 0/);
     assert.match(html,/aria-label="Profile menu"/);

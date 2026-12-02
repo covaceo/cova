@@ -9,6 +9,7 @@ import { buildWorkspaceSearchIndex, deskSearchTargets, type DeskTarget, readWork
 import '../styles/workspaceSearch.css';
 
 export type WorkspaceSearchSource = {
+  askCovaEnabled?: boolean;
   owner: string;
   scopeKey: string;
   trades: readonly Trade[];
@@ -60,8 +61,8 @@ export const WorkspaceSearch = forwardRef<WorkspaceSearchHandle, { source?: Work
   const index = useMemo(() => {
     if (!open || !ready || !source) return [];
     return buildWorkspaceSearchIndex({owner: source.owner, trades: source.trades, names: source.names,
-      journals: readWorkspaceSearchJournals(source.owner, [...new Set([...source.trades.map(tradeAccountKey), ...Object.keys(source.names)])])}, source.owner, section === 'dashboard' ? (Object.keys(deskSearchTargets) as DeskTarget[]).filter(id => deskElement(id)) : []);
-  }, [open, ready, source?.owner, source?.scopeKey, source?.trades, namesKey, revision, section]);
+      journals: readWorkspaceSearchJournals(source.owner, [...new Set([...source.trades.map(tradeAccountKey), ...Object.keys(source.names)])])}, source.owner, section === 'dashboard' ? (Object.keys(deskSearchTargets) as DeskTarget[]).filter(id => deskElement(id)) : [], source.askCovaEnabled);
+  }, [open, ready, source?.askCovaEnabled, source?.owner, source?.scopeKey, source?.trades, namesKey, revision, section]);
   const results = useMemo(() => {
     const grouped = new Map<WorkspaceSearchResult['kind'], WorkspaceSearchResult[]>();
     for (const item of searchWorkspace(index, query, section)) {

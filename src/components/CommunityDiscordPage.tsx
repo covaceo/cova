@@ -1,7 +1,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { ArrowUpRight, Instagram } from "lucide-react";
 
-type Section = "overview" | "features" | "pricing" | "resources" | "community" | "dashboard" | "import" | "oauth" | "rules" | "coach" | "passport";
+type Section = "resources";
 
 const COVA_DISCORD_INVITE_URL = "https://discord.gg/B83Czu3pAf";
 

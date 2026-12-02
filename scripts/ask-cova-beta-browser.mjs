@@ -11,7 +11,8 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 import load from './helpers/load-ts.cjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');process.chdir(root);
-const out=path.resolve(process.env.ASK_COVA_TEST_OUT || path.resolve(process.env.ASK_COVA_EVIDENCE_ROOT || path.resolve(root,'../ask-cova-insights-evidence/interaction'),'beta-browser'));mkdirSync(out,{recursive:true});
+const out=path.resolve(process.env.ASK_COVA_TEST_OUT || path.resolve(process.env.ASK_COVA_EVIDENCE_ROOT || path.resolve(root,'../ask-cova-insights-evidence/interaction'),process.argv.includes('--workspace-route')?'workspace-route-browser':'beta-browser'));mkdirSync(out,{recursive:true});
+const routeChecks=process.argv.includes('--workspace-route');
 const phase=process.env.ASK_COVA_TEST_PHASE==='red'?'red':'green';
 const rates=process.env.ASK_COVA_TEST_CPU ? [Number(process.env.ASK_COVA_TEST_CPU)] : [1,6];
 assert(rates.every(rate=>rate===1||rate===6),'only ordinary/6x CPU scheduling');
@@ -34,13 +35,13 @@ let server,browser,core;
 try{
  await build({root,configFile:false,envDir:false,logLevel:'error',build:{ssr:'scripts/helpers/ask-cova-query-core-fixture.mjs',outDir:path.join(out,'core'),emptyOutDir:true,rollupOptions:{output:{entryFileNames:'ask-core.mjs'}}}});
  core=await import(pathToFileURL(path.join(out,'core','ask-core.mjs')).href);
- for(const flag of ['enabled','disabled'])await build({root,configFile:false,envDir:false,logLevel:'error',plugins:[plugin,react()],define:{'import.meta.env.VITE_WORKSPACE_SYNC_ENABLED':'"true"','import.meta.env.VITE_ASK_COVA_ENABLED':JSON.stringify(flag==='enabled'?'true':'false')},build:{outDir:path.join(out,'site',flag),emptyOutDir:true}});
+ for(const flag of (routeChecks?['enabled']:['enabled','disabled']))await build({root,configFile:false,envDir:false,logLevel:'error',plugins:[plugin,react()],define:{'import.meta.env.VITE_WORKSPACE_SYNC_ENABLED':'"true"','import.meta.env.VITE_ASK_COVA_ENABLED':JSON.stringify(flag==='enabled'?'true':'false')},build:{outDir:path.join(out,'site',flag),emptyOutDir:true}});
  server=createServer((req,res)=>{const file=path.resolve(out,'site',new URL(req.url,'http://localhost').pathname.slice(1));if(!file.startsWith(path.resolve(out,'site')+path.sep)||!existsSync(file)){res.writeHead(404);return res.end();}res.writeHead(200,{'Content-Type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2'}[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(readFileSync(file));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`;
  browser=await chromium.launch({channel:'chrome',headless:true});
- async function open(mode,{width=1440,flag='enabled',live=true,answered=false}={}){
+ async function open(mode,{width=1440,flag='enabled',live=true,answered=false,entry='ask-cova'}={}){
   const context=await browser.newContext({viewport:{width,height:width<768?844:1000},isMobile:width<768,hasTouch:width<768,reducedMotion:'reduce'});
-  const state={mode,context,caps:[],asks:[],held:[],current:owner,answered};
+  const state={mode,context,caps:[],asks:[],contexts:[],retired:[],held:[],current:owner,answered};
   await context.addInitScript(({owner,live,answered,syntheticTrades,defaultRules})=>{
    if(location.origin==='null')return;
    window.__qaListeners=new Set();window.__qaSession=live?{user:{id:owner,email:'synthetic@example.invalid',app_metadata:{plan:'pro'}},access_token:'synthetic-initial'}:null;
@@ -57,6 +58,7 @@ try{
   },{owner,live,answered,syntheticTrades,defaultRules});
   await context.route('**/*',async route=>{
    const req=route.request(),url=new URL(req.url());if(url.origin!==origin){report.external.push(url.href);return route.abort();}
+   if(url.pathname==='/api/passport'){state.retired.push(req.method());return route.fulfill({status:410,body:''});}
    if(url.pathname.startsWith('/api/')){
     if(url.pathname==='/api/workspace'&&req.method()==='POST'){
      const body=req.postDataJSON();
@@ -73,6 +75,8 @@ try{
       return route.fulfill({json:{owner:body.owner,enabled:mode==='allowed'}});
      }
      if(body.action==='ask_cova_context'){
+      state.contexts.push(body);
+      if(state.holdContext) {state.holdContext=false;await new Promise(resolve=>{state.releaseContext=resolve;});}
       assert.deepEqual(Object.keys(body).sort(),['account','action','owner','range']);assert.equal(body.owner,state.current);assert.match(req.headers().authorization,/^Bearer synthetic-/);
       return route.fulfill({json:core.syntheticSnapshot(body.owner,syntheticTrades),headers:{'Cache-Control':'private, no-store'}});
      }
@@ -99,21 +103,17 @@ try{
    return route.continue({url:origin+(url.pathname.startsWith('/'+flag+'/')?url.pathname:`/${flag}${url.pathname}`)+url.search});
   });
   state.page=await context.newPage();state.page.on('pageerror',e=>report.errors.push(e.message));
-  await state.page.goto(origin+`/${flag}/index.html#dashboard`);await state.page.waitForTimeout(1000);
-  // Approved default-closed panel: only an authorized/live scenario opens it.
-  // Denial, pending, stale-auth, flag-off and all revocation probes remain unchanged.
-  if(mode==='allowed' && flag==='enabled' && live){
-   const launcher=state.page.getByRole('button',{name:'Ask Cova',exact:true});await launcher.waitFor();
-   assert.equal(await launcher.getAttribute('aria-expanded'),'false');
-   assert.equal(await state.page.locator('[data-ask-cova]').isVisible(),false);
-   assert.equal(state.asks.length,0,'opening permission never dispatches');
-   await launcher.click();
-  }
+  state.page.setDefaultTimeout(8000);
+  await state.page.goto(origin+`/${flag}/index.html#${entry}`);await state.page.waitForTimeout(1000);
   return state;
  }
  async function absent(s,label,{sameTask=false}={}){assert.equal(await s.page.locator('[data-ask-cova]').count(),0,label);assert.equal(s.asks.length,0,'denied state cannot ask');const flash=await s.page.evaluate(()=>({mutations:window.__qaFlashes,paintFrames:window.__qaPaintFlashes}));report.observations.push({label,...flash});assert.equal(flash.paintFrames,0,'no unauthorized panel at any animation frame');if(!sameTask)assert.equal(flash.mutations,0,'no transient permission flash');}
  async function change(s,id,token){s.current=id;await s.page.evaluate(({id,token})=>{window.__qaWatch=true;window.__qaChange(id,token);},{id,token});await s.page.waitForTimeout(150);}
- async function run(name,fn){let s;try{await fn(async(...args)=>(s=await open(...args)));report.checks.push(name);}catch(e){report.failures.push({name,error:String(e)});if(s){report.observations.push({name,failureState:await s.page.evaluate(()=>({url:location.href,body:document.body.innerText,launcher:document.querySelector('.ask-cova-launcher')?.outerHTML,panel:document.querySelector('#ask-cova-panel')?.outerHTML,scrollY,overflow:getComputedStyle(document.body).overflow}))});await s.page.screenshot({path:path.join(out,'failure-'+report.failures.length+'.png')}).catch(()=>{});}}finally{if(s){for(const release of s.held)await release();report.requests.push({name,caps:s.caps,asks:s.asks});await s.context.close();}save();}}
+ async function run(name,fn){let s;try{await fn(async(...args)=>(s=await open(...args)));report.checks.push(name);}catch(e){report.failures.push({name,error:String(e)});if(s){report.observations.push({name,failureState:await s.page.evaluate(()=>({url:location.href,body:document.body.innerText,launcher:document.querySelector('.ask-cova-launcher')?.outerHTML,panel:document.querySelector('#ask-cova-panel')?.outerHTML,scrollY,overflow:getComputedStyle(document.body).overflow}))});await s.page.screenshot({path:path.join(out,'failure-'+report.failures.length+'.png')}).catch(()=>{});}}finally{if(s){s.releaseContext?.();for(const release of s.held)await release();if(s.retired.length) report.failures.push({name:name+' retired Passport transport',calls:s.retired});report.requests.push({name,caps:s.caps,asks:s.asks,contexts:s.contexts,retired:s.retired});await s.context.close();}save();}}
+ if(routeChecks){
+  const {runWorkspaceRouteChecks}=await import('./ask-cova-workspace-route-browser.mjs');
+  await runWorkspaceRouteChecks({run,owner,other,out});
+ } else {
  for(const mode of ['denied','pending','failed','malformed','oversized','wrong-owner'])await run(mode,async open=>{const s=await open(mode);await absent(s,mode+' remains unmounted');assert.equal(s.caps.length,1,'exactly one discovery, no retry');});
  await run('disabled flag',async open=>{const s=await open('allowed',{flag:'disabled'});await absent(s,'flag disabled');assert.equal(s.caps.length,0);});
  await run('cached local auth is not live authentication',async open=>{const s=await open('allowed',{live:false});await absent(s,'no live session');assert.equal(s.caps.length,0);});
@@ -186,6 +186,7 @@ try{
   assert.equal(boundary.mounted,false,'prior grant removed before auth callback returns');assert.equal(boundary.connected,false);assert.equal(boundary.visible,false);assert.equal(boundary.answer,null);
  });
  assert.equal(report.checks.length+report.failures.length,17+rates.length*18,'complete original and repeated transition matrix');
+ }
  assert.equal(report.external.length,0);assert.equal(report.errors.length,0);
  for(const [file,value] of Object.entries(report.hashes))assert.equal(hash(path.join(root,file)),value,'source stayed fixed '+file);
 }catch(e){report.failures.push({name:'harness',error:String(e)});}

@@ -41,12 +41,11 @@ const expectedSteps = [
   "Upload and check the file",
   "Review the account",
   "Set your limits",
-  "Share your Passport",
 ];
 const actualSteps = [...resources.matchAll(/title: "([^"]+)"/g)].map((match) => match[1]);
-assert.deepEqual(actualSteps, expectedSteps, "Resources must render the five approved quick-start steps in order.");
+assert.deepEqual(actualSteps, expectedSteps, "Resources must render the four current quick-start steps in order.");
 
-for (const route of ["import", "dashboard", "rules", "passport"]) {
+for (const route of ["import", "dashboard", "rules"]) {
   assert.match(resources, new RegExp(`go\\(\\"${route}\\"\\)`), `Resources must route to #${route}.`);
 }
 assert.match(resources, /support@covadesk\.com/, "Resources must expose the monitored support mailbox.");
@@ -56,8 +55,8 @@ assert.match(resources, /<strong>Needs review<\/strong>/, "Two warnings cannot b
 assert.doesNotMatch(resources, /READY TO REVIEW|trades_august\.csv/, "Do not misstate sample status or imply a current-month file.");
 assert.match(resources, /<span>trades\.csv<\/span>/, "Sample filenames should be neutral rather than hand-updated dates.");
 assert.match(resources, /2 warnings[\s\S]*2 rows need review[\s\S]*Nothing imports until you confirm the file\./, "The sample must preserve the warning and member-confirmation truth.");
-assert.match(resources, /<p>Check your file, review the account, and choose what to share\.<\/p>/, "The intro should orient without repeating the upload heading and action.");
-assert.match(resources, /Choose privacy settings, then export the results you want to share\./, "The Share step must preserve export and privacy meaning.");
+assert.match(resources, /<p>Check your file, review your account, and set your limits\.<\/p>/, "The intro should match the guide's review steps.");
+assert.doesNotMatch(resources, /passport|choose what to share/i, "The retired share step must not be advertised or linked.");
 assert.match(resources, /No orders\. No money movement\./, "Resources must preserve the product boundary beside the import path.");
 assert.match(resources, /useReducedMotion/, "Resources motion must honor reduced-motion preference.");
 

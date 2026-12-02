@@ -41,7 +41,7 @@ try{
  assert.equal(await p.locator('[data-cova-local]').count(),0);
  report.checks.push('arbitrary and typed-detail follow-ups reach v4 transport with latest successful checked history');
  await p.locator('.ask-cova-privacy summary').click();
- assert.match(await p.locator('[data-ask-cova]').innerText(),/Your message, recent Cova chat, and relevant saved account data, including notes, rules and Passport, are sent for AI responses\./);
+ assert.match(await p.locator('[data-ask-cova]').innerText(),/Your message, recent Cova chat, and relevant saved account data, including notes and rules, are sent for AI responses\./);
  assert.equal(await button('Use AI for this review').count(),0);
  report.checks.push('nonblocking message/history/saved-data disclosure without provider branding or new consent');
  await send('What setup works best?');

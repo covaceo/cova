@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-export const sections = ["overview", "features", "pricing", "resources", "community", "privacy", "terms", "security", "disclosures", "dashboard", "import", "oauth", "rules", "coach", "passport", "stop-history"] as const;
-const protectedSections = ["dashboard", "import", "oauth", "rules", "coach", "passport", "stop-history"] as const satisfies readonly Section[];
+export const sections = ["overview", "features", "pricing", "resources", "community", "privacy", "terms", "security", "disclosures", "dashboard", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const;
+const protectedSections = ["dashboard", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const satisfies readonly Section[];
 export type Section = (typeof sections)[number];
 export function isWorkspaceNavActive(section: Section, itemId: Section) {
   return section === itemId || (section === "oauth" && itemId === "import");
@@ -15,7 +15,16 @@ type HashSection = {
   documentAnchor: string | null;
 };
 
+// Legacy private bookmark versus the original public, self-contained share link.
+// Never decode, store, display or forward a visitor's old shared-card payload.
+export function retiredPassportDestination(hash: string): Section | null {
+  if (hash === '#passport') return 'ask-cova';
+  return hash.startsWith('#passport=') ? 'overview' : null;
+}
+
 function readHashSection(): HashSection {
+  const retired = retiredPassportDestination(window.location.hash);
+  if (retired) return { section: retired, documentAnchor: null };
   const raw = window.location.hash.replace("#", "");
   if (sections.includes(raw as Section)) {
     return { section: raw as Section, documentAnchor: null };
@@ -44,7 +53,12 @@ export function useHashSection(): [Section, (section: Section) => void] {
   });
 
   useEffect(() => {
+    const replaceRetiredHash = () => {
+      const retired = retiredPassportDestination(window.location.hash);
+      if (retired) window.history.replaceState(window.history.state, "", `#${retired}`);
+    };
     const syncHash = () => {
+      replaceRetiredHash();
       const next = readHashSection();
       setSectionState(next.section);
       if (next.documentAnchor) {
@@ -53,6 +67,7 @@ export function useHashSection(): [Section, (section: Section) => void] {
         scrollToTop();
       }
     };
+    replaceRetiredHash();
     const initial = readHashSection();
     if (initial.documentAnchor) {
       scrollToDocumentAnchor(initial.documentAnchor);

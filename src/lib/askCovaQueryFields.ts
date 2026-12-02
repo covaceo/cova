@@ -11,9 +11,6 @@ export const ASK_COVA_QUERY_FIELDS:Record<string,Record<string,QueryField>>=Obje
  daily_notes:{...common,date:day,note_text:text,has_note:bool,linked_trade_ref:ref,link_status:category},
  rules:{...common,rule_ref:ref,rule_name:text,rule_metric:category,rule_limit:number,rule_enabled:bool,rule_severity:category,rule_scope:category},
  accounts:{...common,account_name:text,source_provider:category},
- passport_plans:{record_ref:ref,created_at:instant,date:day,max_daily_loss:number,max_trade_loss:number,max_contracts:f('decimal','decimal','contracts'),max_loss_streak:f('decimal','decimal','journal_groups'),plan_scope:category},
- passport_reviews:{record_ref:ref,account_alias:ref,date:day,note_text:text,xp:f('count','decimal','xp'),reason:text,revision:count,evidence_ref:ref,evidence_as_of:instant,updated_at:instant},
- passport_rewards:{record_ref:ref,account_alias:ref,date:day},
  capabilities:{capability:category,status:category,reason:category},
 });
 // Computed sequence outputs are not selectable source fields.

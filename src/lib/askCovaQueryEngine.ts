@@ -63,8 +63,6 @@ export async function executeAskCovaQuery(context:AskCovaDataContext,raw:AskCova
  for(const q of plan.decision.kind==='query'?plan.decision.queries:[]){
   if(!tables[q.source])throw new AskCovaDataError('query_invalid');
   if(q.source==='rules')scopeNotices.push('These saved rules are owner-global current configuration, not historical rules in force. Limits have their rule-specific units; no currency is inferred.');
-  if(q.source==='passport_plans')scopeNotices.push('Passport plans are separate owner-global saved historical limits, not the current workspace rules or broker-certified compliance.');
-  if(q.source==='passport_reviews'||q.source==='passport_rewards')scopeNotices.push('Passport records describe saved reviews and reward allocation, not independently verified broker outcomes.');
   if(q.source==='journal_groups')scopeNotices.push('Journal groups use validated fill links before query filters; not certified completed positions. Groups may be censored by selected dates.');
   const scoped=tables[q.source],rows=scoped.filter(r=>matchesQueryRow(r,q));
   if(q.op==='sequence'){

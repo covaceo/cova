@@ -18,7 +18,7 @@ const file=join(dir,'workspace.mjs');await writeFile(file,built.output[0].code);
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222';
 const requestId='33333333-3333-4333-8333-333333333333';
 const environment={WORKSPACE_SYNC_ENABLED:'true',WORKSPACE_SYNC_PROJECT_REF:'aaaaaaaaaaaaaaaaaaaa',SUPABASE_URL:'https://aaaaaaaaaaaaaaaaaaaa.supabase.co',SUPABASE_ANON_KEY:'synthetic-anon',SUPABASE_SERVICE_ROLE_KEY:'synthetic-storage',ASK_COVA_ENABLED:'true',ASK_COVA_BETA_USER_ID:A,OPENAI_API_KEY:'synthetic-only-not-a-real-credential',ASK_COVA_BUDGET_ID:'synthetic-only',ASK_COVA_BUDGET_MICRO_USD:'1000000',KV_REST_API_URL:'https://synthetic.upstash.io',KV_REST_API_TOKEN:'synthetic-only-not-a-credential-123456789',COVA_BILLING_MODE:'sandbox',COVA_BILLING_ALLOWED_USERS:A+','+B,COVA_BILLING_ORIGIN:'https://synthetic-billing.invalid',STRIPE_SECRET_KEY:'sk_test_synthetic_not_a_real_key',STRIPE_ACCOUNT_ID:'acct_synthetic',STRIPE_PRO_PRICE_ID:'price_synthetic',STRIPE_PORTAL_CONFIGURATION_ID:'bpc_synthetic'};
-const snapshot={version:'ask-cova-data-v1',owner:A,workspaceRevision:1,workspaceRecords:[],passportPlans:[],passportReviews:[],passportRewards:[],complete:{workspace:true,passportPlans:true,passportReviews:true,passportRewards:true}};
+const snapshot={version:'ask-cova-data-v2',owner:A,workspaceRevision:1,workspaceRecords:[],complete:{workspace:true}};
 const conversation={message:'hey cova',history:[]};
 const plan={version:'ask-cova-query-plan-v1',decision:{kind:'converse',reason:'greeting'}};
 const context=await load('src/lib/askCovaData.ts').buildAskCovaDataContext({snapshot,account:'local',range:'all',conversation});
@@ -42,7 +42,7 @@ function fixture(t,{user=A,policy=true,invalid=false,countFailure=false,env={}}=
   if(u.origin===environment.SUPABASE_URL&&u.pathname==='/rest/v1/policy_acceptances'){
    events.push('policy');assert.equal(u.searchParams.get('user_id'),'eq.'+user);assert.equal(u.searchParams.get('terms_version'),'eq.'+CURRENT_TERMS_VERSION);assert.equal(u.searchParams.get('privacy_version'),'eq.'+CURRENT_PRIVACY_VERSION);return reply(policy?[{id:'synthetic-policy'}]:[]);
   }
-  if(u.origin===environment.SUPABASE_URL&&['workspace_settings','workspace_records','passport_rule_plans','passport_session_reviews','passport_reward_days'].includes(u.pathname.split('/').at(-1))){
+  if(u.origin===environment.SUPABASE_URL&&['workspace_settings','workspace_records'].includes(u.pathname.split('/').at(-1))){
    const table=u.pathname.split('/').at(-1);events.push(table);assert.equal(o.method,'GET');assert.equal(o.redirect,'error');assert.equal(u.searchParams.get('owner_id'),'eq.'+A);
    return reply(table==='workspace_settings'?[{disclosure_version:'workspace-cloud-v1',revision:1,pending_manifest:null}]:[]);
   }
@@ -74,7 +74,7 @@ for(const action of ['context','v4'])test(`native ${action} default auth rejects
 test('native context default storage is complete, read-only and has no provider/ledger prerequisite',async t=>{
  const f=fixture(t,{env:{OPENAI_API_KEY:'',ASK_COVA_BUDGET_ID:''}}),handler=await nativeHandler();const r=await invoke(handler);
  assert.equal(r.status,200);assert.deepEqual(r.payload,snapshot);assert.equal(f.commands.length,0);
- for(const path of ['workspace_records','passport_rule_plans','passport_session_reviews','passport_reward_days'])assert(f.events.includes(path));
+ assert(f.events.includes('workspace_records'));assert.ok(!f.events.some(e=>e.startsWith('passport_')));
  assert(f.requests.every(r=>!r.url.includes('openai')&&!r.url.includes('upstash')));
 });
 test('native v4 uses unchanged real budget implementation and actual core then releases before response',async t=>{
