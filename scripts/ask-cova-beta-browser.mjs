@@ -11,7 +11,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import path from 'node:path';
 import load from './helpers/load-ts.cjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');process.chdir(root);
-const out=path.resolve(process.env.ASK_COVA_TEST_OUT || path.resolve(process.env.ASK_COVA_EVIDENCE_ROOT || path.resolve(root,'../ask-cova-insights-evidence/interaction'),'beta-browser'));mkdirSync(out,{recursive:true});
+const out=path.resolve(process.env.ASK_COVA_TEST_OUT || path.resolve(process.env.ASK_COVA_EVIDENCE_ROOT || path.resolve(root,'../ask-cova-insights-evidence/interaction'),process.argv.includes('--workspace-route')?'workspace-route-browser':'beta-browser'));mkdirSync(out,{recursive:true});
 const routeChecks=process.argv.includes('--workspace-route');
 const phase=process.env.ASK_COVA_TEST_PHASE==='red'?'red':'green';
 const rates=process.env.ASK_COVA_TEST_CPU ? [Number(process.env.ASK_COVA_TEST_CPU)] : [1,6];

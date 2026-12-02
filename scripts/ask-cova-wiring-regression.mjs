@@ -1,8 +1,12 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{readFileSync}from'node:fs';
-test('Ask Cova is mounted in Risk Desk with actual owner, scoped ledger, range and saved-workspace gate',()=>{
+test('Ask Cova is mounted only on the protected Ask route with actual owner, scoped ledger, range and saved-workspace gate',()=>{
  const dashboard=readFileSync('src/components/DashboardView.tsx','utf8'),app=readFileSync('src/App.tsx','utf8');
- assert.match(dashboard,/<AskCova /);assert.match(dashboard,/range=\{range\}/);assert.match(dashboard,/trades=\{analysis.trades\}/);assert.match(app,/VITE_ASK_COVA_ENABLED/);assert.match(dashboard,/askCovaEnabled && askCovaOwner/);
- assert.match(app,/askCovaOwner=\{authSession\?\.userId\}/);
+ assert.doesNotMatch(dashboard,/<AskCova\b/);
+ assert.match(dashboard,/askCovaEnabled && <button[^>]*[\s\S]*?onClick=\{\(\) => go\("ask-cova"\)\}/);
+ assert.match(app,/section === "ask-cova" && \(askCovaEnabled && authSession\?\.userId \? \(/);
+ const mount=app.match(/<AskCova\s[^>]*\/>/g);assert.equal(mount?.length,1,'single chat mount');
+ for(const prop of ['ownerId={authSession.userId}','account={tradeAccount}','range={reviewRange.value}','trades={analysis.trades}',"ready={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit}"])assert.ok(mount[0].includes(prop),prop);
+ assert.match(app,/VITE_ASK_COVA_ENABLED/);
  assert.match(app,/askCovaEnabled=\{askCovaEnabled\}/);
  assert.match(app,/const \{ enabled: askCovaEnabled, revoke: revokeAskCovaAccess \} = useAskCovaAccess\(/);
  assert.match(app,/authGenerationRef\.current === authority\.generation/);
@@ -13,8 +17,10 @@ test('Ask Cova is mounted in Risk Desk with actual owner, scoped ledger, range a
  assert.match(hook,/enabled: grant !== null && valid\(grant\)/);
  assert.match(hook,/cancel\(\);\s*flushSync\(\(\) => setGrant\(null\)\)/);
  assert.match(app,/function advanceAuthGeneration\(\) \{[\s\S]*?revokeAskCovaAccess\(\);\s*authGenerationRef\.current \+= 1;/);
- assert.equal((app.match(/authGenerationRef\.current \+= 1/g)||[]).length,1,'all generation advances use the synchronous beta boundary');
+ // App teardown also invalidates the generation; its layout-effect cleanup cancels and unbinds the grant.
+ const cleanup=/return \(\) => \{\s*mounted = false;\s*(?:\/\/[^\n]*\n\s*)*authGenerationRef\.current \+= 1;\s*identitySwitchGenerationRef\.current \+= 1;\s*historySelection\.current\.change\(\);\s*providerSessionRef\.current = null;\s*data\.subscription\.unsubscribe\(\);\s*\};\s*\}, \[\]\);/;
+ assert.match(app,cleanup);assert.match(hook,/granted = false; controller\.abort\(\); unbind\(\);/);assert.match(hook,/cancelAccess\.current = cancel;\s*return cancel;/);
+ assert.equal((app.replace(cleanup,'').match(/authGenerationRef\.current \+= 1/g)||[]).length,1,'all mounted generation advances use the synchronous beta boundary');
  assert.match(app,/function hideWorkspaceForAuthCheck\(\) \{\s*revokeAskCovaAccess\(\);/);
  assert.doesNotMatch(hook,/localStorage|sessionStorage|VITE_.*(?:USER|EMAIL|ALLOWLIST)/);
- assert.match(app,/askCovaReady=\{workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit\}/);
 });

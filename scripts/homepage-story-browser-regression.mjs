@@ -102,12 +102,14 @@ async function setViewport(width, height, mobile = false) {
 
 async function navigate(label) {
   await cdp.send('Page.navigate', {url: `${origin}/?home-story=${label}#overview`});
-  await waitFor("document.readyState === 'complete' && document.querySelector('[data-home-story]')");
+  await waitFor("document.readyState === 'complete' && document.querySelector('#plans') && document.querySelector('[data-feature=\"risk-desk\"]')");
   await evaluate('document.fonts.ready');
-  await evaluate("document.documentElement.style.scrollBehavior='auto'; document.querySelector('[data-home-story]').scrollIntoView({block:'start',behavior:'instant'}); true");
-  await waitFor("['ready','reduced-motion','fallback'].includes(document.querySelector('.home-story .passport-holo-face')?.dataset.optics)");
-  await waitFor("(()=>{for(let p=document.querySelector('[data-home-story]');p;p=p.parentElement){if(Number(getComputedStyle(p).opacity)<.999)return false;}return true;})()");
-  await sleep(400);
+  await evaluate("document.querySelector('.cova-closing-primary').scrollIntoView({block:'center',behavior:'instant'}); true");
+  await waitFor(`(() => {
+    const button=document.querySelector('.cova-closing-primary');
+    const r=button.getBoundingClientRect();
+    return button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+  })()`);
 }
 
 async function captureScreenshot(name) {
@@ -155,80 +157,23 @@ try {
     await setViewport(width,height,width<=760);
     await navigate(`${width}x${height}`);
     const m = await evaluate(`(() => {
-      const story=document.querySelector('[data-home-story]');
-      const rect=e=>e.getBoundingClientRect().toJSON();
-      const q=s=>story.querySelector(s);
-      const modes=[...story.querySelectorAll('[data-passport-sample-mode]')];
-      const face=q('.passport-holo-face'), canvas=q('canvas');
-      const card=rect(q('.home-story-card')), copy=rect(q('.cova-passport-heading'));
-      return {width:innerWidth, height:innerHeight, visualWidth:visualViewport.width,rootOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
-       card,copy, action:rect(q('.home-story-action')), modes:modes.map(e=>({rect:rect(e),overflow:e.scrollWidth-e.clientWidth,active:e.getAttribute('aria-pressed')})),
-       retiredSteps:document.querySelectorAll('.home-story-step,.cova-landing-loop').length,
-       rank:face.dataset.passportTier,appearance:face.dataset.appearance,optics:face.dataset.optics,stage:rect(q('.home-story-stage')), face:rect(face),raster:[canvas.width,canvas.height],
-       headingFont:getComputedStyle(q('h2')).fontFamily, headingStyle:getComputedStyle(q('h2')).fontStyle, sectionBackground:getComputedStyle(story).backgroundImage, faceBackground:getComputedStyle(face).backgroundImage, faceBorder:getComputedStyle(face).borderTopWidth, faceBefore:getComputedStyle(face,'::before').display, faceAfter:getComputedStyle(face,'::after').display,headline: q('h2').textContent,auth:document.querySelectorAll('[role=dialog][aria-modal=true]').length,
-       brokenImages:[...document.images].filter(i=>i.complete&&!i.naturalWidth).length, disclosure:q('.passport-holo-disclosure').textContent};
+      return {width:innerWidth,height:innerHeight,visualWidth:visualViewport.width,
+        rootOverflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+        auth:document.querySelectorAll('[role=dialog][aria-modal=true]').length,
+        brokenImages:[...document.images].filter(i=>i.complete&&!i.naturalWidth).length,
+        retired:document.querySelectorAll('[data-home-story],[data-passport-tier],.home-story-step,.cova-landing-loop,a[href="#passport"]').length,
+        primary:(() => {const button=document.querySelector('.cova-closing-primary'),r=button.getBoundingClientRect();
+          return {label:button.textContent.trim(),hittable:button.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))};})()};
     })()`);
     assert.equal(m.width,width);assert.equal(m.visualWidth,width);assert.equal(m.rootOverflow,0);assert.equal(m.auth,0);assert.equal(m.brokenImages,0);
-    assert.equal(m.rank,'diamond');assert.equal(m.appearance,'Diamond-standard');assert.match(m.disclosure,/Sample data/);
-    assert.match(m.headingFont,/Inter Tight/,'Legacy editorial face must not replace the approved sans headline.');assert.equal(m.headingStyle,'normal');
-    assert.equal(m.sectionBackground,'none');assert.equal(m.faceBackground,'none');assert.equal(m.faceBorder,'0px');assert.equal(m.faceBefore,'none');assert.equal(m.faceAfter,'none');
-    assert.equal(m.retiredSteps,0);assert.equal(m.modes.length,3);assert.equal(m.modes.filter(mode=>mode.active==='true').length,1);
-    assert.ok(m.card.x>=(width<=360?16:20) && m.card.right<=width-(width<=360?16:20),JSON.stringify(m));
-    assert.ok(m.card.top>=m.copy.bottom+20,`centered heading/card collision at ${width}`);
-    assert.ok(m.action.height>=44);
-    for(const mode of m.modes){assert.ok(mode.overflow<=1);assert.ok(mode.rect.width>=60&&mode.rect.height>=40);}
+    assert.equal(m.retired,0);assert.equal(m.primary.label,'Sign up');assert.ok(m.primary.hittable,JSON.stringify(m));
     cases.push(m);
     if(screenshotDir) await writeFile(join(screenshotDir,'layout-cases.json'),JSON.stringify(cases,null,2));
     if([1672,1280,768,390,320].includes(width)) await captureScreenshot(`home-${width}.png`);
   }
   assert.equal(new Set(cases.map(x=>`${x.width}x${x.height}`)).size,widths.length);
-  await setViewport(1440,1000,false);await navigate('inputs');
-  await waitFor("document.querySelector('.home-story .passport-holo-face').dataset.optics==='ready'");
-  const center=await evaluate("(()=>{const r=document.querySelector('.home-story-card').getBoundingClientRect();return {x:r.x+r.width*.72,y:r.y+r.height*.5}})()");
-  await cdp.send('Input.dispatchMouseEvent',{type:'mouseMoved',...center});
-  await waitFor("Math.abs(Number(document.querySelector('.home-story .passport-holo-face').dataset.opticsX))>.1");
-  await captureScreenshot('home-pointer-tilt.png');
-  await evaluate("document.querySelector('.home-story .passport-holo-face').focus();true");
-  await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Home',code:'Home'});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Home',code:'Home'});
-  await waitFor("Number(document.querySelector('.home-story .passport-holo-face').dataset.opticsX)===0");
-  await cdp.send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight'});await cdp.send('Input.dispatchKeyEvent',{type:'keyUp',key:'ArrowRight',code:'ArrowRight'});
-  await waitFor("Number(document.querySelector('.home-story .passport-holo-face').dataset.opticsX)===.25");
-  const focus = await evaluate("(()=>{const f=document.querySelector('.home-story .passport-holo-face'),c=document.querySelector('.home-story-card'),r=c.getBoundingClientRect();return {visible:f.matches(':focus-visible'),faceOutline:getComputedStyle(f).outlineStyle,cardOutline:getComputedStyle(c).outlineStyle,cardColor:getComputedStyle(c).outlineColor,left:r.left-8,right:r.right+8,width:innerWidth}})()");
-  assert.equal(focus.visible,true);assert.equal(focus.faceOutline,'none');assert.equal(focus.cardOutline,'solid');assert.equal(focus.cardColor,'rgb(157, 183, 255)');assert.ok(focus.left>=0&&focus.right<=focus.width,'The complete card focus outline must remain inside the viewport.');
-  await captureScreenshot('home-keyboard-focus.png');
-  await sleep(320);
-  assert.equal(await evaluate("document.querySelector('.home-story .passport-holo-face').dataset.opticsMotion"),'0.0000');
-  // The same retained vector content is complete if the material context is lost.
-  await evaluate("window.__homeGl=document.querySelector('.home-story canvas').getContext('webgl').getExtension('WEBGL_lose_context');window.__homeGl.loseContext();true");
-  await waitFor("document.querySelector('.home-story .passport-holo-face').dataset.optics==='context-lost'");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.home-story svg.passport-holo-art > image')).opacity"),'1');
-  await captureScreenshot('home-context-fallback.png');
-  await evaluate('window.__homeGl.restoreContext();true');
-  await waitFor("document.querySelector('.home-story .passport-holo-face').dataset.optics==='ready'");
-  await cdp.send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  await waitFor("document.querySelector('.home-story .passport-holo-face').dataset.optics==='reduced-motion'");
-  assert.equal(await evaluate("getComputedStyle(document.querySelector('.home-story .passport-holo-face')).transform"),'none');
-  await captureScreenshot('home-reduced-motion.png');
-  await cdp.send('Emulation.setEmulatedMedia',{features:[]});
-  await setViewport(390,844,true);await navigate('touch');
-  await evaluate("document.querySelector('.home-story-card').scrollIntoView({block:'center',behavior:'instant'});true");
-  await waitFor("document.querySelector('.home-story .passport-holo-face').dataset.optics==='ready'");
-  const point=await evaluate("(()=>{const r=document.querySelector('.home-story-card').getBoundingClientRect();return {x:r.x+r.width*.75,y:r.y+r.height*.45}})()");
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{...point,id:1}]});
-  await waitFor("Math.abs(Number(document.querySelector('.home-story .passport-holo-face').dataset.opticsX))>.1");
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await waitFor("Number(document.querySelector('.home-story .passport-holo-face').dataset.opticsX)===0");
-  // The creation action must use the original gated Passport destination.
-  await evaluate("document.querySelector('.home-story-action').scrollIntoView({block:'center',behavior:'instant'});true");
-  const action=await evaluate("(()=>{const r=document.querySelector('.home-story-action').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()");
-  await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...action});
-  await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...action});
-  await waitFor("document.querySelector('[role=dialog][aria-modal=true]') && location.hash==='#passport'");
-  const dev=await evaluate("(()=>{const b=[...document.querySelectorAll('button')].find(e=>e.textContent==='Enter dev preview'),r=b.getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};})()");
-  await cdp.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...dev});await cdp.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...dev});
-  await waitFor("document.querySelector('.workspace-shell')?.dataset.workspaceSection==='passport'");
   assert.deepEqual(consoleErrors,[]);assert.deepEqual(runtimeErrors,[]);assert.deepEqual(networkErrors,[]);
-  console.log(JSON.stringify({passed:true,cases:cases.length,pointer:true,keyboard:true,heldMotifStopped:true,touch:true,reducedMotion:true,contextRestored:true,passportCta:true,consoleErrors,runtimeErrors,networkErrors}));
+  console.log(JSON.stringify({passed:true,cases:cases.length,passportAbsent:true,consoleErrors,runtimeErrors,networkErrors}));
 } finally {
   if (chrome && chrome.exitCode === null) {
     if (cdp) await Promise.race([cdp.send('Browser.close').catch(() => {}), sleep(500)]);

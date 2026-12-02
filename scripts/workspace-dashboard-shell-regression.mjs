@@ -42,5 +42,5 @@ test('all protected tabs share the approved dashboard canvas and desktop inset',
  const desktop={};postcss.parse(readCss()).walkAtRules('media',media=>media.walkRules(rule=>{desktop[rule.selector]={};rule.walkDecls(d=>desktop[rule.selector][d.prop]=d.value);}));
  assert.equal(desktop[shared+' .workspace-content']?.['padding-top'],'12px');
  assert.equal(desktop[shared+' .astra-workspace-page']?.['min-height'],'calc(100dvh - 24px)');
- for(const label of ['rules','coach','passport','import'])assert.ok(readFileSync('src/components/WorkspaceShell.tsx','utf8').includes(label),'The real named route remains supported');
+ for(const label of ['rules','coach','ask-cova','import'])assert.ok(readFileSync('src/components/WorkspaceShell.tsx','utf8').includes(label),'The real named route remains supported');
 });

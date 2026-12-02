@@ -141,7 +141,10 @@ assert.match(riskDisclosures, /does not execute trades or provide trading signal
 assert.match(legalPages, /Not financial advice/);
 assert.match(dashboardBriefs, /scoreFactors|ScoreFactor/, "The score still exposes its actual factors and limitations.");
 assert.doesNotMatch(workspaceSections, /setVisibility|setExpiry|No expiry|24 hours/, "A local Passport PNG must not expose fake privacy or expiry controls.");
-assert.match(workspaceSections, /Shared PNGs do not expire and cannot be revoked by Cova/i, "Passport export behavior should be explicit.");
+assert.doesNotMatch(workspaceSections, /PassportShareComposer|go\("passport"\)|export function Passport\(/, "Retired workspace export must not be offered.");
+assert.match(legalPages, /Cova does not host, revoke, or expire downloaded images and cannot control copies after you disclose them/i, "Retirement must not imply Cova can revoke previously downloaded images.");
+assert.match(legalPages, /retained for the periods needed[\s\S]*?complete a verified deletion request/i);
+assert.doesNotMatch(legalPages, /use Risk Passport features|operate Passport features|creating Risk Passport images/i, "Privacy scope and the service description must not offer the retired feature.");
 assert.match(app, /scopedStorageKey\(STORAGE_KEY\)/, "Member journal state should use an identity-scoped key.");
 assert.match(app, /setActiveStorageIdentity/, "Verified sign-in should select the member storage namespace.");
 assert.match(storageScope, /ACTIVE_STORAGE_IDENTITY_KEY/, "The storage namespace helper should exist.");

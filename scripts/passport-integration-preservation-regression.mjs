@@ -2,7 +2,7 @@ import {restorePerformanceScoreSource} from './helpers/approved-performance-scor
 import test from 'node:test';
 import { withoutJournalHistory } from './helpers/approved-journal-history.mjs';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 // Approved utility release adds owner-bound Passport progression and account controls; existing broker/auth/accounting code remains frozen.
 // Owner-authorized cent formatting and opt-in account accuracy review have executable journal regressions.
@@ -40,9 +40,7 @@ const protectedFiles = {
   "public/cova-logo-minimal-white.svg": "3cab047eb026b8c3160fdab46218c0aa82978681ec9d60ec2e0116317178cbab",
   "public/media/cova-avatar-alex-r.png": "d8c7f2d529d065bb54b8508d4c421fe3bff9c8af98595112ed1dfa4a3f55605d",
   "public/media/cova-dashboard-plate.jpg": "09f2b37a05305bd23600b1cf06852f9e48cd1c21605c0a9696d34fe3c32bf3ad",
-  "public/media/cova-passport-product.jpg": "623654f1f256485764e6980fc7ae86690eefab54cf078912d2a508d72a52320d",
   "public/media/cova-story-frame-02.png": "0fabb14bdbfbb61bc96826ba562d91e0476e542d3c110d0d7039398b8b9b2fde",
-  "public/media/cova-story-frame-04.png": "16af62e1af810f5648f3313b282d3051f3ea30ce05d0813cc7b81235683cc161",
   "public/media/rithmic/powered-by-omne.png": "7af9acab16c4d75ddc11efd0e1011230a8cb33ffe1ea01e362706f6c70957994",
   "public/media/rithmic/trading-platform-by-rithmic.png": "187febae74c28fc370fe27a8196ba81ccc89af1150b1f641ad6b25ea5fa48cd8",
   "public/media/wordmark-options/cova-wordmark-option-3-sleek-cropped.png": "69c2fc7bf59abdc8f6b2eb6d5a62e15b8e0ada6cd6bfe6e360f87dbbf88accec",
@@ -97,14 +95,9 @@ const protectedFiles = {
   "src/lib/passportEngraving.ts": "f434163673b3dbc8c84be759b025927f5340dd95329fc903d1d7463c4e566f82",
   // Owner-approved username binding; Ghost privacy and all financial outputs retain executable coverage.
   "src/lib/passportHolo.ts": "c29e510a2a139c21974cf81a2c934715d2b4e13697540557c5ed0a084b0af9af",
-  "src/lib/passportHoloExport.ts": "3b2a42ba41b829702e6d2aa83171cfccc4f07441a4f2645b8f28f83795d339da",
   "src/lib/passportMaterials.ts": "1d84c8f36205c468dd4007d7aaaebd745dc41cb7dd534931302072ff0bc1903c",
   "src/lib/passportOptics.ts": "04ce7bdf59de25713e1df7e047b290835c87e4ee4ee9fbff001fcf2f6856ab10",
   "src/lib/passportOpticsShader.ts": "f8b822b587fc24fa3e45ba82520306310bb0604b2ac3345fd7cf5d2fcf48e390",
-  "src/lib/passportShare.ts": "38970562709719e90f52744862dfb8591a54e22cab56bd2d79399ac029533cb9",
-  "src/lib/passportShareActions.ts": "c38266721f9f611bdbf139f5699ff6650497b0652516b3e5b3b30fc453ff0694",
-  "src/lib/passportSquare.ts": "fc6b0d1fa28e405c27d6248c675790b212b54aabef98897e7c8c65af62cd9478",
-  "src/lib/passportSquareMaterials.ts": "0863b22685ff647ac2e8595e26f2941f721510317969b8399fccec2d362e7b8d",
   "src/passport-material.d.ts": "88566e892baba974b63b5d1cbff6cde74268f82fbf2dc1ebfcaafde008b0b8d2",
   "src/styles/passportHolo.css": "c14bb8c783da3285d39d65184fccb13bdf59bbc5a508f639e834c4828a98ae79",
   "src/styles/passportShare.css": "8b4cfb8779f4d906713d62d8aa395e1d8ee202779e975fc2d5ee86573057d046"
@@ -124,6 +117,17 @@ test('integration preserves protected content across Git text line endings and e
   assert.equal(protectedDigest(path, readFileSync(new URL('../'+path,import.meta.url))),expected,path);
  }
  assert.ok(Object.keys(protectedFiles).length>50);
+});
+test('retired public artwork and export modules must remain absent', () => {
+ for(const path of [
+  "public/media/cova-passport-product.jpg",
+  "public/media/cova-story-frame-04.png",
+  "src/lib/passportHoloExport.ts",
+  "src/lib/passportShare.ts",
+  "src/lib/passportShareActions.ts",
+  "src/lib/passportSquare.ts",
+  "src/lib/passportSquareMaterials.ts"
+]) assert.equal(existsSync(new URL('../'+path,import.meta.url)),false,path);
 });
 test('preservation normalizes only text CRLF, retaining content and binary mutation detection', () => {
  const lf = Buffer.from('value = 1;\n'), crlf = Buffer.from('value = 1;\r\n');

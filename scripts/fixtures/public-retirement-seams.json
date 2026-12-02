@@ -1,0 +1,120 @@
+{
+  "src/components/PlanSections.tsx": [
+    {
+      "current": "import { ArrowUpRight, Check, X } from \"lucide-react\";\nimport { StartFreeButton } from \"./StartFreeButton\";\n",
+      "previous": "import { ArrowUpRight, Check, X } from \"lucide-react\";\nimport { GlassButton } from \"./GlassButton\";\nimport { StartFreeButton } from \"./StartFreeButton\";\n"
+    },
+    {
+      "current": "type PlanTier = \"free\" | \"pro\";\ntype PlanRoute = \"dashboard\" | \"import\";\ntype FooterRoute = PlanRoute | \"privacy\" | \"terms\" | \"security\";\n",
+      "previous": "type PlanTier = \"free\" | \"pro\";\ntype PlanRoute = \"dashboard\" | \"import\" | \"passport\";\ntype FooterRoute = PlanRoute | \"privacy\" | \"terms\" | \"security\";\n"
+    },
+    {
+      "current": "      \"Up to 25 trades per import\",\n      \"2 current insight notes\",\n",
+      "previous": "      \"Up to 25 trades per import\",\n      \"1 current Risk Passport view\",\n      \"2 current insight notes\",\n"
+    },
+    {
+      "current": "      \"Advanced limit editing\",\n      \"Direct account sync\",\n",
+      "previous": "      \"Advanced limit editing\",\n      \"Passport image export\",\n      \"Direct account sync\",\n"
+    },
+    {
+      "current": "    index: \"COVA / 02\",\n    description: \"For funded traders who want deeper reviews and configurable limits.\",\n    included: [\n",
+      "previous": "    index: \"COVA / 02\",\n    description: \"For funded traders who want deeper reviews, export tools, and configurable limits.\",\n    included: [\n"
+    },
+    {
+      "current": "      \"Unlimited reviewed trades\",\n      \"Full editable risk limits\",\n",
+      "previous": "      \"Unlimited reviewed trades\",\n      \"Unlimited Passport image exports\",\n      \"Full editable risk limits\",\n"
+    },
+    {
+      "current": "          <p className=\"pricing-showcase-summary\">\n            Start with 25 trades. Upgrade for unlimited trade imports.\n          </p>\n",
+      "previous": "          <p className=\"pricing-showcase-summary\">\n            Start with 25 trades. Upgrade for unlimited imports and Passport exports.\n          </p>\n"
+    },
+    {
+      "current": "\n                {!isPro && <button className=\"plan-secondary-action\" onClick={() => go(\"dashboard\")} type=\"button\">\n                  Review Account<ArrowUpRight aria-hidden=\"true\" />\n                </button>}\n              </motion.article>\n",
+      "previous": "\n                <button className=\"plan-secondary-action\" onClick={() => go(isPro ? \"passport\" : \"dashboard\")} type=\"button\">\n                  {isPro ? \"See Passport\" : \"Review Account\"}<ArrowUpRight aria-hidden=\"true\" />\n                </button>\n              </motion.article>\n"
+    },
+    {
+      "current": "\nexport function CtaFooter({ go, isSignedIn, openAuth }: { go: (section: FooterRoute) => void; isSignedIn: boolean; openAuth: (mode: AuthMode) => void }) {\n  return (\n",
+      "previous": "\nexport function CtaFooter({ go, isSignedIn, openAuth, openPassport }: { go: (section: FooterRoute) => void; isSignedIn: boolean; openAuth: (mode: AuthMode) => void; openPassport: () => void }) {\n  return (\n"
+    },
+    {
+      "current": "          </h2>\n          <p className=\"cova-closing-summary\">Review your completed trades and check them against your limits.</p>\n          <div className=\"cova-closing-actions\">\n",
+      "previous": "          </h2>\n          <p className=\"cova-closing-summary\">Review behavior. Tighten limits. Build proof of discipline.</p>\n          <div className=\"cova-closing-actions\">\n"
+    },
+    {
+      "current": "            </StartFreeButton>\n          </div>\n",
+      "previous": "            </StartFreeButton>\n            <button className=\"cova-closing-secondary\" onClick={openPassport} type=\"button\">\n              {isSignedIn ? \"Open Risk Passport\" : \"Explore Risk Passport\"} <ArrowUpRight aria-hidden=\"true\" className=\"h-3.5 w-3.5\" />\n            </button>\n          </div>\n"
+    }
+  ],
+  "src/components/MarketingPages.tsx": [
+    {
+      "current": "\ntype Section = \"dashboard\" | \"import\";\ntype AuthMode = \"login\" | \"signup\";\n",
+      "previous": "\ntype Section = \"overview\" | \"features\" | \"pricing\" | \"resources\" | \"community\" | \"dashboard\" | \"import\" | \"oauth\" | \"rules\" | \"coach\" | \"passport\";\ntype AuthMode = \"login\" | \"signup\";\n"
+    }
+  ],
+  "src/components/landing/MinimalPlanPricing.tsx": [
+    {
+      "current": "  currentPlan: \"free\" | \"pro\" | null;\n  go: (section: \"dashboard\" | \"import\") => void;\n  openAuth: (mode: \"signup\") => void;\n",
+      "previous": "  currentPlan: \"free\" | \"pro\" | null;\n  go: (section: \"dashboard\" | \"import\" | \"passport\") => void;\n  openAuth: (mode: \"signup\") => void;\n"
+    },
+    {
+      "current": "        <Heading id=\"minimal-pricing-title\">Try Cova before you pay.</Heading>\n        <p>Start with 25 trades. Upgrade for unlimited trade imports.</p>\n      </header>\n",
+      "previous": "        <Heading id=\"minimal-pricing-title\">Try Cova before you pay.</Heading>\n        <p>Start with 25 trades. Upgrade for unlimited imports and Passport exports.</p>\n      </header>\n"
+    },
+    {
+      "current": "              </details>\n              {!isPro && <button className=\"minimal-plan-secondary\" onClick={() => go(\"dashboard\")} type=\"button\">\n                Review Account<ArrowUpRight aria-hidden=\"true\" />\n              </button>}\n            </article>\n",
+      "previous": "              </details>\n              <button className=\"minimal-plan-secondary\" onClick={() => go(isPro ? \"passport\" : \"dashboard\")} type=\"button\">\n                {isPro ? \"See Passport\" : \"Review Account\"}<ArrowUpRight aria-hidden=\"true\" />\n              </button>\n            </article>\n"
+    }
+  ],
+  "src/components/FeaturesShowcasePage.tsx": [
+    {
+      "current": "import \"../styles/publicPageRefresh.css\";\nimport { FeaturesTabHighlight } from \"./FeaturesTabHighlight\";\nimport {\n  ArrowUpRight,\n",
+      "previous": "import \"../styles/publicPageRefresh.css\";\nimport { PublicPassportExampleCard } from \"./PublicPassportExampleCard\";\nimport { FeaturesTabHighlight } from \"./FeaturesTabHighlight\";\nimport {\n  AlertTriangle,\n  ArrowUpRight,\n"
+    },
+    {
+      "current": "  ClipboardCheck,\n  Gauge,\n",
+      "previous": "  ClipboardCheck,\n  Fingerprint,\n  Gauge,\n"
+    },
+    {
+      "current": "\ntype Section = \"dashboard\" | \"import\" | \"rules\" | \"coach\";\ntype AuthMode = \"login\" | \"signup\";\ntype FeatureId = \"trade-journal\" | \"risk-review\" | \"limits\" | \"insights\";\ntype FeatureIcon = typeof Gauge;\n",
+      "previous": "\ntype Section = \"overview\" | \"features\" | \"pricing\" | \"resources\" | \"community\" | \"dashboard\" | \"import\" | \"oauth\" | \"rules\" | \"coach\" | \"passport\";\ntype AuthMode = \"login\" | \"signup\";\ntype FeatureId = \"trade-journal\" | \"risk-review\" | \"limits\" | \"insights\" | \"passport\";\ntype FeatureIcon = typeof Gauge;\n"
+    },
+    {
+      "current": "    Icon: ClipboardCheck,\n  },\n",
+      "previous": "    Icon: ClipboardCheck,\n  },\n\n  {\n    id: \"passport\",\n    label: \"Passport\",\n    route: \"passport\",\n    action: \"Open Passport\",\n    outcome: \"Build proof of discipline worth sharing.\",\n    summary: \"Share your account results and how you followed your rules. Choose what stays private.\",\n    evidence: [\"Editable privacy and share modes\", \"Exportable trading cards\"],\n    trust: \"Sample preview shown. Your Passport uses your data and privacy settings.\",\n    Icon: Fingerprint,\n  },\n"
+    },
+    {
+      "current": "\nfunction FeatureInstrument({ featureId }: { featureId: FeatureId }) {\n  if (featureId === \"trade-journal\") return <TradeJournalInstrument />;\n",
+      "previous": "\nfunction PassportInstrument({ active }: { active: boolean }) {\n  return (\n    <div className=\"features-instrument features-passport-instrument\">\n      <InstrumentHeader label=\"SAMPLE / NOT VERIFIED\" meta=\"RISK PASSPORT\" />\n      <div className=\"features-passport-preview\"><PublicPassportExampleCard active={active} /></div>\n      <footer className=\"features-instrument-footer\"><span>SAMPLE REVIEW</span><span>Your exports use your data and privacy settings.</span></footer>\n    </div>\n  );\n}\n\nfunction FeatureInstrument({ featureId, active }: { featureId: FeatureId; active: boolean }) {\n  if (featureId === \"trade-journal\") return <TradeJournalInstrument />;\n"
+    },
+    {
+      "current": "  if (featureId === \"insights\") return <InsightsInstrument />;\n  return <RiskReviewInstrument />;\n",
+      "previous": "  if (featureId === \"insights\") return <InsightsInstrument />;\n  if (featureId === \"passport\") return <PassportInstrument active={active} />;\n  return <RiskReviewInstrument />;\n"
+    },
+    {
+      "current": "            <h1><span>One account.</span> <em>One review system.</em></h1>\n            <p>Review your trades, check your limits, and see which sessions need a closer look.</p>\n          </div>\n",
+      "previous": "            <h1><span>One account.</span> <em>One review system.</em></h1>\n            <p>Cova turns trade history into risk review, guardrails, insights, and proof.</p>\n          </div>\n"
+    },
+    {
+      "current": "                  >\n                    <FeatureInstrument featureId={feature.id} />\n                  </motion.div>\n",
+      "previous": "                  >\n                    <FeatureInstrument featureId={feature.id} active={isActive} />\n                  </motion.div>\n"
+    }
+  ],
+  "src/components/ResourcesQuickStartPage.tsx": [
+    {
+      "current": "\ntype Section = \"import\" | \"dashboard\" | \"rules\" | \"community\";\ntype AuthMode = \"login\" | \"signup\";\n",
+      "previous": "\ntype Section = \"overview\" | \"features\" | \"pricing\" | \"resources\" | \"community\" | \"dashboard\" | \"import\" | \"oauth\" | \"rules\" | \"coach\" | \"passport\";\ntype AuthMode = \"login\" | \"signup\";\n"
+    },
+    {
+      "current": "    },\n  ];\n",
+      "previous": "    },\n    {\n      number: \"05\",\n      title: \"Share your Passport\",\n      body: \"Choose privacy settings, then export the results you want to share.\",\n      action: \"Open Passport\",\n      onClick: () => go(\"passport\"),\n    },\n  ];\n"
+    },
+    {
+      "current": "            <h1>Start with the trades you already have.</h1>\n            <p>Check your file, review your account, and set your limits.</p>\n          </div>\n",
+      "previous": "            <h1>Start with the trades you already have.</h1>\n            <p>Check your file, review the account, and choose what to share.</p>\n          </div>\n"
+    },
+    {
+      "current": "                <span className=\"resources-guide-context\">Quick start</span>\n                <strong>From export to review</strong>\n              </div>\n              <span>{quickStartSteps.length} steps · completed trades</span>\n            </div>\n",
+      "previous": "                <span className=\"resources-guide-context\">Quick start</span>\n                <strong>From export to proof</strong>\n              </div>\n              <span>5 steps · completed trades</span>\n            </div>\n"
+    }
+  ]
+}

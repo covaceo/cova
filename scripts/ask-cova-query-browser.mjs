@@ -6,7 +6,8 @@ import {build} from 'vite';import react from '@vitejs/plugin-react';import{chrom
 const root=fileURLToPath(new URL('../',import.meta.url)).replaceAll('\\','/');
 const out=process.env.ASK_COVA_EVIDENCE_ROOT||root+'../ask-cova-account-data-evidence/frontend';mkdirSync(out,{recursive:true});
 const id=root+'__query_browser__.tsx';
-const entry=`import React from'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';import{AskCova}from'${root}src/components/AskCova.tsx';import{requestAskCovaQuery}from'${root}src/lib/askCovaQueryClient.ts';import{bindAskCovaAccessAuthority}from'${root}src/lib/askCovaClient.ts';import{buildAskCovaDataContext}from'${root}src/lib/askCovaData.ts';import{executeAskCovaQuery}from'${root}src/lib/askCovaQuery.ts';
+// Use the app's real base/reset: the standalone panel itself relies on border-box.
+const entry=`import '${root}src/index.css';import React from'react';import{createRoot}from'react-dom/client';import{flushSync}from'react-dom';import{AskCova}from'${root}src/components/AskCova.tsx';import{requestAskCovaQuery}from'${root}src/lib/askCovaQueryClient.ts';import{bindAskCovaAccessAuthority}from'${root}src/lib/askCovaClient.ts';import{buildAskCovaDataContext}from'${root}src/lib/askCovaData.ts';import{executeAskCovaQuery}from'${root}src/lib/askCovaQuery.ts';
 const root=createRoot(document.getElementById('root'));window.current=true;window.calls=[];window.options={ownerId:'11111111-1111-4111-8111-111111111111',account:'local',range:'all',trades:[],ready:true,authorityKey:'saved-1'};
 window.captureCalls=0;window.saved=true;window.captureAuthority=async()=>{window.captureCalls++;return window.saved?()=>window.saved:null;};
 localStorage.setItem('cova-active-storage-identity-v1',window.options.ownerId);bindAskCovaAccessAuthority(()=>window.current);window.bodies=[];window.mode='error';
@@ -91,7 +92,13 @@ const failed=await p.evaluate(()=>({input:window.calls.at(-1),contexts:window.bo
 const retry=await p.evaluate(()=>({input:window.calls.at(-1),contexts:window.bodies.filter(x=>x.body.action==='ask_cova_context').length}));assert.equal(retry.contexts,failed.contexts+1);assert.notEqual(retry.input.requestId,failed.input.requestId);assert.deepEqual(retry.input.conversation,failed.input.conversation);
 report.checks.push('same-task duplicate Send/Clear, late context/generation and fresh-context explicit retry');
 await p.getByRole('button',{name:'Show saved data',exact:true}).click();
-for(const width of [1440,390,320]){await p.setViewportSize({width,height:900});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,'evidence fits '+width);await p.screenshot({path:out+'/query-evidence-'+width+'.png',fullPage:true});}
+for(const width of [1440,390,320]){
+ await p.setViewportSize({width,height:900});
+ await p.waitForFunction(w=>innerWidth===w,width);
+ const sizes=await p.evaluate(()=>({viewport:innerWidth,document:document.documentElement.scrollWidth,boxes:[...document.querySelectorAll('[data-ask-cova],[data-cova-evidence]')].map(el=>{const r=el.getBoundingClientRect();return [r.left,r.right,el.scrollWidth-el.clientWidth];}),overflow:[...document.querySelectorAll('body *')].filter(el=>el.getBoundingClientRect().right>innerWidth).map(el=>[el.tagName,el.className,el.getBoundingClientRect().right]).slice(0,12)}));
+ (report.geometry??=[]).push(sizes);assert.ok(sizes.document<=sizes.viewport && sizes.boxes.length===2 && sizes.boxes.every(([l,r,over])=>l>=0 && r<=sizes.viewport && over<=1),'evidence fits '+width+': '+JSON.stringify(sizes));
+ await p.screenshot({path:out+'/query-evidence-'+width+'.png',fullPage:true});
+}
 report.checks.push('isolated component evidence fits desktop and narrow phone; canonical full-App is separate');
 assert.deepEqual(report.errors,[]);assert.deepEqual(report.unexpectedRequests,[]);
 }catch(e){report.failure=String(e);throw e;}finally{await browser.close();writeFileSync(out+'/query-browser.json',JSON.stringify(report,null,2));}
