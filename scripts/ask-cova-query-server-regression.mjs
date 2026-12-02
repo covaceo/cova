@@ -60,6 +60,25 @@ test('real core replay and two-stage server succeed under one summed input/outpu
 
 const envelope=(answer,input=100,output=384)=>({model:'gpt-6-luna',status:'completed',service_tier:'default',error:null,incomplete_details:null,usage:{input_tokens:input,output_tokens:output,total_tokens:input+output},output:[{type:'message',role:'assistant',status:'completed',content:[{type:'output_text',text:JSON.stringify(answer),annotations:[]}]}]});
 
+test('Review my results uses scoped recorded P&L even when the model would reject the preset',async()=>{
+ const message='Review my results', history=[{role:'user',content:'hello'},{role:'assistant',content:'hi'}];
+ const rows=[['local',120],['local',-40],['Tradovate:7',9000]].map(([accountId,pnl],i)=>{const id='manual-review-'+i;return {...record,accountId,recordId:id,payload:{...trade,id,pnl,manual:{accountKey:accountId,currency:'USD',pnlBasis:'reported_net'}}};});
+ const f=await fixture({conversation:{message,history},snapshot:{...snapshot,workspaceRecords:rows},fetchImpl:async(url,opt)=>{
+  const wire=JSON.parse(opt.body);if(String(url).endsWith('/input_tokens'))return Response.json({object:'response.input_tokens',input_tokens:500});
+  if(wire.text.format.name==='cova_query_planner')return Response.json(envelope({version:'ask-cova-query-plan-v1',decision:{kind:'unsupported',reason:'unsupported_operation'}},500,60));
+  const evidence=JSON.parse(wire.input[1].content),pnl=evidence.cells.find(c=>c.kind==='money'&&c.value==='80.00'),obs=evidence.observations.find(o=>o.facts.includes(pnl?.id));
+  assert.ok(obs,'selected account total must exclude other accounts');assert.deepEqual(wire.input.slice(-3),[...history,{role:'user',content:message}]);
+  return Response.json(envelope({version:'ask-cova-answer-v2',paragraphs:[{text:'your saved trades finished up {{f:'+pnl.id+'}}.',evidence:[obs.id]}],detail:[]},500,48));
+ }});
+ const r=await f.invoke();assert.equal(r.status,200,JSON.stringify(r.payload));
+ const q=load('src/lib/askCovaQuery.ts'),result=await q.executeAskCovaQuery(f.context,r.payload.plan);
+ assert.equal(result.resultDigest,r.payload.resultDigest);assert.ok(result.cells.some(c=>c.kind==='count'&&c.value==='2'));
+ const rendered=load('src/lib/askCovaQueryAnswer.ts').renderAskCovaQueryAnswer(result,r.payload.answer);
+ assert.deepEqual(rendered.paragraphs,['your saved trades finished up $80.00.']);assert.deepEqual([...rendered.tradeIds].sort(),['manual-review-0','manual-review-1']);
+ assert.deepEqual(f.events.filter(e=>['permit','count','generate','release'].includes(e)),['permit','count','generate','release']);
+ assert.ok(f.requests.every(x=>JSON.parse(x.body).text.format.name==='cova_query_answer'));
+});
+
 async function twoStage(options={}){
  let counts=0,generations=0,authored;
  const selectedPlan=options.plan||plan,tokenCounts=options.tokenCounts||[8192,19904];
