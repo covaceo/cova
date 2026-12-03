@@ -2,9 +2,10 @@
  * Only exact code-owned templates may collapse; new/changed warnings stay visible.
  * Every original remains available in the answer's local details.
  */
-export function askCovaVisibleNotices(notices: readonly string[]): string[] {
+export function askCovaVisibleNotices(notices: readonly string[], reply?: { range: string; paragraphs: readonly string[] }): string[] {
   const bases = new Set<string>();
   const visible = notices.flatMap(notice => {
+    if (reply?.range === 'all' && notice === 'Journal groups use validated fill links before query filters; not certified completed positions. Groups may be censored by selected dates.') return [];
     if (/^Saved (?:all|week|today) range: (?:\d{4}-\d{2}-\d{2}|no dated records) to (?:\d{4}-\d{2}-\d{2}|no dated records); recorded dates, not live broker history\.$/.test(notice)
       || notice === 'Saved source completeness does not certify broker truth or field completeness.') return [];
     const basis = /^(?:[a-z][a-z0-9_]{0,31}: (self-reported net|gross, before fees|reported P&L, fees unknown)|Reported P&L basis: (self-reported net|gross, before fees|reported P&L, fees unknown)\. This is not reconciled broker cash or allocated account fees)\.$/.exec(notice);
@@ -35,7 +36,11 @@ export function askCovaVisibleNotices(notices: readonly string[]): string[] {
     return [Object.prototype.hasOwnProperty.call(scope, notice) ? scope[notice] : notice];
   });
   const labels: Record<string,string> = { 'self-reported net': 'Self-reported net.', 'gross, before fees': 'Before fees.', 'reported P&L, fees unknown': 'Fees unknown.' };
-  if (bases.size === 1) visible.push(labels[[...bases][0]]);
+  if (bases.size === 1) {
+    const [basis] = bases;
+    const alreadySaid = basis === 'gross, before fees' && reply?.paragraphs.some(p => /(?:\$|\b(?:USD|EUR|GBP|CAD|AUD|CHF|NZD|SGD|HKD|JPY) )\d[\d,]*(?:\.\d+)?\s+(?:gross,?\s+)?before fees\b/i.test(p));
+    if (!alreadySaid) visible.push(labels[basis]);
+  }
   else if (bases.size > 1) visible.push(`Mixed P&L bases: ${[...bases].map(basis => labels[basis].slice(0,-1).toLowerCase()).join('; ')}. Keep these results separate.`);
   return [...new Set(visible)];
 }

@@ -17,6 +17,16 @@ test('material P&L basis stays concise, unknown basis fails closed',()=>{
  assert.deepEqual(visible(['risk_value: stored risk value; zero does not establish planned risk.']),['Stored risk; zero does not confirm planned risk.']);
  const unknown='net: future basis with a material warning.';assert.deepEqual(visible([unknown]),[unknown]);
 });
+test('an all-history reply with fees beside the amount has no repeated technical footer',()=>{
+ const grouping='Journal groups use validated fill links before query filters; not certified completed positions. Groups may be censored by selected dates.';
+ const notices=Object.freeze([grouping,'total: gross, before fees.']);
+ assert.deepEqual(visible(notices,{range:'all',paragraphs:["you're up $1,485 before fees in this stretch."]}),[]);
+ assert.deepEqual(visible(notices,{range:'all',paragraphs:["you're up $1,485 in this stretch."]}),['Before fees.']);
+ assert.equal(visible([grouping],{range:'week',paragraphs:[]}).length,1);
+ assert.deepEqual(visible([grouping+' New limitation.'],{range:'all',paragraphs:[]}),[grouping+' New limitation.']);
+ assert.deepEqual(visible(['total: gross, before fees.'],{range:'all',paragraphs:['i counted the 150 before fees were recorded.']}),['Before fees.']);
+ assert.equal(notices.length,2);
+});
 test('partial totals, omitted groups, top-k and boundary ties remain visible with exact counts',()=>{
  assert.deepEqual(visible(['leaders: 2 of 7 groups shown after the complete scan; 3 omitted boundary ties. This is not a full-text summary of omitted records.']),['leaders: Showing 2 of 7 groups; 3 equally ranked results are not shown. Omitted records are not summarized.']);
  assert.deepEqual(visible(['rows: 2 of 7 records shown after the complete scan; 0 omitted boundary ties. This is not a full-text summary of omitted records.']),['rows: Showing 2 of 7 records. Omitted records are not summarized.']);
