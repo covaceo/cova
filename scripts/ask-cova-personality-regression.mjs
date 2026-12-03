@@ -27,7 +27,9 @@ test('fresh authorized users and questions always receive the same versioned Cov
  const prompts=[];
  for(const owner of owners)for(const question of ['review_results','what_stands_out']){
   const prompt=await capture(owner,question);
-  assert.match(prompt,/^COVA_PERSONALITY_VERSION: cova-personality-v2\n/,'the server must inject the revised plain-language voice on every request');
+  assert.match(prompt,/^COVA_PERSONALITY_VERSION: cova-personality-v3\n/,'the server must inject the conversational voice on every request');
+  assert.doesNotMatch(prompt,/weave available net result, win rate and profit factor/);
+  assert.match(prompt,/skip unavailable metrics unless the person asked/i);
   assert.match(prompt,/PLAIN TRADER LANGUAGE/);
   assert.match(prompt,/Use familiar trading words and everyday English/);
   assert.match(prompt,/payoff imbalance/);

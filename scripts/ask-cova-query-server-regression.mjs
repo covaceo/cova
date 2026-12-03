@@ -74,9 +74,10 @@ test('Review my results uses scoped recorded P&L even when the model would rejec
  const q=load('src/lib/askCovaQuery.ts'),result=await q.executeAskCovaQuery(f.context,r.payload.plan);
  assert.equal(result.resultDigest,r.payload.resultDigest);assert.ok(result.cells.some(c=>c.kind==='count'&&c.value==='2'));
  const rendered=load('src/lib/askCovaQueryAnswer.ts').renderAskCovaQueryAnswer(result,r.payload.answer);
- assert.deepEqual(rendered.paragraphs,['your saved trades finished up $80.00.']);assert.deepEqual([...rendered.tradeIds].sort(),['manual-review-0','manual-review-1']);
+ assert.deepEqual(rendered.paragraphs,['your saved trades finished up $80.']);assert.deepEqual([...rendered.tradeIds].sort(),['manual-review-0','manual-review-1']);
  assert.deepEqual(f.events.filter(e=>['permit','count','generate','release'].includes(e)),['permit','count','generate','release']);
  assert.ok(f.requests.every(x=>JSON.parse(x.body).text.format.name==='cova_query_answer'));
+ for(const {body} of f.requests){const [{content}]=JSON.parse(body).input;assert.match(content,/^COVA_PERSONALITY_VERSION: cova-personality-v3/);assert.match(content,/Skip unavailable metrics unless the person asked/);}
 });
 
 async function twoStage(options={}){

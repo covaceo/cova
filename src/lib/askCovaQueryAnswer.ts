@@ -17,12 +17,20 @@ export function parseAskCovaQueryAnswer(raw:unknown):AskCovaQueryAnswer|null{
  }catch{return null;}
 }
 export type AskCovaRenderedQueryAnswer={paragraphs:string[];detail:string[];scopeNotices:string[];tradeIds:string[];supports:AskCovaEvidenceSupport[]};
+// Presentation only: format checked money without rounding or converting it through Number.
+function chatCellDisplay(cell:AskCovaQueryResult['cells'][number]):string {
+ if(cell.kind==='percent')return cell.display.replace(/\.0+%$/,'%');
+ if(cell.kind!=='money')return cell.display;
+ const m=/^(−?)(\$|[A-Z]{3} )(\d+)(\.\d+)?$/.exec(cell.display);
+ if(!m)return cell.display;
+ return m[1]+m[2]+m[3].replace(/\B(?=(\d{3})+(?!\d))/g,',')+(m[4]&&!/^\.0+$/.test(m[4])?m[4]:'');
+}
 /** Plain strings for text children. Never pass these to innerHTML/Markdown. */
 export function renderAskCovaQueryAnswer(result:AskCovaQueryResult,raw:unknown):AskCovaRenderedQueryAnswer|null{
  try{askCovaIssuedQueryResult(result);const answer=parseAskCovaQueryAnswer(raw);if(!answer)return null;const cited=new Set<string>(),used=new Set<string>();
  const render=(p:AskCovaQueryAnswer['paragraphs'][number])=>{
   const observations=p.evidence.map(id=>{const o=result.observations.find(o=>o.id===id);if(!o)throw Error('evidence');cited.add(id);return o;});
-  return tokenize(p.text)!.map(n=>{if(n.kind==='text')return n.text;const cell=result.cells.find(c=>c.id===n.id);if(!cell||cell.value===null)throw Error('atom');const slot=n.kind==='f'?'facts':n.kind==='c'?'categories':'excerpts';if(!observations.some(o=>o[slot].includes(n.id)))throw Error('membership');used.add(n.id);return cell.display;}).join('');
+  return tokenize(p.text)!.map(n=>{if(n.kind==='text')return n.text;const cell=result.cells.find(c=>c.id===n.id);if(!cell||cell.value===null)throw Error('atom');const slot=n.kind==='f'?'facts':n.kind==='c'?'categories':'excerpts';if(!observations.some(o=>o[slot].includes(n.id)))throw Error('membership');used.add(n.id);return chatCellDisplay(cell);}).join('');
  };
  const paragraphs=answer.paragraphs.map(render);
  if(answer.detail.some(p=>p.evidence.some(id=>!cited.has(id))))return null;

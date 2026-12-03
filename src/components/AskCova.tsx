@@ -30,6 +30,11 @@ const INVALID_MESSAGE = "I couldn't send that message. Try a shorter message wit
 type Reply = Extract<Awaited<ReturnType<typeof requestAskCovaQuery>>, { status: 'ok' }>['reply'];
 type Exchange = { id: number; text: string; savedCurrent?: () => boolean; previousSnapshotDigest?: string; context?: ChatContext; historyText?: string; fromComposer?: boolean; reply?: Reply; detailSource?: { exchange: Exchange; reply: Reply; contextDigest: string }; local?: string };
 
+function ReplyNotices({ notices, paragraphs, range }: { notices: readonly string[]; paragraphs: readonly string[]; range: string }) {
+  const visible = askCovaVisibleNotices(notices, { range, paragraphs });
+  return visible.length ? <p className="ask-cova-notice" data-cova-qualifiers>{visible.join(' ')}</p> : null;
+}
+
 /** Changing scope synchronously unmounts the old conversation and aborts its request. */
 export function AskCova(props: AskCovaProps) {
   const scope = JSON.stringify([props.ownerId, props.account, props.range, props.ready, props.authorityKey, props.trades]);
@@ -215,7 +220,7 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
         {exchange.detailSource && exchange.detailSource.contextDigest === exchange.detailSource.reply.contextDigest && conversation.current.exchanges.some(item => item.id === exchange.detailSource!.exchange.id && item.reply === exchange.detailSource!.reply) && <div className="ask-cova-reply">{exchange.detailSource.reply.detail.map((text,index)=><p data-cova-detail key={index}>{text}</p>)}</div>}
         {exchange.local && <div className="ask-cova-reply"><p data-cova-local>{exchange.local}</p></div>}
         {exchange.reply && <div className="ask-cova-response" role="group" aria-label={`Cova reply to ${exchange.text}`} data-cova-reply={exchange.id}>
-          <div className="ask-cova-reply">{exchange.reply.paragraphs.map((text,index)=><p data-cova-answer key={index}>{text}</p>)}{askCovaVisibleNotices(exchange.reply.scopeNotices).length > 0 && <p className="ask-cova-notice" data-cova-qualifiers>{askCovaVisibleNotices(exchange.reply.scopeNotices).join(' ')}</p>}</div>
+          <div className="ask-cova-reply">{exchange.reply.paragraphs.map((text,index)=><p data-cova-answer key={index}>{text}</p>)}<ReplyNotices notices={exchange.reply.scopeNotices} paragraphs={exchange.reply.paragraphs} range={range}/></div>
           <div className="ask-cova-actions">
             {exchange.reply.supports.some(s => s.kind !== 'trade') && <button className="astra-text-link" type="button" onClick={() => { if (checkedReply(exchange, epoch)) setDataEvidence(exchange); }}>Show saved data</button>}
             {exchange.reply.tradeIds.length > 0 && <button className="astra-text-link" type="button" onClick={() => { if (checkedReply(exchange, epoch)) setEvidenceReply(exchange.reply!); }}>Show trades</button>}
