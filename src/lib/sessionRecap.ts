@@ -7,7 +7,7 @@ import { groupRecapEntries } from './recapEntryGroups';
 import type { Trade, JournalEntryGroup } from './risk';
 
 export type RecapKind = 'daily' | 'new-york' | 'london' | 'asia';
-export type RecapBackground = 'new-york' | 'london' | 'asia' | 'blue-tower' | 'cloud-towers' | 'plain' | 'custom';
+export type RecapBackground = 'new-york' | 'london' | 'asia' | 'blue-tower' | 'cloud-towers' | 'cable-span' | 'night-line' | 'oculus' | 'plain' | 'custom';
 export type SessionRecap = {
   verification?: RecapVerification | null;
   sourceScope?: 'Manual' | 'Tradovate';

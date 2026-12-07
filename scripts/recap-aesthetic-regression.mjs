@@ -81,7 +81,7 @@ function installCanvasRecorder(t) {
   return { canvases, loadedFonts, fontRequests, images, fonts: face };
 }
 
-test('all production formats and six existing background choices remain available', () => {
+test('all production formats and existing choices stay available alongside the three architectural backgrounds', () => {
   assert.deepEqual(renderer.recapFormats, [
     { id: 'wide', label: 'Recap', width:2160, height:1160 },
     { id: 'story', label: 'Story', width: 1080, height: 1920 },
@@ -94,6 +94,9 @@ test('all production formats and six existing background choices remain availabl
     { id: 'asia', label: 'Asia', src: '/recaps/asia.webp' },
     { id: 'blue-tower', label: 'Blue Tower', src: '/recaps/blue-tower.png' },
     { id: 'cloud-towers', label: 'Cloud Towers', src: '/recaps/cloud-towers.png' },
+    { id: 'cable-span', label: 'Cable Span', src: '/recaps/cable-span.webp' },
+    { id: 'night-line', label: 'Night Line', src: '/recaps/night-line.webp' },
+    { id: 'oculus', label: 'Oculus', src: '/recaps/oculus.webp' },
     { id: 'plain', label: 'Plain', src: '' },
   ]);
   for (const background of renderer.recapBackgrounds) if (background.src) assert(existsSync('public' + background.src), background.src);

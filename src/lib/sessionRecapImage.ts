@@ -4,7 +4,17 @@ import { recapBackgroundRect, type RecapTransform } from './recapBackground';
 export { recapBackgroundRect } from './recapBackground';
 export type RecapFormat = 'wide' | 'story' | 'feed' | 'square';
 export const recapFormats = [{ id: 'wide' as const, label: 'Recap', width: 2160, height: 1160 }, { id: 'story' as const, label: 'Story', width: 1080, height: 1920 }, { id: 'feed' as const, label: 'Feed', width: 1080, height: 1350 }, { id: 'square' as const, label: 'Square', width: 1080, height: 1080 }];
-export const recapBackgrounds = [{ id: 'new-york' as const, label: 'New York', src: '/recaps/new-york.webp' }, { id: 'london' as const, label: 'London', src: '/recaps/london.webp' }, { id: 'asia' as const, label: 'Asia', src: '/recaps/asia.webp' }, { id: 'blue-tower' as const, label: 'Blue Tower', src: '/recaps/blue-tower.png' }, { id: 'cloud-towers' as const, label: 'Cloud Towers', src: '/recaps/cloud-towers.png' }, { id: 'plain' as const, label: 'Plain', src: '' }];
+export const recapBackgrounds = [
+  { id: 'new-york' as const, label: 'New York', src: '/recaps/new-york.webp' },
+  { id: 'london' as const, label: 'London', src: '/recaps/london.webp' },
+  { id: 'asia' as const, label: 'Asia', src: '/recaps/asia.webp' },
+  { id: 'blue-tower' as const, label: 'Blue Tower', src: '/recaps/blue-tower.png' },
+  { id: 'cloud-towers' as const, label: 'Cloud Towers', src: '/recaps/cloud-towers.png' },
+  { id: 'cable-span' as const, label: 'Cable Span', src: '/recaps/cable-span.webp' },
+  { id: 'night-line' as const, label: 'Night Line', src: '/recaps/night-line.webp' },
+  { id: 'oculus' as const, label: 'Oculus', src: '/recaps/oculus.webp' },
+  { id: 'plain' as const, label: 'Plain', src: '' },
+];
 export type RecapRenderInput = { recap: SessionRecap; format: RecapFormat; background: RecapBackground; customPhoto?: string; animatedBackground?: boolean; transform?: RecapTransform; username?: string | null; avatar?: string | null; showPnl?: boolean; verificationCurrent?: () => boolean };
 const displayFamily = 'Cova Recap Space Grotesk';
 const amountFamily = 'Cova Recap Instrument Serif';

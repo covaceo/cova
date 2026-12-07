@@ -1,3 +1,5 @@
 # Session recap artwork
 
+Cable Span (suspension bridge), Night Line (elevated metro), and Oculus (concrete atrium) extend the series with generated architectural scenes. Their 1152 × 2048 WebPs are resampled directly from the original 941 × 1672 PNG masters, without denoising or sharpening. Cable Span uses the original off-center bridge, not the later head-on study. These dimensions cover the largest photo draw in the current recap exports; they do not imply additional native camera detail. The masters stay outside the repository.
+
 Bundled New York-inspired, London-inspired and Tokyo-inspired architecture generated with OpenAI image generation for this approved Cova feature. These are illustrative backgrounds, not contemporaneous photographs or evidence of a trading date. All financial/identity text is rendered by the application from the selected account. No text is baked into these images. The unmodified generated masters remain outside the public repository. Local custom photos are decoded and re-encoded in the browser, never uploaded.
