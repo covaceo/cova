@@ -1,10 +1,10 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { getSupabaseClient } from "./supabaseClient";
 import { normalizeUsername, profileErrorMessage, validateAvatarData, validateUsername, type UserProfile } from "./userProfile";
 export type ProfileRepository = {
   load: (owner: string, signal?: AbortSignal) => Promise<UserProfile | null>;
   save: (owner: string, username: string, avatar: string | null, signal?: AbortSignal) => Promise<UserProfile>;
 };
-export function createProfileRepository(client: SupabaseClient): ProfileRepository {
+export function createProfileRepository(client: NonNullable<ReturnType<typeof getSupabaseClient>>): ProfileRepository {
   async function requireOwner(owner: string) {
     const { data } = await client.auth.getSession();
     if (!owner || data.session?.user.id !== owner) throw new Error("Your session changed. Sign in again.");

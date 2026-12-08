@@ -1,4 +1,4 @@
-import { removeScopedStorage, scopedStorageKey } from "./storageScope";
+import { captureOwnedStorageKey, removeScopedStorage, scopedStorageKey } from "./storageScope";
 
 export const BROKER_STATUS_KEY = "cova-tradovate-status-v1";
 
@@ -14,11 +14,13 @@ export type BrokerStatus = {
   updatedAt: string;
 };
 
-export function readBrokerStatus(): BrokerStatus | null {
+export function readBrokerStatus(grant?: { owner: string; current: () => boolean }): BrokerStatus | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(scopedStorageKey(BROKER_STATUS_KEY)) ?? "null");
+    const key = grant ? captureOwnedStorageKey(BROKER_STATUS_KEY, grant.owner, grant.current)() : scopedStorageKey(BROKER_STATUS_KEY);
+    if (!key) return null;
+    const parsed = JSON.parse(localStorage.getItem(key) ?? "null");
     if (parsed?.provider === "TopstepX") {
-      removeScopedStorage(BROKER_STATUS_KEY);
+      localStorage.removeItem(key);
       return null;
     }
     if (typeof parsed?.provider === "string" && typeof parsed.message === "string") {

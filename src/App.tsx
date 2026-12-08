@@ -40,16 +40,18 @@ import {
   Trade,
 } from "./lib/risk";
 import {
-  consumeSupabasePasswordRecoveryCallback,
-  consumeSupabasePasswordRecoveryEvent,
+  readRecoverySession, readTypedEmailSession, hasTypedEmailCallback, getSessionOwner, announceAcceptedResume,
+  sessionIdentity,
   getSupabaseAuthSessionId,
   getSupabaseClient,
   getSupabaseUserPlan,
-  hasMismatchedSupabasePasswordRecoveryCallback,
+
   hasSupabasePasswordRecoveryCallbackMarker,
   isSupabaseAuthCallback,
-  lockSupabaseLocally,
+
   signOutSupabase,
+  storedSupabaseIdentity,
+  withSessionStore,
   updateSupabasePassword,
   verifySupabaseRecoveryIdentity,
 } from "./lib/supabaseClient";
@@ -80,6 +82,7 @@ import { BillingProvider, openBilling } from "./components/Billing";
 import { UserProfileProvider } from "./components/UserProfile";
 import { HomeScreenInstall } from "./components/HomeScreenInstall";
 import { getHostedLogoutUrl, isDemoPreviewEnabled } from "./lib/authEnvironment";
+import { allowAcceptedSignIn, cancelGoogleSignIn, captureGoogleReturn, requireFreshSignIn, requiresFreshSignIn, type GoogleReturn } from "./lib/googleAuth";
 import { CURRENT_PRIVACY_VERSION, CURRENT_TERMS_VERSION } from "./lib/legal";
 import { isImportPrincipalCurrent, toImportPrincipalIdentity, type ImportPrincipal } from "./lib/importGuard";
 import { saveDashboardTradeNote } from "./lib/dashboardTradeNotes";
@@ -92,7 +95,8 @@ import { BROKER_STATUS_KEY, brokerMessageForStatus, clearBrokerStatus, readBroke
 
 import { buildFirmConnectUrl, canRedirectToFirmProvider, csvExportGuides, getFirmProviderHost, getPropFirm, type PropFirmId } from "./lib/propFirms";
 import { isProtectedSection, sections, useHashSection, type Section } from "./lib/appRoutes";
-import { clearActiveStorageIdentity, removeCurrentIdentityStorage, scopedStorageKey, setActiveStorageIdentity } from "./lib/storageScope";
+import { acceptLoginPolicy, currentPolicyAcceptance, hasCurrentLoginPolicy, loginPolicyKey, loginPolicyRequired, requireLoginPolicy, stopHistoryLogin } from "./lib/stopHistoryLogin";
+import { isSessionSlot, sessionStorageKey, getActiveStorageIdentity, removeDeletedOwnerStorage, clearActiveStorageIdentity, removeCurrentIdentityStorage, captureOwnedStorageKey, setActiveStorageIdentity } from "./lib/storageScope";
 import { getAccountSourceLabel } from "./lib/tradeSourceLabel";
 import { filterTradeAccount, HistorySelectionEpoch, tradeAccountKey } from "./lib/tradovateHistory";
 
@@ -147,47 +151,114 @@ const planEntitlements: Record<PlanTier, Entitlements> = {
   },
 };
 
+let initialGoogleReturn = typeof window === "undefined" ? null : captureGoogleReturn();
+type GoogleProof = Extract<GoogleReturn, { ok: true }>;
+
 export default function App() {
+  // Auth sheets open this standalone document in another tab. Reading it must
+  // never start the session observer or sign out the tab awaiting consent.
+  const document = new URLSearchParams(window.location.search).get("read-policy");
+  const Document = document === "terms" ? TermsPage : document === "privacy" ? PrivacyPage : document === "security" ? SecurityPage : null;
+  if (Document) return <main><Document go={next => {
+    if (next === "terms" || next === "privacy" || next === "security") window.location.assign(`/?read-policy=${next}`);
+    else window.close();
+  }} /></main>;
+  return <AuthEntry />;
+}
+
+function AuthEntry() {
   const [readOnly, setReadOnly] = useState(() => window.location.hash === "#stop-history");
+  const googleProof = useRef<GoogleProof | null>(null);
+  const [googleReturning, setGoogleReturning] = useState(Boolean(initialGoogleReturn));
+  const [googleFailure, setGoogleFailure] = useState("");
+  function cancelGoogleReturn() {
+    cancelGoogleSignIn();
+    initialGoogleReturn = null;
+    googleProof.current = null;
+    setGoogleFailure("Google sign-in was canceled. Try again or use your email.");
+    setGoogleReturning(false);
+  }
+  useEffect(() => {
+    if (!initialGoogleReturn) return;
+    let mounted = true;
+    void initialGoogleReturn(isDemoPreviewEnabled()).then(result => {
+      if (!mounted || !initialGoogleReturn) return;
+      initialGoogleReturn = null;
+      if (result.ok) googleProof.current = result;
+      else setGoogleFailure(result.notice);
+      setGoogleReturning(false);
+    });
+    return () => { mounted = false; };
+  }, []);
   useLayoutEffect(() => {
     // Run before normal hash listeners can render an intermediate workspace
     // section and mount account/persistence effects during this transition.
-    const navigate = () => flushSync(() => setReadOnly(window.location.hash === "#stop-history"));
+    const navigate = () => {
+      const next = window.location.hash === "#stop-history";
+      if (next) {
+        if (initialGoogleReturn) cancelGoogleReturn();
+        else { cancelGoogleSignIn(); googleProof.current = null; }
+      }
+      flushSync(() => setReadOnly(next));
+    };
     window.addEventListener("hashchange", navigate, true);
     window.addEventListener("popstate", navigate, true);
     return () => { window.removeEventListener("hashchange", navigate, true); window.removeEventListener("popstate", navigate, true); };
   }, []);
   // Decide before the normal App mounts any importer or persistence effects.
-  return readOnly ? <TradovateStopHistoryPage /> : <TradingApp />;
+  if (readOnly) {
+    const login = stopHistoryLogin();
+    return login ? <TradovateStopHistoryPage key={login} login={login} /> : <main><p role="status">Sign in to Cova before opening this read-only check.</p><a href="#dashboard">Return to Dashboard</a></main>;
+  }
+  if (googleReturning) return (
+    <main className="grid min-h-screen place-content-center gap-4 text-center">
+      <p role="status">Finishing Google sign-in…</p>
+      <button className="text-sm text-[#b5c9ff] underline underline-offset-4" onClick={cancelGoogleReturn} type="button">Cancel sign-in</button>
+    </main>
+  );
+  return <TradingApp googleProof={googleProof} googleFailure={googleFailure} clearGoogleFailure={() => setGoogleFailure("")} />;
 }
 
-function TradingApp() {
+function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { googleProof: { current: GoogleProof | null }; googleFailure: string; clearGoogleFailure: () => void }) {
   const [section, setSection] = useHashSection();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileMenuHost, setMobileMenuHost] = useState<HTMLSpanElement | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | "pricing-pro" | null>(null);
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadAuthSession());
   const authSessionRef = useRef(authSession);
+  const [initialLedger] = useState(() => ledgerAccessFor(authSession, null));
+  const ledgerAccess = useRef(initialLedger);
+  const [renderedLedger, setRenderedLedger] = useState(() => initialLedger);
+  const ledgerKeyNow = () => renderedLedger === ledgerAccess.current ? renderedLedger?.() ?? null : null;
+  useLayoutEffect(() => {
+    // StrictMode re-runs setup after cleanup for the initial preview mount.
+    ledgerAccess.current = initialLedger;
+    return () => { ledgerAccess.current = null; };
+  }, [initialLedger]);
   const workspaceSearchRef = useRef<WorkspaceSearchHandle>(null);
   const [oauthFirmId, setOauthFirmId] = useState<PropFirmId>(() => readOAuthFirmId() ?? "tradovate");
   const [toast, setToast] = useState<ToastState>(null);
+  useEffect(() => {
+    if (googleFailure) { announce(googleFailure, "warning"); clearGoogleFailure(); }
+  }, [googleFailure, clearGoogleFailure]);
   const [status, setStatus] = useState("Trade history ready.");
-  const [brokerStatus, setBrokerStatus] = useState<BrokerStatus | null>(() => readBrokerStatus());
+  const readCurrentBrokerStatus = () => readBrokerStatus({ owner: toImportPrincipalIdentity(authSession), current: () => !!ledgerKeyNow() });
+  const [brokerStatus, setBrokerStatus] = useState<BrokerStatus | null>(readCurrentBrokerStatus);
   const [trades, setTrades] = useState<Trade[]>(() => {
-    const savedSession = loadAuthSession();
-    return savedSession ? initialTradesForSession(loadState()?.trades, savedSession.source) : [];
+    const savedSession = authSession;
+    return savedSession ? initialTradesForSession(loadState(savedSession, ledgerKeyNow())?.trades, savedSession.source) : [];
   });
   const tradesRef = useRef(trades);
   const searchLedgerOwnerRef = useRef(toImportPrincipalIdentity(authSession));
-  const [tradeAccount, setTradeAccount] = useState(() => loadState()?.tradeAccount || "all");
+  const [tradeAccount, setTradeAccount] = useState(() => loadState(authSession, ledgerKeyNow())?.tradeAccount || "all");
   const historySelection = useRef(new HistorySelectionEpoch());
   function selectTradeAccount(account: string) {
-    if (!window.dispatchEvent(new Event('cova:before-account-change', { cancelable: true }))) return;
+    if (!ledgerKeyNow() || !window.dispatchEvent(new Event('cova:before-account-change', { cancelable: true }))) return;
     historySelection.current.change();
     setTradeAccount(account);
     window.dispatchEvent(new Event("cova:history-selection"));
   }
-  const [rules, setRules] = useState<RiskRule[]>(() => loadAuthSession() ? loadState()?.rules ?? defaultRules : defaultRules);
+  const [rules, setRules] = useState<RiskRule[]>(() => loadState(authSession, ledgerKeyNow())?.rules ?? defaultRules);
   const [pendingSupabaseSession, setPendingSupabaseSession] = useState<SupabaseSession | null>(null);
   const [passwordRecoverySession, setPasswordRecoverySession] = useState<SupabaseSession | null>(null);
   const authGenerationRef = useRef(0);
@@ -198,7 +269,11 @@ function TradingApp() {
   const passwordRecoveryUserIdRef = useRef<string | null>(null);
   const passwordRecoverySessionIdRef = useRef<string | null>(null);
   const providerSessionRef = useRef<SupabaseSession | null>(null);
-  const providerSessionsBlockedRef = useRef(false);
+  // A private email ceremony may publish only over the session it started with.
+  const emailAttempt = useRef<{ recovery: boolean; typed?: boolean; previous: ReturnType<ReturnType<typeof getSessionOwner>["capture"]>; session: SupabaseSession | null } | null>(null);
+  const recoveryInit = useRef<Promise<SupabaseSession | null> | null>(null);
+  const [stagingGoogle, setStagingGoogle] = useState(Boolean(googleProof.current));
+  const providerSessionsBlockedRef = useRef(Boolean(googleFailure));
   const authCeremonyActiveRef = useRef(false);
   const providerAuthAttemptIdRef = useRef(0);
   const validatedAccessTokenRef = useRef("");
@@ -240,6 +315,7 @@ function TradingApp() {
   }, [trades]);
 
   const workspaceSync = useWorkspaceSync(authSession?.source === 'supabase' ? authSession.userId : undefined, trades, rules, (nextTrades, nextRules) => {
+    if (!ledgerKeyNow()) return;
     searchLedgerOwnerRef.current = toImportPrincipalIdentity(authSession);
     tradesRef.current = nextTrades;
     setTrades(nextTrades);
@@ -250,15 +326,16 @@ function TradingApp() {
   currentLedgerFields.current = { rules, tradeAccount };
 
   useEffect(() => {
-    if (isSignedIn && workspaceSync.allowEdit) {
-      if (!persistTradingLedger(scopedStorageKey(STORAGE_KEY), JSON.stringify({ trades, rules, tradeAccount }))) {
+    const key = ledgerKeyNow();
+    if (key && isSignedIn && workspaceSync.allowEdit && workspaceSync.canEditNow()) {
+      if (!persistTradingLedger(key, JSON.stringify({ trades, rules, tradeAccount }), () => ledgerKeyNow() === key)) {
         setStatus("Browser storage is full or unavailable. Recent changes could not be saved. Export your trades before leaving.");
       }
     }
   }, [authSession?.email, authSession?.userId, isSignedIn, trades, rules, tradeAccount, workspaceSync.allowEdit]);
 
   useEffect(() => {
-    const refreshBrokerStatus = () => setBrokerStatus(readBrokerStatus());
+    const refreshBrokerStatus = () => setBrokerStatus(readCurrentBrokerStatus());
     window.addEventListener("cova:broker-status", refreshBrokerStatus);
     window.addEventListener("storage", refreshBrokerStatus);
     refreshBrokerStatus();
@@ -266,55 +343,91 @@ function TradingApp() {
       window.removeEventListener("cova:broker-status", refreshBrokerStatus);
       window.removeEventListener("storage", refreshBrokerStatus);
     };
-  }, []);
+  }, [authSession, renderedLedger]);
 
   useEffect(() => {
+    // Observe only the staged session until its exact owner has accepted policy.
+    if (stagingGoogle) {
+      const proof = googleProof.current;
+      if (proof?.isCurrent()) startSupabaseValidation(proof.session);
+      else closeStagedGoogle();
+      const changed = () => { if (googleProof.current && !googleProof.current.isCurrent()) closeStagedGoogle(); };
+      window.addEventListener("storage", changed);
+      return () => { window.removeEventListener("storage", changed); invalidateProviderSession(); };
+    }
     const client = getSupabaseClient();
     if (!client) {
       return;
     }
 
     let mounted = true;
-    const initialAuthGeneration = authGenerationRef.current;
-    client.auth.getSession().then(({ data }) => {
-      const session = data.session;
-      if (!mounted || initialAuthGeneration !== authGenerationRef.current || providerSessionsBlockedRef.current) {
+    if (hasSupabasePasswordRecoveryCallbackMarker() && !recoveryInit.current) {
+      try {
+        requireFreshSignIn();
+        emailAttempt.current = { recovery: true, previous: getSessionOwner().capture(), session: null };
+        recoveryInit.current = readRecoverySession().catch(() => null);
+      } catch {
+        recoveryInit.current = Promise.resolve(null);
+        providerSessionsBlockedRef.current = true;
+        rejectRecovery();
+      }
+    }
+    if (hasTypedEmailCallback() && !recoveryInit.current) {
+      try {
+        requireFreshSignIn();
+        emailAttempt.current = {recovery:false, typed:true, previous:getSessionOwner().capture(), session:null};
+        recoveryInit.current = readTypedEmailSession().catch(() => null);
+      } catch { abandonAuthSheet(); recoveryInit.current = Promise.resolve(null); }
+    }
+    const recovering = emailAttempt.current;
+    if (recoveryInit.current && recovering) void recoveryInit.current.then(session => {
+      if (!mounted || emailAttempt.current !== recovering) return;
+      recoveryInit.current = Promise.resolve(null);
+      if (!session?.user.email || !sessionIdentity(session) || !emailAttemptIsCurrent()) {
+        if (recovering.recovery) rejectRecovery();
+        else {
+          abandonAuthSheet(); window.history.replaceState(null, "", window.location.pathname);
+          announce("This email sign-in link could not be verified. Request a new link.", "warning");
+        }
         return;
       }
+      recovering.session = session;
+      if (recovering.recovery) beginPasswordRecovery(session);
+      else if (isSupabaseAuthCallback(session.access_token)) startSupabaseValidation(session);
+    });
+    const initialAuthGeneration = authGenerationRef.current;
+    client.auth.getSession().then(({ data, error }) => {
+      const session = data.session;
+      if (!mounted || emailAttempt.current || initialAuthGeneration !== authGenerationRef.current || providerSessionsBlockedRef.current) {
+        return;
+      }
+      if (error && !session) { handleSupabaseAuthFailure(); return; }
       if (!session?.user?.email) {
         invalidateProviderSession();
         lockWorkspace(false);
         return;
       }
-      if (
-        passwordRecoveryUserIdRef.current === session.user.id
-        && passwordRecoverySessionIdRef.current === getSupabaseAuthSessionId(session.access_token)
-      ) {
-        advanceAuthGeneration();
-        providerSessionRef.current = session;
-        validatedAccessTokenRef.current = "";
-        setPasswordRecoverySession(session);
-        return;
-      }
-      if (rejectMismatchedPasswordRecoverySession(session)) {
-        return;
-      }
 
-      if (consumeSupabasePasswordRecoveryCallback(session.access_token)) {
-        beginPasswordRecovery(session);
-        return;
-      }
       if (rejectUnprovenSupabaseSession(session)) {
         return;
       }
       startSupabaseValidation(session);
     }).catch(() => {
-      if (!mounted || initialAuthGeneration !== authGenerationRef.current || providerSessionsBlockedRef.current) return;
+      if (!mounted || emailAttempt.current || initialAuthGeneration !== authGenerationRef.current || providerSessionsBlockedRef.current) return;
       invalidateProviderSession();
       handleSupabaseAuthFailure();
     });
 
     const { data } = client.auth.onAuthStateChange((event, session) => {
+      // Only this tab's private SDK response, never an ordinary broadcast,
+      // can supply the identity for a password or recovery ceremony.
+      if (emailAttempt.current) return;
+      // SDK notifications may arrive after another tab has already published.
+      // A null event has no owner; defer to the durable slot, not event order.
+      try {
+        const live = storedSupabaseIdentity(localStorage);
+        if (session ? live !== sessionIdentity(session) : Boolean(live)) return;
+      } catch { lockWorkspace(false); return; }
       if (!session?.user?.email) {
         if (event === "SIGNED_OUT") {
           providerSessionsBlockedRef.current = true;
@@ -323,31 +436,19 @@ function TradingApp() {
           setPasswordRecoverySession(null);
         }
         invalidateProviderSession();
+        // An observer revokes this tab. Only the initiating sign-out owns
+        // shared cleanup; a delayed notification must not delete its successor.
         lockWorkspace(event === "SIGNED_OUT");
         return;
       }
       if (providerSessionsBlockedRef.current) {
         return;
       }
-      if (
-        passwordRecoveryUserIdRef.current === session.user.id
-        && passwordRecoverySessionIdRef.current === getSupabaseAuthSessionId(session.access_token)
-      ) {
-        advanceAuthGeneration();
-        providerSessionRef.current = session;
-        validatedAccessTokenRef.current = "";
-        setPasswordRecoverySession(session);
-        return;
-      }
-      if (rejectMismatchedPasswordRecoverySession(session)) {
-        return;
-      }
-
-      if (consumeSupabasePasswordRecoveryEvent(event, session.access_token)) {
-        beginPasswordRecovery(session);
-        return;
-      }
-      const sameKnownUser = activeProviderUserIdRef.current === session.user.id || pendingPolicyUserIdRef.current === session.user.id;
+      if (event === "PASSWORD_RECOVERY") return;
+      const knownSessionId = getSupabaseAuthSessionId(providerSessionRef.current?.access_token || "");
+      const sameKnownUser = (activeProviderUserIdRef.current === session.user.id || pendingPolicyUserIdRef.current === session.user.id)
+        && Boolean(knownSessionId) && knownSessionId === getSupabaseAuthSessionId(session.access_token)
+        && !!providerSessionRef.current && getSessionOwner().owns(providerSessionRef.current);
       if ((event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "SIGNED_IN") && sameKnownUser) {
         adoptSupabaseSession(session);
         return;
@@ -357,23 +458,48 @@ function TradingApp() {
       }
       prepareSupabaseIdentity(session);
       window.setTimeout(() => {
-        if (mounted) {
+        if (mounted && !emailAttempt.current && hasOrdinarySupabaseAuthAuthority(session)) {
           startSupabaseValidation(session);
         }
       }, 0);
     });
 
+    const sharedSessionChanged = (event: StorageEvent) => {
+      if (event.storageArea !== localStorage) return;
+      const session = providerSessionRef.current;
+      if (session && activeProviderUserIdRef.current && !emailAttempt.current && !googleProof.current) {
+        const login = getSessionOwner().loginOf(session);
+        if ((!event.key || event.key === loginPolicyKey(login)) && !hasCurrentLoginPolicy(login)) {
+          advanceAuthGeneration();
+          activeProviderUserIdRef.current = null;
+          pendingPolicyUserIdRef.current = session.user.id;
+          flushSync(() => { hideWorkspaceForAuthCheck(); setPendingSupabaseSession(session); setAuthMode("signup"); });
+        }
+      }
+      if (!isSessionSlot(event.key)) return;
+      if (emailAttempt.current) {
+        if (!emailAttemptIsCurrent()) {
+          if (emailAttempt.current.recovery) rejectRecovery();
+          else abandonAuthSheet();
+        }
+        return;
+      }
+      // Ordinary installs, rotations and retirements arrive via the coordinator.
+    };
+    window.addEventListener("storage", sharedSessionChanged);
     return () => {
+      window.removeEventListener("storage", sharedSessionChanged);
       mounted = false;
       // Leaving the normal App for the read-only entry must revoke already
       // pending auth/import continuations before they can persist or redirect.
       authGenerationRef.current += 1;
       identitySwitchGenerationRef.current += 1;
       historySelection.current.change();
+      providerAuthAttemptIdRef.current += 1;
       providerSessionRef.current = null;
       data.subscription.unsubscribe();
     };
-  }, []);
+  }, [stagingGoogle]);
 
   useEffect(() => {
     if (!isDemoPreviewEnabled()) {
@@ -494,7 +620,14 @@ function TradingApp() {
     setAuthMode(mode);
   }, []);
 
+  function emailAttemptIsCurrent() {
+    try { return emailAttempt.current !== null && getSessionOwner().matchesAttempt(emailAttempt.current.previous, emailAttempt.current.recovery); }
+    catch { return false; }
+  }
+
   function startProviderAuthAttempt() {
+    requireFreshSignIn();
+    emailAttempt.current = { recovery: false, previous: getSessionOwner().capture(), session: null };
     invalidateProviderSession();
     providerSessionsBlockedRef.current = false;
     authCeremonyActiveRef.current = true;
@@ -504,63 +637,77 @@ function TradingApp() {
 
   function abortProviderAuthAttempt(attemptId: number) {
     if (attemptId !== providerAuthAttemptIdRef.current) return;
+    emailAttempt.current = null;
     providerAuthAttemptIdRef.current += 1;
     authCeremonyActiveRef.current = false;
     providerSessionsBlockedRef.current = true;
     invalidateProviderSession();
   }
 
-  function isProviderAuthSessionCurrent(session: SupabaseSession, attemptId: number) {
-    const accepted = providerSessionRef.current;
-    return (
-      attemptId === providerAuthAttemptIdRef.current &&
-      !providerSessionsBlockedRef.current &&
-      (authCeremonyActiveRef.current || accepted?.access_token === session.access_token)
-    );
-  }
-
-  async function discardResolvedAuthSession(session: SupabaseSession) {
-    const client = getSupabaseClient();
-    if (!client) {
-      lockSupabaseLocally();
-      return;
-    }
-
-    let matchesLateSession = false;
-    try {
-      const { data } = await client.auth.getSession();
-      if (data.session?.access_token !== session.access_token) return;
-      matchesLateSession = true;
-      authCeremonyActiveRef.current = false;
-      providerSessionsBlockedRef.current = true;
-      invalidateProviderSession();
-      lockSupabaseLocally();
-      await Promise.race([
-        client.auth.signOut({ scope: "local" }),
-        new Promise((resolve) => window.setTimeout(resolve, 3_000)),
-      ]);
-    } finally {
-      if (matchesLateSession) lockSupabaseLocally();
-    }
+  function acceptPasswordResponse(session: SupabaseSession, attemptId: number) {
+    const attempt = emailAttempt.current;
+    if (!attempt || attemptId !== providerAuthAttemptIdRef.current || providerSessionsBlockedRef.current) return false;
+    if (!sessionIdentity(session) || !emailAttemptIsCurrent()) { abandonAuthSheet(); return false; }
+    attempt.session = session;
+    startSupabaseValidation(session);
+    return true;
   }
 
   function completeAuth(email: string, mode: AuthMode, source: AuthSession["source"] = "local-preview", planOverride?: PlanTier, userId?: string) {
     const savedSession = loadAuthSession();
     const authIntent = readAuthIntent();
+    const proof = googleProof.current;
+    const providerToken = providerSessionRef.current?.access_token || "";
+    const providerSessionId = getSupabaseAuthSessionId(providerToken);
+    const googleIntent = source === "supabase" && proof && proof.owner === userId &&
+      (proof.token === providerToken || (providerSessionId && getSupabaseAuthSessionId(proof.token) === providerSessionId)) ? proof : null;
     const emailAddress = email.trim() || "preview@cova.local";
     const plan = planOverride ?? savedSession?.plan ?? "free";
     const session: AuthSession = {
       email: emailAddress,
-      mode,
+      mode: googleIntent?.mode ?? mode,
       plan,
       source,
       signedInAt: new Date().toISOString(),
       subscriptionStatus: plan === "pro" ? "active" : "none",
       userId,
-      providerSessionId: source === "supabase" ? getSupabaseAuthSessionId(providerSessionRef.current?.access_token || "") || undefined : undefined,
+      providerSessionId: source === "supabase" ? providerSessionId || undefined : undefined,
     };
+    const staged = proof?.session || emailAttempt.current?.session;
+    if (staged) {
+      if ((proof && (!googleIntent || !proof.isCurrent())) || (!proof && (!emailAttemptIsCurrent() || staged !== providerSessionRef.current)) ||
+          !providerSessionId || (staged.expires_at || 0) * 1000 <= Date.now()) {
+        if (proof) closeStagedGoogle(); else abandonAuthSheet();
+        return;
+      }
+      // Stage password and recovery just like Google: only accepted policy can
+      // publish the matching provider session and its receipt under the lock.
+      const receiptKey = sessionStorageKey(AUTH_SESSION_KEY, Boolean(proof));
+      const previousReceipt = localStorage.getItem(receiptKey);
+      localStorage.setItem(receiptKey, JSON.stringify(session));
+      try { getSessionOwner().installLocked(staged, Boolean(proof)); }
+      catch (error) {
+        if (previousReceipt === null) localStorage.removeItem(receiptKey);
+        else localStorage.setItem(receiptKey, previousReceipt);
+        throw error;
+      }
+      emailAttempt.current = null;
+      if (proof) {
+        googleProof.current = null;
+        cancelGoogleSignIn();
+        setStagingGoogle(false);
+      }
+    }
+    if (source === "supabase" && providerSessionRef.current) {
+      acceptLoginPolicy(getSessionOwner().loginOf(providerSessionRef.current));
+    }
+    allowAcceptedSignIn();
     setActiveStorageIdentity(userId || emailAddress);
-    const saved = loadState();
+    if (!staged) localStorage.setItem(sessionStorageKey(AUTH_SESSION_KEY), JSON.stringify(session));
+    const access = ledgerAccessFor(session, providerSessionRef.current);
+    ledgerAccess.current = access;
+    setRenderedLedger(() => access);
+    const saved = loadState(session, access?.() ?? null);
     authCeremonyActiveRef.current = false;
     activeProviderUserIdRef.current = source === "supabase" ? userId || null : null;
     pendingPolicyUserIdRef.current = null;
@@ -569,9 +716,9 @@ function TradingApp() {
     setAuthSession(session);
     setPendingSupabaseSession(null);
     setPasswordRecoverySession(null);
-    setBrokerStatus(readBrokerStatus());
-    localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(session));
-    localStorage.removeItem(AUTH_INTENT_KEY);
+    setBrokerStatus(readBrokerStatus({ owner: toImportPrincipalIdentity(session), current: () => !!access?.() }));
+    if (!staged && source === "supabase") announceAcceptedResume();
+    sessionStorage.removeItem(AUTH_INTENT_KEY);
     searchLedgerOwnerRef.current = toImportPrincipalIdentity(session);
     setTrades(initialTradesForSession(saved?.trades, source));
     setTradeAccount(saved?.tradeAccount || "all");
@@ -580,7 +727,9 @@ function TradingApp() {
     setAuthMode(null);
     announce("Signed in. Account stats are unlocked.", "success");
     const returnSection = authIntent?.returnSection;
-    if (returnSection && isProtectedSection(returnSection)) {
+    if (googleIntent) {
+      setSection(googleIntent.section);
+    } else if (returnSection && isProtectedSection(returnSection)) {
       setSection(returnSection);
     } else if (isProtectedSection(section)) {
       setSection(section);
@@ -607,7 +756,9 @@ function TradingApp() {
     return (
       authGenerationRef.current === generation &&
       current?.access_token === session.access_token &&
-      current?.user.id === session.user.id
+      current?.user.id === session.user.id && (!googleProof.current || googleProof.current.isCurrent())
+      && (!emailAttempt.current || (emailAttempt.current.session === session && emailAttemptIsCurrent()))
+      && (!!emailAttempt.current || !!googleProof.current || getSessionOwner().currentRevision(session))
     );
   }
 
@@ -664,10 +815,12 @@ function TradingApp() {
   }
 
   function hasOrdinarySupabaseAuthAuthority(session: SupabaseSession) {
-    if (authCeremonyActiveRef.current) return true;
-    if (isSupabaseAuthCallback(session.access_token)) return true;
+    if (googleProof.current) return googleProof.current.owner === session.user.id && googleProof.current.token === session.access_token;
+    if (emailAttempt.current) return emailAttempt.current.session === session && emailAttemptIsCurrent()
+      && (!emailAttempt.current.typed || isSupabaseAuthCallback(session.access_token));
+    if (requiresFreshSignIn()) return false;
     try {
-      const saved = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || "null") as Partial<AuthSession> | null;
+      const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || "null") as Partial<AuthSession> | null;
       const providerSessionId = getSupabaseAuthSessionId(session.access_token);
       return (
         saved?.source === "supabase"
@@ -680,74 +833,20 @@ function TradingApp() {
     }
   }
 
-  function clearOrdinarySupabaseAuthAuthority() {
-    if (typeof localStorage === "undefined") return false;
-    try {
-      localStorage.removeItem(AUTH_SESSION_KEY);
-      localStorage.removeItem(AUTH_INTENT_KEY);
-      return localStorage.getItem(AUTH_SESSION_KEY) === null && localStorage.getItem(AUTH_INTENT_KEY) === null;
-    } catch {
-      return false;
-    }
-  }
-
   function rejectUnprovenSupabaseSession(session: SupabaseSession) {
     if (hasOrdinarySupabaseAuthAuthority(session)) return false;
-    lockSupabaseLocally();
     lockWorkspace(false);
-    window.history.replaceState(null, "", window.location.pathname);
-    window.setTimeout(() => {
-      void discardResolvedAuthSession(session).catch(() => lockSupabaseLocally());
-    }, 0);
     return true;
   }
 
-  function rejectMismatchedPasswordRecoverySession(session: SupabaseSession) {
-    const callbackMismatch = hasMismatchedSupabasePasswordRecoveryCallback(session.access_token);
-    const sessionId = getSupabaseAuthSessionId(session.access_token);
-    const activeRecoveryMismatch = Boolean(
-      passwordRecoveryUserIdRef.current
-      && (
-        passwordRecoveryUserIdRef.current !== session.user.id
-        || !sessionId
-        || passwordRecoverySessionIdRef.current !== sessionId
-      )
-    );
-    if (!callbackMismatch && !activeRecoveryMismatch) {
-      return false;
-    }
-    lockSupabaseLocally();
-    lockWorkspace(false);
+  function rejectRecovery() {
+    abandonAuthSheet();
     window.history.replaceState(null, "", window.location.pathname);
     announce("This password reset session changed. Request a new reset link.", "warning");
-    window.setTimeout(() => {
-      void discardResolvedAuthSession(session).catch(() => lockSupabaseLocally());
-    }, 0);
-    return true;
   }
 
   function beginPasswordRecovery(session: SupabaseSession) {
-    if (!clearOrdinarySupabaseAuthAuthority()) {
-      lockSupabaseLocally();
-      lockWorkspace(false);
-      window.history.replaceState(null, "", window.location.pathname);
-      announce("This password reset session could not be secured. Request a new reset link.", "warning");
-      window.setTimeout(() => {
-        void discardResolvedAuthSession(session).catch(() => lockSupabaseLocally());
-      }, 0);
-      return;
-    }
     const recoverySessionId = getSupabaseAuthSessionId(session.access_token);
-    if (!recoverySessionId) {
-      lockSupabaseLocally();
-      lockWorkspace(false);
-      window.history.replaceState(null, "", window.location.pathname);
-      announce("This password reset session could not be secured. Request a new reset link.", "warning");
-      window.setTimeout(() => {
-        void discardResolvedAuthSession(session).catch(() => lockSupabaseLocally());
-      }, 0);
-      return;
-    }
     authCeremonyActiveRef.current = true;
     prepareSupabaseIdentity(session);
     advanceAuthGeneration();
@@ -772,7 +871,7 @@ function TradingApp() {
       passwordRecoveryUserIdRef.current === session.user.id &&
       passwordRecoverySessionIdRef.current === getSupabaseAuthSessionId(session.access_token) &&
       current?.user.id === session.user.id &&
-      current.access_token === session.access_token
+      current.access_token === session.access_token && emailAttemptIsCurrent()
     );
   }
 
@@ -783,6 +882,7 @@ function TradingApp() {
     }
     const generation = authGenerationRef.current;
     const identityGeneration = identitySwitchGenerationRef.current;
+    if (!isCurrentPasswordRecoveryTask(session, generation, identityGeneration)) throw new Error("Request a new reset link.");
     const verified = await verifySupabaseRecoveryIdentity(session.access_token, session.user.id);
     if (verified.error) throw verified.error;
     if (!isCurrentPasswordRecoveryTask(session, generation, identityGeneration)) {
@@ -796,8 +896,8 @@ function TradingApp() {
   }
 
   function finishPasswordRecovery() {
-    const session = providerSessionRef.current || passwordRecoverySession;
-    if (!session?.user?.email || passwordRecoveryUserIdRef.current !== session.user.id) {
+    const session = providerSessionRef.current;
+    if (!session?.user?.email || !isCurrentPasswordRecoveryTask(session, authGenerationRef.current, identitySwitchGenerationRef.current)) {
       announce("This password reset session expired. Request a new reset link.", "warning");
       return;
     }
@@ -842,7 +942,14 @@ function TradingApp() {
       if (!isCurrentSupabaseTask(session, generation)) {
         return;
       }
-      if (!consent.accepted) {
+      const login = getSessionOwner().loginOf(session);
+      if (!consent.accepted || loginPolicyRequired(login)) {
+        if (!consent.accepted) {
+          await withSessionStore(() => {
+            if (isCurrentSupabaseTask(session, generation)) requireLoginPolicy(login);
+          });
+          if (!isCurrentSupabaseTask(session, generation)) return;
+        }
         hideWorkspaceForAuthCheck();
         pendingPolicyUserIdRef.current = user.id;
         setPendingSupabaseSession(session);
@@ -854,7 +961,7 @@ function TradingApp() {
       pendingPolicyUserIdRef.current = null;
       setPendingSupabaseSession(null);
       const authIntent = readAuthIntent();
-      completeAuth(user.email, authIntent?.mode ?? "login", "supabase", normalizePlan(getSupabaseUserPlan(user)), user.id);
+      await finishAcceptedSession(session, generation, authIntent?.mode ?? "login");
     } catch (error) {
       if (isCurrentSupabaseTask(session, generation)) {
         validatedAccessTokenRef.current = "";
@@ -880,22 +987,56 @@ function TradingApp() {
     setPendingSupabaseSession(null);
     validatedAccessTokenRef.current = session.access_token;
     const authIntent = readAuthIntent();
-    completeAuth(session.user.email, authIntent?.mode ?? "signup", "supabase", normalizePlan(getSupabaseUserPlan(session.user)), session.user.id);
+    await finishAcceptedSession(session, generation, authIntent?.mode ?? "signup", true);
   }
 
-  async function closeAuthSheet() {
-    if (pendingSupabaseSession || passwordRecoverySession || authCeremonyActiveRef.current || hasSupabasePasswordRecoveryCallbackMarker()) {
-      passwordRecoveryUserIdRef.current = null;
-      setPasswordRecoverySession(null);
-      lockSupabaseLocally();
-      lockWorkspace(false);
-      const result = await signOutSupabase();
-      if (result.error) {
-        announce("Signed out on this device. Server session revocation could not be confirmed.", "warning");
+  async function finishAcceptedSession(session: SupabaseSession, generation: number, mode: AuthMode, checkedAcceptance = false) {
+    await withSessionStore(() => {
+      if (!isCurrentSupabaseTask(session, generation) || !session.user.email || !sessionIdentity(session)) return;
+      if (!googleProof.current && !emailAttempt.current && !getSessionOwner().currentRevision(session)) return;
+      const login = getSessionOwner().loginOf(session);
+      if (!checkedAcceptance && loginPolicyRequired(login)) {
+        hideWorkspaceForAuthCheck();
+        activeProviderUserIdRef.current = null;
+        pendingPolicyUserIdRef.current = session.user.id;
+        setPendingSupabaseSession(session); setAuthMode("signup");
+        return;
       }
+      completeAuth(session.user.email, mode, "supabase", normalizePlan(getSupabaseUserPlan(session.user)), session.user.id);
+    });
+  }
+
+  function abandonAuthSheet() {
+    try { requireFreshSignIn(); sessionStorage.removeItem(AUTH_INTENT_KEY); } catch { /* still lock this document */ }
+    lockWorkspace(false);
+  }
+
+  function closeStagedGoogle() {
+    cancelGoogleSignIn();
+    abandonAuthSheet();
+    setStagingGoogle(false);
+  }
+
+  function closeAuthSheet() {
+    if (googleProof.current) { closeStagedGoogle(); return; }
+    cancelGoogleSignIn();
+    if (emailAttempt.current || pendingSupabaseSession || passwordRecoverySession || authCeremonyActiveRef.current) {
+      abandonAuthSheet();
       return;
     }
     setAuthMode(null);
+  }
+
+  async function signOutRestricted() {
+    const session = pendingSupabaseSession;
+    if (!session || !isCurrentSupabaseTask(session, authGenerationRef.current)) { closeAuthSheet(); return; }
+    const privateSession = Boolean(googleProof.current || emailAttempt.current);
+    closeAuthSheet();
+    try {
+      if (!privateSession) await removeOwnedSession(session);
+      const result = await settleWithin(signOutSupabase(session), 5_000);
+      if (result.error) throw result.error;
+    } catch { announce("Signed out on this device. Server session revocation could not be confirmed.", "warning"); }
   }
 
   async function inspectPendingProviders() {
@@ -945,7 +1086,8 @@ function TradingApp() {
 
   async function deletePendingAccount() {
     const session = pendingSupabaseSession;
-    if (!session?.access_token || !session.user.id) {
+    const staged = googleProof.current || emailAttempt.current;
+    if (!session?.access_token || !session.user.id || (staged && !isCurrentSupabaseTask(session, authGenerationRef.current))) {
       throw new Error("The verified member session expired. Sign in again.");
     }
     const confirmed = window.confirm("Permanently delete this Cova account, stored connector tokens, and this account's Cova data on this device? This cannot be undone.");
@@ -963,15 +1105,22 @@ function TradingApp() {
     if (!response?.ok || !data.deleted) {
       throw new Error(data.error || "Account deletion could not be completed.");
     }
-    if (!hasDeletionIdentityContinuity(session.user.id, deletionIdentityGeneration)) {
-      announce("Account deleted. The browser identity changed, so its local data was left untouched.", "warning");
+    const scopedClean = await purgeDeletedNamespace(session.user.id);
+    if (staged) {
+      // This owner was not installed as the shared account. Never repoint the
+      // active storage identity or sign out somebody else to clean up its keys.
+      if (staged !== (googleProof.current || emailAttempt.current) || !isCurrentSupabaseTask(session, authGenerationRef.current)) return;
+      if (googleProof.current) closeStagedGoogle(); else abandonAuthSheet();
+      announce(scopedClean ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", scopedClean ? "success" : "warning");
       return;
     }
-    setActiveStorageIdentity(session.user.id);
-    const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
-    lockSupabaseLocally();
-    lockWorkspace(false);
-    await settleWithin(signOutSupabase(), 5_000).catch(() => undefined);
+    if (!hasDeletionIdentityContinuity(session.user.id, deletionIdentityGeneration)) {
+      announce("Account deleted. The active login was left unchanged.", "warning");
+      return;
+    }
+    abandonAuthSheet();
+    const deviceCleanupConfirmed = await removeOwnedSession(session, true).catch(() => false) && scopedClean;
+    await settleWithin(signOutSupabase(session), 5_000).catch(() => undefined);
     announce(deviceCleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
   }
 
@@ -981,6 +1130,7 @@ function TradingApp() {
   }
 
   function hideWorkspaceForAuthCheck() {
+    ledgerAccess.current = null;
     revokeAskCovaAccess();
     setAuthSession(null);
     setBrokerStatus(null);
@@ -993,6 +1143,9 @@ function TradingApp() {
     }
   }
 
+  function purgeDeletedNamespace(owner: string) {
+    return withSessionStore(() => { removeDeletedOwnerStorage(owner); return true; }).catch(() => false);
+  }
   function purgeCurrentAccountDeviceData() {
     removeCurrentIdentityStorage();
     localStorage.removeItem("cova-dashboard-focus-v1");
@@ -1008,7 +1161,11 @@ function TradingApp() {
     }
   }
 
+  // No caller that merely observes, rejects or abandons may mutate shared auth.
   function lockWorkspace(announceChange = true) {
+    ledgerAccess.current = null;
+    emailAttempt.current = null;
+    googleProof.current = null;
     providerSessionsBlockedRef.current = true;
     authCeremonyActiveRef.current = false;
     providerAuthAttemptIdRef.current += 1;
@@ -1017,14 +1174,6 @@ function TradingApp() {
     pendingPolicyUserIdRef.current = null;
     passwordRecoveryUserIdRef.current = null;
     passwordRecoverySessionIdRef.current = null;
-    try {
-      localStorage.removeItem(AUTH_SESSION_KEY);
-      localStorage.removeItem(AUTH_INTENT_KEY);
-      localStorage.removeItem(OAUTH_FIRM_KEY);
-      clearActiveStorageIdentity();
-    } catch {
-      // State is still locked below when browser storage is unavailable.
-    }
     setAuthSession(null);
     setPendingSupabaseSession(null);
     setPasswordRecoverySession(null);
@@ -1042,13 +1191,49 @@ function TradingApp() {
     }
   }
 
+  function removeOwnedSession(session: SupabaseSession, purgeDevice = false) {
+    return withSessionStore(() => {
+      const coordinator = getSessionOwner();
+      if (!coordinator.owns(session)) return false;
+      const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || "null") as AuthSession | null;
+      const ownsReceipt = saved?.source === "supabase" && saved.userId === session.user.id && saved.providerSessionId === getSupabaseAuthSessionId(session.access_token);
+      let cleaned = true;
+      if (ownsReceipt) {
+        localStorage.removeItem(sessionStorageKey(AUTH_SESSION_KEY));
+        if (getActiveStorageIdentity() === encodeURIComponent(session.user.id.toLowerCase())) {
+          if (purgeDevice) cleaned = tryPurgeCurrentAccountDeviceData();
+          localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
+          clearActiveStorageIdentity();
+        }
+      }
+      cancelGoogleSignIn(true);
+      if (!coordinator.removeLocked(session)) return false;
+      return cleaned;
+    });
+  }
+
   async function signOut() {
     const source = authSession?.source;
-    const accessToken = providerSessionRef.current?.access_token || pendingSupabaseSession?.access_token || "";
-    lockSupabaseLocally();
+    const current = providerSessionRef.current;
+    // The action belongs to the login that rendered it, not a replacement that
+    // may already be undergoing validation in this document.
+    const session = source === "supabase" && current && current.user.id === authSession?.userId
+      && getSupabaseAuthSessionId(current.access_token) === authSession.providerSessionId ? current : null;
+    const accessToken = session?.access_token;
+    try { requireFreshSignIn(); sessionStorage.removeItem(AUTH_INTENT_KEY); } catch { /* still revoke the captured login */ }
     lockWorkspace(true);
-
     let cleanupFailed = false;
+    if (source === "supabase" && session) {
+      await removeOwnedSession(session).catch(() => { cleanupFailed = true; });
+    } else if (source === "local-preview" || source === "hosted") {
+      await withSessionStore(() => {
+        const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || "null");
+        if (saved?.source !== source || saved?.signedInAt !== authSession?.signedInAt || saved?.email !== authSession?.email) return;
+        localStorage.removeItem(sessionStorageKey(AUTH_SESSION_KEY));
+        localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
+        clearActiveStorageIdentity();
+      }).catch(() => { cleanupFailed = true; });
+    }
     if (source !== "local-preview") {
       if (accessToken) {
         const response = await fetch("/api/connectors/disconnect", {
@@ -1066,9 +1251,11 @@ function TradingApp() {
       }
     }
 
-    const signOutResult = await settleWithin(signOutSupabase(), 5_000).catch(() => ({ error: new Error("Sign-out timed out.") }));
-    cleanupFailed ||= Boolean(signOutResult.error);
-    const logoutUrl = getHostedLogoutUrl();
+    if (source === "supabase" && session) {
+      const result = await settleWithin(signOutSupabase(session), 5_000).catch(() => ({ error: new Error("Sign-out timed out.") }));
+      cleanupFailed ||= Boolean(result.error);
+    }
+    const logoutUrl = source === "hosted" && getHostedLogoutUrl();
     if (logoutUrl) {
       const response = await fetch(logoutUrl, {
         method: "POST",
@@ -1124,16 +1311,15 @@ function TradingApp() {
       if (!response.ok || !data.deleted) {
         throw new Error(data.error || "Account deletion could not be completed.");
       }
+      const scopedClean = await purgeDeletedNamespace(deletingUserId);
       if (!hasDeletionIdentityContinuity(deletingUserId, deletionIdentityGeneration)) {
-        announce("Account deleted. The browser identity changed, so its local data was left untouched.", "warning");
+        announce("Account deleted. The active login was left unchanged.", "warning");
         return;
       }
-      setActiveStorageIdentity(deletingUserId);
-      const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
-      lockSupabaseLocally();
-      lockWorkspace(false);
-      const remoteCleanup = await settleWithin(signOutSupabase(), 5_000).catch(() => ({ error: new Error("Sign-out timed out.") }));
-      const cleanupConfirmed = deviceCleanupConfirmed && !remoteCleanup.error;
+      abandonAuthSheet();
+      const deviceCleanupConfirmed = await removeOwnedSession(deletionSession, true).catch(() => false);
+      const remoteCleanup = await settleWithin(signOutSupabase(deletionSession), 5_000).catch(() => ({ error: new Error("Sign-out timed out.") }));
+      const cleanupConfirmed = scopedClean && deviceCleanupConfirmed && !remoteCleanup.error;
       announce(cleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser or remote session cleanup could not be fully confirmed.", cleanupConfirmed ? "success" : "warning");
     } catch (error) {
       announce(error instanceof Error ? error.message : "Account deletion could not be completed.", "warning");
@@ -1178,7 +1364,7 @@ function TradingApp() {
         subscriptionStatus: "preview",
       };
       setAuthSession(nextSession);
-      localStorage.setItem(AUTH_SESSION_KEY, JSON.stringify(nextSession));
+      localStorage.setItem(sessionStorageKey(AUTH_SESSION_KEY), JSON.stringify(nextSession));
       announce("Pro preview unlocked locally.", "success");
       return;
     }
@@ -1188,7 +1374,7 @@ function TradingApp() {
 
   function openFirmOAuth(firmId: PropFirmId) {
     if (firmId === "topstepx") {
-      localStorage.removeItem(OAUTH_FIRM_KEY);
+      localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
       setStatus("TopstepX is available through CSV import only.");
       announce("TopstepX is CSV-only. Upload an export from Trade History.", "info");
       go("import");
@@ -1202,7 +1388,7 @@ function TradingApp() {
     }
     const firm = getPropFirm(firmId);
     setOauthFirmId(firm.id);
-    localStorage.setItem(OAUTH_FIRM_KEY, firm.id);
+    localStorage.setItem(sessionStorageKey(OAUTH_FIRM_KEY), firm.id);
     setStatus(`Opening ${firm.name} read-only sign-in.`);
     announce(`Opening ${firm.name} read-only sign-in.`, "info");
     go("oauth");
@@ -1210,7 +1396,7 @@ function TradingApp() {
 
   function completeFirmOAuth(firmId: PropFirmId) {
     if (firmId === "topstepx") {
-      localStorage.removeItem(OAUTH_FIRM_KEY);
+      localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
       setStatus("TopstepX is available through CSV import only.");
       announce("TopstepX direct linking is unavailable. Use CSV import.", "warning");
       go("import");
@@ -1244,10 +1430,10 @@ function TradingApp() {
   }
 
   function getCurrentImportPrincipal(): ImportPrincipal | null {
-    if (!workspaceSync.canEditNow()) return null;
+    if (!ledgerKeyNow() || !workspaceSync.canEditNow()) return null;
     const session = authSessionRef.current;
     const identity = toImportPrincipalIdentity(session);
-    if (!identity) return null;
+    if (!identity || identity !== toImportPrincipalIdentity(authSession)) return null;
     return {
       authGeneration: authGenerationRef.current,
       identity,
@@ -1268,7 +1454,7 @@ function TradingApp() {
         || pendingPolicyUserIdRef.current || passwordRecoveryUserIdRef.current) return false;
       if (authSessionRef.current?.source !== 'supabase') return true;
       try {
-        const saved = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || 'null');
+        const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || 'null');
         return activeProviderUserIdRef.current === dashboardPrincipal.identity
           && providerSessionRef.current?.user.id === dashboardPrincipal.identity
           && !!validatedAccessTokenRef.current
@@ -1329,7 +1515,8 @@ function TradingApp() {
   function addManualTrade(draft: ManualTradeDraft, account: string) {
     const result = appendManualTrade(tradesRef.current,draft,account,planEntitlements[authSessionRef.current?.plan ?? "free"].maxStoredTrades,manualTradePrincipal.current,getCurrentImportPrincipal(),dashboardSelectionCurrent(),tradeAccounts);
     if (result.error) return result.error;
-    try { localStorage.setItem(scopedStorageKey(STORAGE_KEY),JSON.stringify({trades:result.trades,rules,tradeAccount:account})); }
+    const key = ledgerKeyNow(); if (!key) return "Account changed. Reopen the trade.";
+    try { localStorage.setItem(key,JSON.stringify({trades:result.trades,rules,tradeAccount:account})); }
     catch { return "Could not save on this browser. Free storage and try again."; }
     tradesRef.current=result.trades;setTrades(result.trades);selectTradeAccount(account);
     announce("Manual trade saved. Broker records are unchanged.","success");return null;
@@ -1338,7 +1525,8 @@ function TradingApp() {
     if (account !== tradeAccount) return "Account changed. Reopen the recap.";
     const result = confirmManualNet(tradesRef.current, expectedRows, account, dashboardPrincipal, getCurrentImportPrincipal(), dashboardSelectionCurrent());
     if (result.error) return result.error;
-    const error = persistManualNetConfirmation(dashboardPrincipal?.identity || "", account, expectedRows, scopedStorageKey(STORAGE_KEY));
+    const key = ledgerKeyNow(); if (!key) return "Account changed. Reopen the recap.";
+    const error = persistManualNetConfirmation(dashboardPrincipal?.identity || "", account, expectedRows, key);
     if (error) return error;
     announce("Selected manual amounts confirmed as net. Amounts are unchanged.", "success");
     return null;
@@ -1346,17 +1534,18 @@ function TradingApp() {
   function deleteManualTrade(id: string) {
     const next=removeManualTrade(tradesRef.current,id,dashboardPrincipal,getCurrentImportPrincipal(),dashboardSelectionCurrent());
     if (!next) return false;
-    try { localStorage.setItem(scopedStorageKey(STORAGE_KEY),JSON.stringify({trades:next,rules,tradeAccount})); } catch { return false; }
+    const key = ledgerKeyNow(); if (!key) return false;
+    try { localStorage.setItem(key,JSON.stringify({trades:next,rules,tradeAccount})); } catch { return false; }
     tradesRef.current=next;setTrades(next);announce("Manual entry removed.","success");return true;
   }
 
   function saveTradeNote(id: string, notes: string) {
     const nextTrades = saveDashboardTradeNote(tradesRef.current, id, notes, dashboardPrincipal, getCurrentImportPrincipal());
     if (!nextTrades) return false;
-    const key = scopedStorageKey(STORAGE_KEY);
+    const key = ledgerKeyNow(); if (!key) return false;
     const ledger = JSON.stringify({ trades: nextTrades, ...currentLedgerFields.current });
     let persisted = false;
-    try { persisted = persistTradingLedger(key, ledger) && localStorage.getItem(key) === ledger; } catch { /* Draft remains recoverable. */ }
+    try { persisted = persistTradingLedger(key, ledger, () => ledgerKeyNow() === key) && localStorage.getItem(key) === ledger; } catch { /* Draft remains recoverable. */ }
     if (!persisted) {
       announce("Trade note not saved. Keep the draft and free browser storage.", "warning");
       return false;
@@ -1428,7 +1617,9 @@ function TradingApp() {
     const sources = [...new Set(acceptedTrades.map(tradeAccountKey))];
     const nextAccount = sources.length === 1 ? sources[0] : "all";
     // Commit the ledger before optional provenance or any in-memory success state.
-    if (!persistTradingLedger(scopedStorageKey(STORAGE_KEY), JSON.stringify({ trades: nextTrades, rules, tradeAccount: nextAccount }))) {
+    const key = ledgerKeyNow();
+    if (!key || !workspaceSync.canEditNow()) return null;
+    if (!persistTradingLedger(key, JSON.stringify({ trades: nextTrades, rules, tradeAccount: nextAccount }), () => ledgerKeyNow() === key)) {
       setStatus("Import was not saved: browser storage is full or unavailable. Existing trade history is unchanged.");
       announce("Import could not be saved. Free browser storage and try again.", "warning");
       return null;
@@ -1482,13 +1673,13 @@ function TradingApp() {
         close={() => { void closeAuthSheet(); }}
         onAuthenticated={completeAuth}
         onAuthAttemptAborted={abortProviderAuthAttempt}
-        onAuthSessionIsCurrent={isProviderAuthSessionCurrent}
+        onAuthSessionIsCurrent={acceptPasswordResponse}
         onAuthAttemptStarted={startProviderAuthAttempt}
         onDeleteRestrictedAccount={deletePendingAccount}
         onDevPreview={signInAsDevPreview}
-        onDiscardAuthSession={discardResolvedAuthSession}
         onDisconnectProviders={disconnectPendingProviders}
         onInspectProviders={inspectPendingProviders}
+        onSignOutRestricted={signOutRestricted}
         onPasswordRecovered={finishPasswordRecovery}
         onPolicyAccepted={acceptPendingPolicies}
         onUpdatePassword={updatePendingPassword}
@@ -1505,9 +1696,9 @@ function TradingApp() {
               <WorkspaceSyncPanel sync={workspaceSync} />
               {workspaceSync.hasWorkspace && <div {...(!workspaceSync.allowEdit ? { inert: '' } as any : {})} aria-busy={!workspaceSync.allowEdit}>
               {section === "dashboard" && <Dashboard reviewRange={reviewRange} askCovaEnabled={askCovaEnabled} noteDraftOwner={dashboardPrincipal?.identity} key={`${authSession?.userId || authSession?.email}:${tradeAccount}`} analysis={analysis} rules={rules} go={go} accountControl={ <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} onSaveTradeNote={saveTradeNote} journalActions={journalActions} onConfirmManualNet={confirmManualNetRows} onAddManualTrade={addManualTrade} onDeleteManualTrade={deleteManualTrade} manualAccounts={[...new Set([...tradeAccounts,"local"])]} selectedAccount={tradeAccount} rithmicSyncAvailable={brokerStatus?.provider === "Rithmic" && brokerStatus.status === "imported"} />}
-              {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={() => { if (workspaceSync.enabled) { announce("Keep sample trades separate from your saved account workspace.", "info"); return; } const demoTrades = entitlements.plan === "free" ? sampleTrades.slice(0, entitlements.maxStoredTrades) : sampleTrades; tradesRef.current = demoTrades; setTrades(demoTrades); selectTradeAccount("local"); setRules(defaultRules); clearBrokerStatus(); window.dispatchEvent(new CustomEvent("cova:broker-status")); setStatus("Demo trades restored."); announce("Demo trades restored.", "success"); }} upgradeToPro={upgradeToPro} />}
+              {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={() => { if (!ledgerKeyNow()) return; if (workspaceSync.enabled) { announce("Keep sample trades separate from your saved account workspace.", "info"); return; } const demoTrades = entitlements.plan === "free" ? sampleTrades.slice(0, entitlements.maxStoredTrades) : sampleTrades; tradesRef.current = demoTrades; setTrades(demoTrades); selectTradeAccount("local"); setRules(defaultRules); clearBrokerStatus(); window.dispatchEvent(new CustomEvent("cova:broker-status")); setStatus("Demo trades restored."); announce("Demo trades restored.", "success"); }} upgradeToPro={upgradeToPro} />}
               {section === "oauth" && <OAuthConnectPage firmId={oauthFirmId} onApprove={completeFirmOAuth} onCancel={cancelFirmOAuth} />}
-              {section === "rules" && <RulesEngine analysis={analysis} entitlements={entitlements} rules={rules} setRules={setRules} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
+              {section === "rules" && <RulesEngine analysis={analysis} entitlements={entitlements} rules={rules} setRules={next => { if (ledgerKeyNow() && workspaceSync.canEditNow()) setRules(next); }} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
               {section === "coach" && <Coach analysis={analysis} entitlements={entitlements} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
               {section === "ask-cova" && (askCovaEnabled && authSession?.userId ? (
                 <section className="ask-cova-workspace" aria-label="Ask Cova workspace">
@@ -1620,7 +1811,7 @@ async function fetchPolicyAcceptance(accessToken: string, method: "GET" | "POST"
     throw new Error(payload.error || "Cova could not verify policy acceptance.");
   }
   return {
-    accepted: payload.accepted,
+    accepted: currentPolicyAcceptance(payload),
     privacyVersion: String(payload.privacyVersion || ""),
     termsVersion: String(payload.termsVersion || ""),
   };
@@ -1651,7 +1842,7 @@ function initialTradesForSession(savedTrades: Trade[] | undefined, source: AuthS
 
 function loadAuthSession(): AuthSession | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) ?? "null");
+    const parsed = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) ?? "null");
     if (typeof parsed?.email === "string" && typeof parsed?.signedInAt === "string") {
       const source = parsed.source === "supabase" ? "supabase" : parsed.source === "hosted" ? "hosted" : "local-preview";
       if (source !== "local-preview" || !isDemoPreviewEnabled()) {
@@ -1678,7 +1869,7 @@ function loadAuthSession(): AuthSession | null {
 
 function readOAuthFirmId(): PropFirmId | null {
   try {
-    const saved = localStorage.getItem(OAUTH_FIRM_KEY);
+    const saved = localStorage.getItem(sessionStorageKey(OAUTH_FIRM_KEY));
     return saved === "tradovate" ? "tradovate" : null;
   } catch {
     return null;
@@ -1691,10 +1882,10 @@ function normalizePlan(value: unknown): PlanTier {
 
 function readAuthIntent(): { email?: string; mode?: AuthMode; returnSection?: Section } | null {
   try {
-    const parsed = JSON.parse(localStorage.getItem(AUTH_INTENT_KEY) ?? "null");
+    const parsed = JSON.parse(sessionStorage.getItem(AUTH_INTENT_KEY) ?? "null");
     const savedAt = typeof parsed?.savedAt === "string" ? Date.parse(parsed.savedAt) : 0;
     if (savedAt && Date.now() - savedAt > 1000 * 60 * 30) {
-      localStorage.removeItem(AUTH_INTENT_KEY);
+      sessionStorage.removeItem(AUTH_INTENT_KEY);
       return null;
     }
     const returnTo = typeof parsed?.returnTo === "string" ? parsed.returnTo : "";
@@ -1710,11 +1901,25 @@ function readAuthIntent(): { email?: string; mode?: AuthMode; returnSection?: Se
   }
 }
 
-function loadState(): { trades: Trade[]; rules: RiskRule[]; tradeAccount?: string } | null {
+function ledgerAccessFor(session: AuthSession | null, installed: SupabaseSession | null) {
+  if (!session) return null;
+  const owner = toImportPrincipalIdentity(session);
+  const login = installed ? getSessionOwner().loginOf(installed) : '';
+  return captureOwnedStorageKey(STORAGE_KEY, owner, () => {
+    const receipt = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || 'null');
+    if (receipt?.source !== session.source || toImportPrincipalIdentity(receipt) !== owner) return false;
+    if (session.source !== 'supabase') return receipt.signedInAt === session.signedInAt;
+    const coordinator = getSessionOwner(), current = coordinator.peek();
+    return !!current && !requiresFreshSignIn() && current.user.id === owner && coordinator.loginOf(current) === login
+      && receipt.providerSessionId === session.providerSessionId && hasCurrentLoginPolicy(login);
+  });
+}
+
+function loadState(session: AuthSession | null, key: string | null): { trades: Trade[]; rules: RiskRule[]; tradeAccount?: string } | null {
   try {
-    const owner = toImportPrincipalIdentity(loadAuthSession());
-    if (owner) recoverAccountRemoval(owner);
-    const parsed = JSON.parse(localStorage.getItem(scopedStorageKey(STORAGE_KEY)) ?? "null");
+    if (!key || !session) return null;
+    recoverAccountRemoval(toImportPrincipalIdentity(session));
+    const parsed = JSON.parse(localStorage.getItem(key) ?? "null");
     if (parsed?.trades && parsed?.rules) {
       return {
         trades: parsed.trades,

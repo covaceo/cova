@@ -42,7 +42,7 @@
 .auth-overlay[data-entry-card] .entry-form input::placeholder { color: #8793aa !important; }
 .auth-overlay[data-entry-card] .entry-form .relative > svg:first-child { display: none; }
 .auth-overlay[data-entry-card] .entry-form .relative > button { color: var(--entry-muted) !important; }
-.auth-overlay[data-entry-card] .entry-form .entry-primary {
+.auth-overlay[data-entry-card] .entry-form :is(.entry-primary,.entry-google) {
   width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 10px;
   border-radius: 999px !important; font: 550 16px/1.25 var(--auth-body) !important; letter-spacing: -.025em !important; padding: 10px 16px;
 }
@@ -52,7 +52,13 @@
   box-shadow: none !important;
 }
 .auth-overlay[data-entry-card] .entry-form .entry-primary:hover:not(:disabled) { background: var(--entry-primary-hover) !important; border-color: var(--entry-primary-hover) !important; }
+.auth-overlay[data-entry-card] .entry-form .entry-google { margin: 0; border: 1px solid #fff !important; background: #fff !important; color:#1b1b1b !important; }
+.auth-overlay[data-entry-card] .entry-form .entry-google:hover:not(:disabled) { background:#ededed !important; border-color:#ededed !important; }
 .auth-overlay[data-entry-card] .entry-form button:disabled { opacity:.57; cursor:wait; }
+.auth-overlay[data-entry-card] .entry-google > span { width:20px; height:20px; background:none; }
+.auth-overlay[data-entry-card] .entry-google svg { width:20px; height:20px; }
+.auth-overlay[data-entry-card] .entry-divider { display:flex; align-items:center; gap:13px; margin:17px 0; color:var(--entry-muted); font:400 13px/18px var(--auth-body); }
+.auth-overlay[data-entry-card] .entry-divider::before,.auth-overlay[data-entry-card] .entry-divider::after { content:''; flex:1; height:1px; background:var(--entry-edge); }
 .auth-overlay[data-entry-card] .entry-link-alternative { display:block; margin:15px auto -4px; padding:3px 6px; }
 .auth-overlay[data-entry-card] .entry-note { margin:16px 0 0; color:var(--entry-muted); font-size:12px; line-height:1.6; text-align:center; }
 .auth-overlay[data-entry-card] .entry-note a { color:#b5c9ff; text-decoration:underline; text-underline-offset:2px; }

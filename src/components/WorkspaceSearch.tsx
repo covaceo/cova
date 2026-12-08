@@ -136,7 +136,9 @@ export const WorkspaceSearch = forwardRef<WorkspaceSearchHandle, { source?: Work
       }
     };
     const request = (event: Event) => reveal('first',event instanceof CustomEvent && event.detail instanceof HTMLButtonElement ? event.detail : undefined);
-    const update = () => flushSync(() => refresh(value => value + 1));
+    // Opening always rebuilds the index. Only an open reader needs immediate
+    // invalidation; account-name hydration also emits during React's commit.
+    const update = () => { if (dialogRef.current?.open) flushSync(() => refresh(value => value + 1)); };
     window.addEventListener('keydown', keyboard, true);
     window.addEventListener('cova:open-workspace-search', request);
     for (const name of ['storage','cova:workspace-local-change','cova:account-names']) window.addEventListener(name, update);

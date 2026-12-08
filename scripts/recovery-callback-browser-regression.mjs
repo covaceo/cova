@@ -1,6 +1,7 @@
+import { CURRENT_TERMS_VERSION as termsVersion, CURRENT_PRIVACY_VERSION as privacyVersion } from '../api/_lib/legal-policy.js';
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createServer as createHttpServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -163,8 +164,17 @@ const mismatchedCallbackHash = buildCallbackHash(mismatchedAccessToken, "synthet
 
 try {
   profileDir = await mkdtemp(join(tmpdir(), "cova-recovery-browser-"));
+  server = createHttpServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string" && address.port > 0, "Vite did not publish an owned port.");
+  serverPort = address.port;
   vite = await createViteServer({
     clearScreen: false,
+    configLoader: 'runner', envDir: false, cacheDir: join(profileDir, 'vite-cache'),
     logLevel: "silent",
     plugins: [{
       name: "cova-recovery-mismatch-entry",
@@ -192,6 +202,9 @@ try {
               signedInAt: new Date().toISOString(), source: 'supabase', subscriptionStatus: 'none', userId: user.id,
             }));
             ${forgedRecoveryMarker ? "localStorage.removeItem('cova-auth-session-v1'); localStorage.setItem('cova-supabase-recovery-v1', JSON.stringify({ fingerprint: 'session:session-ordinary', userId: user.id }));" : ""}
+            const sharedSeed = new Map(Object.keys(localStorage).map(k=>[k,localStorage.getItem(k)]));
+            const writesAtSeed = window.__sharedMutations;
+            window.__seedIntact = () => window.__sharedMutations === writesAtSeed && Object.keys(localStorage).length === sharedSeed.size && [...sharedSeed].every(([k,v])=>localStorage.getItem(k)===v);
             const { default: App } = await import('/src/App.tsx');
             ReactDom.createRoot(document.getElementById('root')).render(React.createElement(App));
           `;
@@ -206,9 +219,9 @@ try {
         `;
       },
     }],
-    server: { middlewareMode: true, hmr: false },
+    server: { middlewareMode: true, hmr: false, ws: {server, clientPort: serverPort}, fs: {allow: [process.cwd(), await realpath("node_modules"), profileDir]} },
   });
-  server = createHttpServer((request, response) => {
+  server.on("request", (request, response) => {
     const requestUrl = new URL(request.url || "/", "http://127.0.0.1");
     if (requestUrl.pathname === "/__cova_recovery_mismatch__.html") {
       response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
@@ -227,16 +240,12 @@ try {
     }
     vite.middlewares(request, response);
   });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", resolve);
-  });
-  const address = server.address();
-  assert.ok(address && typeof address !== "string" && address.port > 0, "Vite did not publish an owned port.");
-  serverPort = address.port;
+  // The loopback HTTP and Vite WebSocket use one owned listener.
   const origin = `http://cova.localhost:${address.port}`;
   chrome = spawn(chromePath, [
-    "--headless=new",
+    "--headless=new", "--disable-background-networking", "--disable-component-update", "--disable-sync",
+    "--proxy-server=http://127.0.0.1:9", "--proxy-bypass-list=cova.localhost;localhost;127.0.0.1",
+    "--host-resolver-rules=MAP cova.localhost 127.0.0.1, MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1",
     "--no-first-run",
     "--no-default-browser-check",
     "--remote-debugging-port=0",
@@ -274,18 +283,36 @@ try {
   const forceRequestMethod = process.env.COVA_QA_FORCE_REQUEST_METHOD === "PUT" ? "PUT" : "";
   await send("Page.addScriptToEvaluateOnNewDocument", {
     source: `(() => {
+      if (window !== window.top) return;
       window.__covaRecoveryRequests = [];
       window.__covaAuthSessionWrites = 0;
       window.__covaWorkspaceEverRendered = false;
       window.__covaRecoveryEverRendered = false;
       const nativeFetch = window.fetch.bind(window);
+      // Compare in the page; only counts and booleans leave it.
+      const originalShared = new Map(Object.keys(localStorage).map(k=>[k,localStorage.getItem(k)]));
+      // auth-js tests localStorage writability by writing a random key as its
+      // own value, then removing exactly that key. It carries no session data.
+      const probes=new Set();
+      window.__unchangedShared = () => !probes.size && Object.keys(localStorage).length === originalShared.size && [...originalShared].every(([k,v])=>localStorage.getItem(k)===v);
+      window.__sharedMutations = 0;
+      for (const name of ['removeItem','clear']) {
+        const original=Storage.prototype[name];Storage.prototype[name]=function(...args){
+          if(this===localStorage && !(name==='removeItem' && probes.delete(args[0])))window.__sharedMutations++;
+          return original.apply(this,args);
+        };
+      }
       const nativeSetItem = Storage.prototype.setItem;
       Storage.prototype.setItem = function(key, value) {
-        if (this === localStorage && key === 'cova-auth-session-v1') window.__covaAuthSessionWrites += 1;
+        if (this === localStorage) {
+          if (/^lswt-[0-9.e+-]+$/.test(key) && key === value && this.getItem(key) === null) probes.add(key);
+          else window.__sharedMutations++;
+          if (key === 'cova-auth-session-v1') window.__covaAuthSessionWrites++;
+        }
         return nativeSetItem.call(this, key, value);
       };
       const workspaceObserver = new MutationObserver(() => {
-        if (document.querySelector('.workspace-sidebar')) window.__covaWorkspaceEverRendered = true;
+        if (document.querySelector('.workspace-sidebar, .workspace-shell')) window.__covaWorkspaceEverRendered = true;
         if (document.querySelector('[role="dialog"] h2')?.textContent?.trim() === 'Set a new password') window.__covaRecoveryEverRendered = true;
       });
       workspaceObserver.observe(document, { childList: true, subtree: true });
@@ -317,9 +344,10 @@ try {
           return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (url.origin === location.origin && url.pathname === '/api/auth/consent') {
-          return new Response(JSON.stringify({ accepted: true, privacyVersion: 'synthetic', termsVersion: 'synthetic' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+          return new Response(JSON.stringify({ accepted: true, privacyVersion: ${JSON.stringify(privacyVersion)}, termsVersion: ${JSON.stringify(termsVersion)} }), { status: 200, headers: { 'Content-Type': 'application/json' } });
         }
         if (url.origin === location.origin && url.pathname === '/api/passport' && actualMethod === 'POST') { const body=JSON.parse(init.body); if(body.action!=='plan') throw Error('Unexpected Passport action in auth fixture'); return new Response(JSON.stringify({plan:{id:1,created_at:new Date().toISOString(),limits:body.limits}}),{status:200,headers:{'Content-Type':'application/json'}}); }
+        if (url.origin !== location.origin) throw Error("Non-loopback fixture request blocked");
         return nativeFetch(input, init);
       };
     })();`,
@@ -332,7 +360,7 @@ try {
   if (ordinaryReload) {
     await waitFor("Boolean(document.querySelector('.workspace-sidebar')) && window.__covaRecoveryRequests.some(r => r.host === 'synthetic.supabase.test' && r.path === '/rest/v1/user_profiles' && r.method === 'GET')", 45_000);
   } else if (forgedRecoveryMarker) {
-    await waitFor("document.querySelector('#root')?.childElementCount > 0 && localStorage.getItem('cova-supabase-auth-v1') === null", 45_000);
+    await waitFor("document.querySelector('#root')?.childElementCount > 0 && typeof window.__seedIntact === 'function'", 45_000);
   } else if (mismatchedRecovery) {
     await waitFor("document.querySelector('#root')?.childElementCount > 0 && (window.__covaRecoveryEverRendered || (location.hash === '' && localStorage.getItem('cova-supabase-auth-v1') === null))", 45_000);
   } else {
@@ -343,9 +371,9 @@ try {
     appMounted: Boolean(document.querySelector('#root')?.childElementCount),
     dialogLabel: document.querySelector('[role="dialog"]')?.getAttribute('aria-label') ?? null,
     heading: document.querySelector('[role="dialog"] h2')?.textContent?.trim() ?? null,
-    urlHash: location.hash,
+    urlHash: location.hash.includes('=') ? '(unscrubbed)' : location.hash,
     urlPathname: location.pathname,
-    workspaceVisible: Boolean(document.querySelector('.workspace-sidebar')),
+    workspaceVisible: Boolean(document.querySelector('.workspace-sidebar, .workspace-shell')),
     workspaceEverRendered: window.__covaWorkspaceEverRendered,
     recoveryEverRendered: window.__covaRecoveryEverRendered,
     appSessionPresent: localStorage.getItem('cova-auth-session-v1') !== null,
@@ -358,14 +386,14 @@ try {
     appMounted: true,
     dialogLabel: forgedRecoveryMarker ? "Sign in to Cova" : null,
     heading: forgedRecoveryMarker ? "Sign in to Cova" : null,
-    urlHash: "",
+    urlHash: forgedRecoveryMarker ? "#overview" : "",
     urlPathname: forgedRecoveryMarker ? "/__cova_ordinary_reload__.html" : "/__cova_recovery_mismatch__.html",
     workspaceVisible: false,
     workspaceEverRendered: false,
     recoveryEverRendered: false,
     appSessionPresent: false,
     appSessionWrites: forgedRecoveryMarker ? 1 : 0,
-    providerSessionPresent: false,
+    providerSessionPresent: forgedRecoveryMarker,
     recoveryMarkerPresent: forgedRecoveryMarker,
     requests: forgedRecoveryMarker ? [] : [{ host: "synthetic.supabase.test", path: "/auth/v1/user", method: "GET" }],
   } : {
@@ -379,11 +407,12 @@ try {
     recoveryEverRendered: true,
     appSessionPresent: false,
     appSessionWrites: 0,
-    providerSessionPresent: true,
+    providerSessionPresent: false,
     recoveryMarkerPresent: false,
     requests: [{ host: "synthetic.supabase.test", path: "/auth/v1/user", method: "GET" }],
   };
   if (forgedRecoveryMarker) {
+    assert.ok(await evaluate("window.__seedIntact()"), "An unproven marker cannot publish or destroy an installed provider row.");
     // Security is immediate; the sign-in dialog mounts in a subsequent React commit.
     const initial = await readState();
     const { dialogLabel: _initialDialog, heading: _initialHeading, ...immediateBoundary } = initial;
@@ -439,7 +468,8 @@ try {
       });
       const bodyText = document.body.innerText;
       return {
-        derivedStatsVisible: ['Cova Score', 'Reported P&L', 'Risk needs attention', '0 trades checked'].some((copy) => bodyText.includes(copy)),
+        derivedStatsVisible: Boolean(document.querySelector('#overview-widgets, #equity-curve, [data-dashboard-trade-count]')) || ['Cova Score', 'Reported P&L', 'Risk needs attention', '0 trades checked'].some(copy=>document.querySelector('.dashboard-workspace').innerText.includes(copy)),
+        scoreLabel: document.querySelector('.workspace-risk-status')?.getAttribute('aria-label'),
         emptyStateVisible: Boolean(document.querySelector('[data-dashboard-empty="true"]')),
         riskStatus: document.querySelector('.workspace-risk-status strong')?.textContent?.trim() ?? null,
         sampleAnalysisVisible: bodyText.includes('Sample analysis'),
@@ -449,12 +479,22 @@ try {
     assert.deepEqual(freshAccountStats, {
       derivedStatsVisible: false,
       emptyStateVisible: true,
-      riskStatus: "--",
+      riskStatus: "—",
+      scoreLabel: "Cova Score unavailable",
       sampleAnalysisVisible: false,
       tradeLedgers: [0],
     }, "A fresh account must show an import-first state with no derived account statistics.");
     await sleep(750);
     assert.deepEqual(normalizeOrdinary(await readState()), ordinaryState, "Ordinary validated reload must remain stable after auth events settle.");
+    // A second member opens their legitimate recovery link on this device.
+    await send("Page.navigate", { url: `${origin}/?private-recovery=1#${mismatchedCallbackHash}` });
+    await waitFor("document.querySelector('[role=\"dialog\"] h2')?.textContent?.trim() === 'Set a new password'",45_000);
+    const privateState={...expectedState,appSessionPresent:true,providerSessionPresent:true};
+    for (const settled of [false,true]) {
+      if (settled) await sleep(750);
+      assert.deepEqual(await readState(),privateState,"Recovery stays private in the presence of a different installed login.");
+      assert.ok(await evaluate("window.__unchangedShared() && window.__sharedMutations === 0"), "Existing login, receipt and ledger stay byte-identical, without even transient writes.");
+    }
   } else {
     assert.deepEqual(await readState(), expectedState);
     await sleep(750);
@@ -463,6 +503,8 @@ try {
       : forgedRecoveryMarker
       ? "A forged browser marker must not create recovery authority."
       : "Recovery must remain locked after auth events settle.");
+  if (forgedRecoveryMarker) assert.ok(await evaluate("window.__seedIntact()"), "An unverified marker never changes the ordinary provider row or its surrounding state.");
+  else assert.ok(await evaluate("window.__unchangedShared() && window.__sharedMutations === 0"), "Private recovery must not write credentials, receipts or workspace state to shared storage.");
   if (reloadRecovery) {
     await send("Page.reload", { ignoreCache: true });
     await waitFor("document.readyState === 'complete'", 45_000);
@@ -485,6 +527,7 @@ try {
     assert.deepEqual(await readState(), expectedReloadState, "Reload without fresh callback evidence must purge provider state and require a new reset link.");
     await sleep(750);
     assert.deepEqual(await readState(), expectedReloadState, "Fail-closed recovery reload must remain locked after auth events settle.");
+    assert.ok(await evaluate("window.__unchangedShared() && window.__sharedMutations === 0"),"A scrubbed reload must not publish any recovery state.");
   }
   }
   assert.equal(await evaluate("import('/src/lib/authEnvironment.ts').then((module) => module.isDemoPreviewEnabled())"), false, "Recovery browser regression must execute production auth mode.");
@@ -509,9 +552,9 @@ try {
     || (message.method === "Network.loadingFailed" && !message.params?.canceled)
     || (message.method === "Network.responseReceived" && message.params?.response?.status >= 400)
   ));
-  assert.deepEqual(badEvents, [], "Recovery callback browser probe must finish without runtime, console, or HTTP/network failures.");
+  assert.deepEqual(badEvents.map(event=>event.method), [], "Recovery callback browser probe must finish without runtime, console, or HTTP/network failures.");
   console.log(ordinaryReload
-    ? "recovery-callback-browser-regression: ordinary validated reload stayed authenticated"
+    ? "recovery-callback-browser-regression: ordinary reload stayed authenticated; private recovery preserved the different installed login and ledger"
     : forgedRecoveryMarker
     ? "recovery-callback-browser-regression: forged browser recovery marker was ignored"
     : mismatchedRecovery

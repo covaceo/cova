@@ -11,9 +11,9 @@ const read = (...parts) => readFileSync(join(root, ...parts), "utf8");
 test("Supabase client exposes classic password signup, login, recovery, and safe passwordless fallback", () => {
   const source = read("src", "lib", "supabaseClient.ts");
   assert.match(source, /export async function signUpWithSupabasePassword/);
-  assert.match(source, /client\.auth\.signUp\(\{[\s\S]*email,[\s\S]*password,[\s\S]*emailRedirectTo/);
+  assert.match(source, /auth\.signUp\(\{[\s\S]*email,[\s\S]*password,[\s\S]*emailRedirectTo/);
   assert.match(source, /export async function signInWithSupabasePassword/);
-  assert.match(source, /client\.auth\.signInWithPassword\(\{\s*email,\s*password\s*\}\)/);
+  assert.match(source, /auth\.signInWithPassword\(\{\s*email,\s*password\s*\}\)/);
   assert.match(source, /export async function sendSupabasePasswordReset/);
   assert.match(source, /client\.auth\.resetPasswordForEmail/);
   assert.match(source, /export async function verifySupabaseRecoveryIdentity\(accessToken: string, expectedUserId: string\)/);
@@ -26,7 +26,7 @@ test("Supabase client exposes classic password signup, login, recovery, and safe
   assert.match(source, /export async function sendSupabaseLoginLink/);
   assert.match(source, /const initialAuthCallback = readInitialAuthCallback\(\)/);
   assert.match(source, /isSupabasePasswordRecoveryCallback\(accessToken: string\)/);
-  assert.match(source, /consumeSupabasePasswordRecoveryEvent\(event: string, accessToken: string\)/);
+  assert.match(source, /data\.session && isSupabasePasswordRecoveryCallback\(data\.session\.access_token\)/);
   assert.match(source, /initialAuthCallback\.accessToken === accessToken/);
   assert.match(source, /hasSupabasePasswordRecoveryCallbackMarker/);
   assert.match(source, /shouldCreateUser:\s*false/);
@@ -101,47 +101,23 @@ test("ordinary email callbacks require their exact captured bearer", () => {
   assert.doesNotMatch(authority, /readAuthIntent/, "Attacker-controlled auth intent storage cannot authorize an ambient provider session.");
 });
 
-test("a matching implicit recovery callback is consumed before generic SIGNED_IN handling", () => {
-  const clientSource = read("src", "lib", "supabaseClient.ts");
-  const appSource = read("src", "App.tsx");
-  const readCallback = clientSource.match(/function readInitialAuthCallback\(\) \{[\s\S]*?\n\}/)?.[0];
-  const checkCallback = clientSource.match(/export function isSupabasePasswordRecoveryCallback\(accessToken: string\) \{[\s\S]*?\n\}/)?.[0]
-    ?.replace("export ", "")
-    .replace("accessToken: string", "accessToken");
-  const consumeCallback = clientSource.match(/export function consumeSupabasePasswordRecoveryCallback\(accessToken: string\) \{[\s\S]*?\n\}/)?.[0]
-    ?.replace("export ", "")
-    .replace("accessToken: string", "accessToken");
-  const checkMismatch = clientSource.match(/export function hasMismatchedSupabasePasswordRecoveryCallback\(accessToken: string\) \{[\s\S]*?\n\}/)?.[0]
-    ?.replace("export ", "")
-    .replace("accessToken: string", "accessToken");
-  const consumeProof = clientSource.match(/function consumeSupabasePasswordRecoveryProof\(proven: boolean, accessToken: string\) \{[\s\S]*?\n\}/)?.[0]
-    ?.replace("proven: boolean, accessToken: string", "proven, accessToken");
-  const classifyEvent = clientSource.match(/export function consumeSupabasePasswordRecoveryEvent\(event: string, accessToken: string\) \{[\s\S]*?\n\}/)?.[0]
-    ?.replace("export ", "")
-    .replace("event: string", "event")
-    .replace("accessToken: string", "accessToken");
-  assert.ok(readCallback && checkCallback && checkMismatch && consumeProof && consumeCallback && classifyEvent, "Recovery event helpers must be extractable.");
-
-  const createCheck = (hash) => {
-    const context = { URLSearchParams, window: { location: { hash, search: "" } } };
-    runInNewContext(`${readCallback}\nconst initialAuthCallback = readInitialAuthCallback();\nconst consumedPasswordRecoveryAccessTokens = new Set();\n${checkCallback}\n${checkMismatch}\n${consumeProof}\n${consumeCallback}\n${classifyEvent}\nthis.check = consumeSupabasePasswordRecoveryEvent; this.mismatch = hasMismatchedSupabasePasswordRecoveryCallback;`, context);
-    return context;
-  };
-
-  const implicit = createCheck("#type=recovery&access_token=token-a");
-  assert.equal(implicit.mismatch("token-b"), true);
-  assert.equal(implicit.check("SIGNED_IN", "token-a"), true);
-  assert.equal(implicit.mismatch("token-b"), false, "the captured bearer stops blocking refreshes after valid recovery proof is consumed");
-  assert.equal(implicit.check("SIGNED_IN", "token-a"), false, "the same generic event must not reopen recovery after the callback is consumed");
-  assert.equal(createCheck("#type=recovery&access_token=token-a").check("SIGNED_IN", "token-b"), false);
-  assert.equal(createCheck("#type=recovery&access_token=token-a").check("PASSWORD_RECOVERY", "token-b"), false, "a live recovery event cannot replace a different captured callback bearer");
-  assert.equal(createCheck("").check("PASSWORD_RECOVERY", "token-a"), true);
-
-  const listenerStart = appSource.indexOf("client.auth.onAuthStateChange");
-  const blockedCheck = appSource.indexOf("if (providerSessionsBlockedRef.current)", listenerStart);
-  const recoveryCheck = appSource.indexOf("consumeSupabasePasswordRecoveryEvent(event, session.access_token)", listenerStart);
-  const genericSignedIn = appSource.indexOf('event === "SIGNED_IN"', listenerStart);
-  assert.ok(blockedCheck > -1 && recoveryCheck > blockedCheck && genericSignedIn > recoveryCheck, "Bearer-bound recovery classification must run after the blocked latch and before generic SIGNED_IN handling.");
+test("only the originating private recovery client can consume the callback, once", async () => {
+  const src = read('src','lib','supabaseClient.ts');
+  const fn = src.match(/export async function readRecoverySession\(\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fn); assert.doesNotMatch(src, /persistSession:\s*true/); assert.match(src, /const makeData = \(\) => createClient\(url,anonKey,\{accessToken:/); assert.match(src, /emailClaimed \|\| !hasTypedEmailCallback\(\)/);
+  assert.match(src, /function privateEmailAuth[\s\S]*?persistSession: false/);
+  for (const [marker, captured, received, accepted] of [[true,'a','a',true],[true,'a','b',false],[false,'a','a',false],[true,null,'a',false]]) {
+    let starts = 0, disposals = 0;
+    const ctx = { initialAuthCallback:{accessToken:captured}, hasSupabasePasswordRecoveryCallbackMarker: () => marker,
+      isSupabasePasswordRecoveryCallback: token => marker && token === captured,
+      privateEmailAuth: detect => {
+        assert.equal(detect,true); starts++;
+        return { initialize: async () => ({ error:null }), getSession: async () => ({data:{session:{access_token:received}}}), dispose:async () => { disposals++; } };
+      } };
+    runInNewContext('let recoveryClaimed = false;\n' + fn.replace('export ','') + '; this.claim = readRecoverySession;', ctx);
+    assert.equal(Boolean(await ctx.claim()), accepted);
+    assert.equal(await ctx.claim(), null); assert.equal(starts, marker && captured ? 1 : 0); assert.equal(disposals,starts);
+  }
 });
 
 test("recovery authority never persists in attacker-controlled browser storage", () => {
@@ -151,7 +127,7 @@ test("recovery authority never persists in attacker-controlled browser storage",
   assert.doesNotMatch(source, /COVA_SUPABASE_RECOVERY_STORAGE_KEY|rememberSupabasePasswordRecoverySession|hasPersistedSupabasePasswordRecoverySession|isPersistedSupabasePasswordRecoverySession/);
   assert.doesNotMatch(appSource, /rememberSupabasePasswordRecoverySession|hasPersistedSupabasePasswordRecoverySession|isPersistedSupabasePasswordRecoverySession/);
 
-  assert.match(appSource, /function rejectUnprovenSupabaseSession[\s\S]*hasOrdinarySupabaseAuthAuthority\(session\)[\s\S]*lockSupabaseLocally\(\)[\s\S]*lockWorkspace\(false\)/);
+  assert.match(appSource, /function rejectUnprovenSupabaseSession[\s\S]*hasOrdinarySupabaseAuthAuthority\(session\)[\s\S]*?lockWorkspace\(false\)/);
   assert.match(appSource, /rejectUnprovenSupabaseSession\(session\)[\s\S]*startSupabaseValidation\(session\)/);
 
 });
@@ -174,7 +150,7 @@ test("auth UI uses conventional signup and login controls and language", () => {
   assert.match(source, /Set a new password/);
   assert.match(source, /await onUpdatePassword\(password\)/);
   assert.match(source, /credentialRequestInFlightRef\.current[\s\S]*providerAttemptId = onAuthAttemptStarted\(\)/);
-  assert.match(source, /!onAuthSessionIsCurrent\(data\.session, providerAttemptId\)[\s\S]*await onDiscardAuthSession\(data\.session\)/);
+  assert.match(source, /!onAuthSessionIsCurrent\(data\.session, providerAttemptId\)\) \{\s*providerAttemptStarted = false;\s*return;/);
   assert.match(source, /submitForgotPassword[\s\S]*saveAuthIntent\("login"\)[\s\S]*sendSupabasePasswordReset/);
   assert.match(source, /submitCredentials[\s\S]*saveAuthIntent\(mode\)/);
   assert.match(source, /emailLoginLink[\s\S]*saveAuthIntent\("login"\)/);
@@ -189,8 +165,8 @@ test("auth UI uses conventional signup and login controls and language", () => {
 
 test("password recovery callback cannot open the workspace before a new password is set", () => {
   const source = read("src", "App.tsx");
-  assert.match(source, /consumeSupabasePasswordRecoveryEvent\(event, session\.access_token\)/);
-  assert.match(source, /consumeSupabasePasswordRecoveryCallback\(session\.access_token\)/);
+  assert.match(source, /if \(event === "PASSWORD_RECOVERY"\) return;/);
+  assert.match(source, /recoveryInit\.current = readRecoverySession\(\)[\s\S]*?recovering\.session = session;\s*if \(recovering\.recovery\) beginPasswordRecovery\(session\)/);
   assert.doesNotMatch(source, /isSupabasePasswordRecoveryCallback\(\)/);
   assert.match(source, /beginPasswordRecovery/);
   assert.match(source, /passwordRecoveryUserIdRef/);
@@ -211,8 +187,8 @@ test("opening auth never clears the provider sign-out latch", () => {
   assert.doesNotMatch(openAuth, /providerSessionsBlockedRef/);
   assert.match(source, /function startProviderAuthAttempt[\s\S]*providerSessionsBlockedRef\.current = false/);
   const blockedCheck = source.indexOf("if (providerSessionsBlockedRef.current)", source.indexOf("onAuthStateChange"));
-  const recoveryEvent = source.indexOf("consumeSupabasePasswordRecoveryEvent(event, session.access_token)", source.indexOf("onAuthStateChange"));
-  assert.ok(blockedCheck > -1 && recoveryEvent > blockedCheck, "Provider events must be rejected before recovery is accepted.");
+  const recoveryEvent = source.indexOf('if (event === "PASSWORD_RECOVERY") return;', source.indexOf("onAuthStateChange"));
+  assert.ok(blockedCheck > -1 && recoveryEvent > blockedCheck, "An unblocked ordinary event is still not recovery proof.");
 });
 
 test("public auth actions use regular signup and login labels", () => {
