@@ -158,8 +158,8 @@ test("recovery authority never persists in attacker-controlled browser storage",
 
 test("auth UI uses conventional signup and login controls and language", () => {
   const source = read("src", "components", "AuthPanels.tsx");
-  const styles = read("src", "styles", "operatorDossierRevamp.css");
-  assert.match(source, /item === ["']login["'] \? ["']Sign in["'] : ["']Sign up["']/);
+  const styles = read("src", "styles", "authEntryCard.css");
+  assert.match(source, /role="group" aria-label="Account access"[\s\S]{0,360}switchMode\(isSignup \? "login" : "signup"\)/);
   assert.match(source, />Sign in</);
   assert.match(source, /Create account/);
   assert.match(source, /Forgot password\?/);
@@ -183,8 +183,8 @@ test("auth UI uses conventional signup and login controls and language", () => {
   assert.match(source, /I agree to the[\s\S]*Terms of Service[\s\S]*Privacy Policy/);
   assert.doesNotMatch(source, /Risk desk identity|Hosted member handoff|Send secure link|Start for free/);
   assert.doesNotMatch(source, /text-white\/(?:28|32|34|36|38|42|45)\b/);
-  assert.match(source, /auth-account-tab terminal-tab/);
-  assert.match(styles, /\.auth-account-tab:not\(\.terminal-tab-active\)[\s\S]*rgba\(255, 255, 255, 0\.65\) !important/);
+  assert.match(source, /isSignup \? "Sign in" : "Sign up"/);
+  assert.match(styles, /\.entry-account-switch button \{[^}]*color:\s*#fafafa/);
 });
 
 test("password recovery callback cannot open the workspace before a new password is set", () => {

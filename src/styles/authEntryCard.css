@@ -1,0 +1,70 @@
+/* Credential entry only. Preserve the existing restricted, recovery and sent-email views. */
+.auth-overlay[data-entry-card] {
+  /* Same colors as the Risk Desk; the signed-out sheet lives outside its token scope. */
+  --entry-bg: var(--astra-bg, #090f15); --entry-panel: var(--astra-panel, #0c121b);
+  --entry-ink: var(--astra-ink, #f0f3fa); --entry-muted: var(--astra-quiet, #a4b1c5); --entry-edge: var(--astra-line, #26303e);
+  --entry-primary: var(--btn-accent, #2864da); --entry-primary-hover: var(--btn-accent-hover, #2d6ae6);
+  --auth-blue: var(--btn-focus, #92b7ff); --auth-ink: var(--entry-ink); --auth-body: Inter, Arial, sans-serif;
+  isolation: isolate; padding: max(24px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--entry-bg);
+}
+.auth-overlay[data-entry-card] > button:first-child { background: transparent !important; backdrop-filter: none !important; }
+.auth-overlay[data-entry-card] .auth-sheet {
+  max-width: 460px; padding: 0 !important; overflow: visible; border: 0 !important; background: none !important; border-radius: 0 !important;
+}
+.auth-overlay[data-entry-card] .entry-brand {
+  display: flex; align-items: center; justify-content: center; gap: 7px; margin: 0 auto 27px;
+  color: var(--entry-ink); font: 600 23px/1 var(--auth-body); letter-spacing: -.06em;
+}
+.auth-overlay[data-entry-card] .entry-brand img { display: block; width: 28px; height: 28px; }
+.auth-overlay[data-entry-card] .auth-sheet-content {
+  padding: 34px 34px 28px; border: 1px solid var(--entry-edge) !important; border-radius: 24px !important;
+  background: var(--entry-panel) !important;
+  box-shadow: inset 0 1px 0 #ffffff0b, 0 16px 54px #0003 !important;
+}
+.auth-overlay[data-entry-card] [aria-label="Close"] { top: 9px; right: 9px; width: 36px; height: 36px; border: 0; background: transparent; color:#8793aa !important; }
+.auth-overlay[data-entry-card] [aria-label="Close"]:hover { color: white !important; }
+.auth-overlay[data-entry-card] .entry-form h2 {
+  margin: 0; padding-right: 12px; color: var(--entry-ink) !important; font: 500 clamp(28px,3.4vw,36px)/1.14 var(--auth-body) !important; letter-spacing: -.048em !important;
+}
+.auth-overlay[data-entry-card] .entry-intro { margin: 9px 0 25px; font-size: 15px; line-height: 1.5; color: var(--entry-muted); }
+.auth-overlay[data-entry-card] .entry-form label { margin: 0; color: #d2dce9 !important; font: 500 14px/20px var(--auth-body); }
+.auth-overlay[data-entry-card] .entry-password-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-top: 17px; }
+.auth-overlay[data-entry-card] .entry-text-action, .auth-overlay[data-entry-card] .entry-link-alternative {
+  color: var(--entry-muted); font-size: 12px; line-height: 20px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: #56677f;
+}
+.auth-overlay[data-entry-card] .entry-text-action:hover, .auth-overlay[data-entry-card] .entry-link-alternative:hover { color: white; }
+.auth-overlay[data-entry-card] .entry-form input:not([type="checkbox"]) {
+  height: 49px; padding: 0 44px 0 15px; font-size: 16px; border: 1px solid #344153 !important; border-radius: 13px !important;
+  background: #151e2b !important; color: var(--entry-ink) !important; caret-color: var(--auth-blue);
+}
+.auth-overlay[data-entry-card] .entry-form input:focus { border-color: var(--astra-blue, #6f96ff) !important; box-shadow: 0 0 0 3px rgba(111,150,255,.16) !important; outline: none !important; }
+.auth-overlay[data-entry-card] .entry-form input::placeholder { color: #8793aa !important; }
+.auth-overlay[data-entry-card] .entry-form .relative > svg:first-child { display: none; }
+.auth-overlay[data-entry-card] .entry-form .relative > button { color: var(--entry-muted) !important; }
+.auth-overlay[data-entry-card] .entry-form .entry-primary {
+  width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  border-radius: 999px !important; font: 550 16px/1.25 var(--auth-body) !important; letter-spacing: -.025em !important; padding: 10px 16px;
+}
+.auth-overlay[data-entry-card] .entry-form .entry-primary {
+  margin: 22px 0 0; border: 1px solid var(--entry-primary) !important; color: #fff !important;
+  background: var(--entry-primary) !important;
+  box-shadow: none !important;
+}
+.auth-overlay[data-entry-card] .entry-form .entry-primary:hover:not(:disabled) { background: var(--entry-primary-hover) !important; border-color: var(--entry-primary-hover) !important; }
+.auth-overlay[data-entry-card] .entry-form button:disabled { opacity:.57; cursor:wait; }
+.auth-overlay[data-entry-card] .entry-link-alternative { display:block; margin:15px auto -4px; padding:3px 6px; }
+.auth-overlay[data-entry-card] .entry-note { margin:16px 0 0; color:var(--entry-muted); font-size:12px; line-height:1.6; text-align:center; }
+.auth-overlay[data-entry-card] .entry-note a { color:#b5c9ff; text-decoration:underline; text-underline-offset:2px; }
+.auth-overlay[data-entry-card] [role="status"]:empty { min-height:0; margin:0; }
+.auth-overlay[data-entry-card] .entry-account-switch { margin:18px 0 0; display:flex; justify-content:center; align-items:center; gap:5px; color:var(--entry-muted); font:400 14px/22px var(--auth-body); }
+.auth-overlay[data-entry-card] .entry-account-switch button { color:#fafafa; padding:6px 2px; font-weight:550; }
+.auth-overlay[data-entry-card] .entry-account-switch button:hover { text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:520px) {
+  .auth-overlay[data-entry-card] .auth-sheet-content { padding:28px 22px 23px; border-radius:21px !important; }
+  .auth-overlay[data-entry-card] .entry-brand { margin-bottom:23px; }
+  .auth-overlay[data-entry-card] .entry-text-action { min-height:28px; margin-bottom:-4px; }
+  .auth-overlay[data-entry-card] .entry-account-switch button { min-height:44px; }
+  .auth-overlay[data-entry-card] [aria-label="Close"] { width:44px; height:44px; top:3px; right:3px; }
+}
+@media(max-height:650px) { .auth-overlay[data-entry-card] .entry-brand { margin-bottom:15px; } }

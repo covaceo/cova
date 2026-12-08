@@ -193,10 +193,10 @@ try {
     const password = dialog.querySelector('#auth-password');
     const labels = Array.from(dialog.querySelectorAll('button')).map((button) => button.textContent.trim());
     const legal = Array.from(dialog.querySelectorAll('a')).map((link) => ({ text: link.textContent.trim(), target: link.target }));
-    const inactiveTab = Array.from(dialog.querySelectorAll('[aria-label="Account access"] button')).find((button) => button.textContent.trim() === 'Sign in');
+    const modeSwitch = Array.from(dialog.querySelectorAll('[aria-label="Account access"] button')).find((button) => button.textContent.trim() === 'Sign in');
     return {
       dialogLabel: dialog.getAttribute('aria-label'),
-      inactiveTabColor: getComputedStyle(inactiveTab).color,
+      modeSwitchColor: getComputedStyle(modeSwitch).color,
       email: { type: email?.type, autocomplete: email?.autocomplete },
       password: { type: password?.type, autocomplete: password?.autocomplete, minLength: password?.minLength },
       createAccount: labels.includes('Create account'),
@@ -205,7 +205,7 @@ try {
   })()`);
   assert.deepEqual(signupControls, {
     dialogLabel: "Sign up to Cova",
-    inactiveTabColor: "rgba(255, 255, 255, 0.65)",
+    modeSwitchColor: "rgb(250, 250, 250)",
     email: { type: "email", autocomplete: "email" },
     password: { type: "password", autocomplete: "new-password", minLength: 8 },
     createAccount: true,
@@ -286,11 +286,16 @@ try {
   const shortDesktop = await evaluate(`(() => {
     const dialog = document.querySelector('[role="dialog"]');
     const tabs = dialog.querySelector('[aria-label="Account access"]');
-    return { dialogTop: dialog.getBoundingClientRect().top, tabsTop: tabs.getBoundingClientRect().top, tabsBottom: tabs.getBoundingClientRect().bottom };
+    const button = tabs.querySelector('button');
+    const dialogTop = dialog.getBoundingClientRect().top;
+    button.focus();
+    button.scrollIntoView({ block: "center", behavior: "instant" });
+    const rect = button.getBoundingClientRect();
+    return { dialogTop, switchTop: rect.top, switchBottom: rect.bottom, focused: document.activeElement === button, hit: button.contains(document.elementFromPoint(rect.left + rect.width/2, rect.top + rect.height/2)) };
   })()`);
 
   assert.ok(shortDesktop.dialogTop >= 0, "Short desktop must not center a tall auth card above the viewport.");
-  assert.ok(shortDesktop.tabsTop >= 0 && shortDesktop.tabsBottom <= shortDesktopViewport.height, "Short desktop auth tabs must remain visible.");
+  assert.ok(shortDesktop.focused && shortDesktop.hit && shortDesktop.switchTop >= 0 && shortDesktop.switchBottom <= shortDesktopViewport.height, "Short desktop account switch must be focusable and reachable.");
 
   if (process.env.AUTH_SCREENSHOT) {
     await send("Emulation.setDeviceMetricsOverride", {

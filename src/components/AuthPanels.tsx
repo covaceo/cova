@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import type { Session as SupabaseSession } from "@supabase/supabase-js";
 import { beginAuthViewportSession } from "../lib/authViewport";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -16,6 +16,7 @@ import { GlassButton } from "./GlassButton";
 import { ImageAtmosphere } from "./LayoutShell";
 import { StartFreeButton } from "./StartFreeButton";
 import "../styles/authConnectionPolish.css";
+import "../styles/authEntryCard.css";
 
 type AuthMode = "login" | "signup";
 type PlanTier = "free" | "pro";
@@ -487,6 +488,7 @@ export function AuthSheet({
     }
   }
 
+  const entryCard = !passwordRecovery && !pendingPolicyConfirmation && view === "credentials";
   const dialogLabel = passwordRecovery
     ? "Reset Cova password"
     : pendingPolicyConfirmation
@@ -503,6 +505,7 @@ export function AuthSheet({
     <AnimatePresence onExitComplete={() => setModalIsolationActive(false)}>
       {mode && (
         <motion.div
+          data-entry-card={entryCard || undefined}
           ref={overlayRef}
           className="auth-connection auth-overlay fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto overscroll-y-contain p-3 pt-16 md:p-6"
           initial={reduceMotion ? false : { opacity: 0 }}
@@ -523,30 +526,11 @@ export function AuthSheet({
             aria-modal="true"
             aria-label={dialogLabel}
           >
+            {entryCard && <div className="entry-brand"><img src="/cova-logo-minimal-white.svg" alt="" /><span>Cova</span></div>}
             <div className="auth-sheet-content relative rounded-[26px] border border-white/[0.07] bg-black/78 p-6 md:p-8">
               <button data-auth-mobile-initial-focus className="absolute right-4 top-4 z-20 grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/[0.045] text-white/70 transition hover:border-white/20 hover:text-white" onClick={close} type="button" aria-label="Close">
                 <X className="h-4 w-4" />
               </button>
-
-              {!pendingPolicyConfirmation && !passwordRecovery && view === "credentials" && (
-                <div className="terminal-tab-bar mb-8 inline-grid grid-cols-2" aria-label="Account access">
-                  {(["login", "signup"] as const).map((item) => {
-                    const active = mode === item;
-                    return (
-                      <button
-                        className={`auth-account-tab terminal-tab px-5 py-2 font-body text-sm font-medium ${active ? "terminal-tab-active" : ""}`}
-                        key={item}
-                        aria-pressed={active}
-                        onClick={() => switchMode(item)}
-                        type="button"
-                      >
-                        {active && <motion.span className="terminal-tab-motion" layoutId="auth-tab-active" transition={{ duration: reduceMotion ? 0 : 0.18, ease: "easeOut" }} />}
-                        <span className="terminal-tab-copy">{item === "login" ? "Sign in" : "Sign up"}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
 
               {pendingPolicyConfirmation ? (
                 <form onSubmit={submitPolicy}>
@@ -637,36 +621,24 @@ export function AuthSheet({
                   <button className="mt-4 w-full font-body text-sm text-[#b5c9ff] underline underline-offset-4" onClick={() => switchMode("login")} type="button">Back to sign in</button>
                 </form>
               ) : (
-                <form onSubmit={submitCredentials}>
-                  <p className="font-body text-xs font-semibold uppercase tracking-[0.2em] text-[#6f96ff]">{isSignup ? "New account" : "Welcome back"}</p>
-                  <h2 className="mt-3 pr-10 font-body text-3xl font-semibold tracking-[-0.035em] text-white">{isSignup ? "Create your account" : "Sign in to Cova"}</h2>
-                  <p className="mt-3 font-body text-sm font-light leading-6 text-white/58">{isSignup
+                <form onSubmit={submitCredentials} className="entry-form">
+                  <h2 className="font-body text-white">{isSignup ? "Create your account" : "Sign in to Cova"}</h2>
+                  <p className="entry-intro">{isSignup
                     ? pricingProSignup
                       ? "Create a free account first. After you verify your email and sign in, return to Pricing and choose Upgrade to Pro."
                       : "Create a free account to save imports, limits, and review notes. No payment required."
                     : "Enter your email and password to continue."}</p>
-
                   <EmailField email={email} setEmail={setEmail} inputRef={emailInputRef} />
-                  <PasswordField autoComplete={isSignup ? "new-password" : "current-password"} id="auth-password" label="Password" password={password} setPassword={setPassword} showPassword={showPassword} setShowPassword={setShowPassword} />
-
-                  {!isSignup && (
-                    <button className="mt-3 block font-body text-xs text-[#b5c9ff] underline underline-offset-4" onClick={() => { setNotice(""); setView("forgot-password"); }} type="button">Forgot password?</button>
-                  )}
-
-                  <button className="cova-button cova-button-primary mt-6 inline-flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3.5 font-body text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60" disabled={authBusy} type="submit">
-                    {authBusy ? (isSignup ? "Creating account..." : "Signing in...") : isSignup ? "Create account" : "Sign in"}<ArrowRight className="h-4 w-4" />
+                  <PasswordField autoComplete={isSignup ? "new-password" : "current-password"} id="auth-password" label="Password" password={password} setPassword={setPassword} showPassword={showPassword} setShowPassword={setShowPassword}
+                    action={!isSignup && <button className="entry-text-action" onClick={() => { setNotice(""); setView("forgot-password"); }} type="button">Forgot password?</button>} />
+                  <button className="entry-primary cova-button cova-button-primary" disabled={authBusy} type="submit">
+                    {authBusy ? (isSignup ? "Creating account..." : "Signing in...") : isSignup ? "Create account" : "Sign in"}
                   </button>
-
                   {isSignup ? (
-                    <p className="mt-4 text-center font-body text-xs leading-5 text-white/60">After verifying your email, you’ll review Cova’s <a className="text-[#b5c9ff] underline underline-offset-4" href="#terms" rel="noopener noreferrer" target="_blank">Terms of Service</a> and <a className="text-[#b5c9ff] underline underline-offset-4" href="#privacy" rel="noopener noreferrer" target="_blank">Privacy Policy</a>.</p>
+                    <p className="entry-note">After verifying your email, you’ll review Cova’s <a href="#terms" rel="noopener noreferrer" target="_blank">Terms of Service</a> and <a href="#privacy" rel="noopener noreferrer" target="_blank">Privacy Policy</a>.</p>
                   ) : supabaseReady ? (
-                    <button className="mt-4 w-full font-body text-xs text-white/52 underline underline-offset-4 transition hover:text-white" disabled={authBusy} onClick={() => { void emailLoginLink(); }} type="button">Email me a sign-in link</button>
+                    <button className="entry-link-alternative" disabled={authBusy} onClick={() => { void emailLoginLink(); }} type="button">Email me a sign-in link</button>
                   ) : null}
-
-                  <p className="mt-6 text-center font-body text-sm text-white/52">
-                    {isSignup ? "Already have an account?" : "New to Cova?"}{" "}
-                    <button className="font-medium text-[#b5c9ff] underline underline-offset-4" onClick={() => switchMode(isSignup ? "login" : "signup")} type="button">{isSignup ? "Sign in" : "Sign up"}</button>
-                  </p>
 
                   {showDevPreview && (
                     <button className="cova-button cova-button-secondary mt-4 inline-flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3 font-body text-sm font-medium" onClick={onDevPreview} type="button">
@@ -677,10 +649,13 @@ export function AuthSheet({
               )}
 
               <p className="mt-4 min-h-5 font-body text-xs leading-relaxed text-amber-100/72" aria-live="polite" role="status">{notice}</p>
-              {!pendingPolicyConfirmation && !passwordRecovery && view === "credentials" && (
-                <p className="mt-1 flex items-center justify-center gap-2 font-body text-[11px] text-white/60"><LockKeyhole className="h-3 w-3" />Secure account access</p>
-              )}
             </div>
+            {entryCard && (
+              <div className="entry-account-switch" role="group" aria-label="Account access">
+                <span>{isSignup ? "Already have an account?" : "Don’t have an account?"}</span>{" "}
+                <button onClick={() => switchMode(isSignup ? "login" : "signup")} type="button">{isSignup ? "Sign in" : "Sign up"}</button>
+              </div>
+            )}
           </motion.div>
         </motion.div>
       )}
@@ -700,7 +675,8 @@ function EmailField({ email, setEmail, inputRef }: { email: string; setEmail: (e
   );
 }
 
-function PasswordField({ autoComplete, id, label, password, setPassword, showPassword, setShowPassword }: {
+function PasswordField({ autoComplete, id, label, password, setPassword, showPassword, setShowPassword, action }: {
+  action?: ReactNode;
   autoComplete: "current-password" | "new-password";
   id: string;
   label: string;
@@ -711,7 +687,8 @@ function PasswordField({ autoComplete, id, label, password, setPassword, showPas
 }) {
   return (
     <>
-      <label className="mt-5 block font-body text-sm font-medium text-white/72" htmlFor={id}>{label}</label>
+      {id === "auth-password" ? <div className="entry-password-label"><label htmlFor={id}>{label}</label>{action}</div> :
+        <label className="mt-5 block font-body text-sm font-medium text-white/72" htmlFor={id}>{label}</label>}
       <div className="relative mt-2">
         <LockKeyhole className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-white/60" />
         <input id={id} data-auth-initial-focus={id === "new-password" ? "" : undefined} className="w-full rounded-xl border border-white/12 bg-white/[0.035] py-3.5 pl-11 pr-12 font-body text-sm text-white outline-none transition placeholder:text-white/55 focus:border-[#6f96ff]/60" value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete={autoComplete} minLength={8} required />
