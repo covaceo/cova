@@ -68,6 +68,9 @@ import "./styles/insightsView.css";
 import "./styles/workspaceStatusRefinement.css";
 import "./styles/marketingTypography.css";
 import "./styles/workspaceSeamless.css";
+import "./styles/accountProfileSurfaces.css";
+import "./styles/accountPolicySurface.css";
+import "./styles/accountDeleteConfirmation.css";
 
 if (navigator.platform.startsWith("Win")) {
   document.documentElement.classList.add("cova-platform-windows");
