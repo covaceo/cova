@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type Reac
 import type { Session as SupabaseSession } from "@supabase/supabase-js";
 import { beginAuthViewportSession } from "../lib/authViewport";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowRight, Eye, EyeOff, LockKeyhole, Mail, RotateCw, SlidersHorizontal, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, ChevronDown, Eye, EyeOff, FileText, Link2, LockKeyhole, LogOut, Mail, RotateCw, Shield, SlidersHorizontal, Trash2, Unlink2, X } from "lucide-react";
 import { buildHostedAuthUrl, canRedirectToHostedAuth, isDemoPreviewEnabled, isLocalPreview } from "../lib/authEnvironment";
 import {
   isSupabaseConfigured,
@@ -506,6 +506,7 @@ export function AuthSheet({
       {mode && (
         <motion.div
           data-entry-card={entryCard || undefined}
+          data-policy-review={pendingPolicyConfirmation || undefined}
           ref={overlayRef}
           className="auth-connection auth-overlay fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto overscroll-y-contain p-3 pt-16 md:p-6"
           initial={reduceMotion ? false : { opacity: 0 }}
@@ -533,33 +534,42 @@ export function AuthSheet({
               </button>
 
               {pendingPolicyConfirmation ? (
-                <form onSubmit={submitPolicy}>
-                  <p className="font-body text-xs font-semibold uppercase tracking-[0.2em] text-[#6f96ff]">One last step</p>
-                  <h2 className="mt-3 pr-10 font-body text-3xl font-semibold tracking-[-0.035em] text-white">Review and accept</h2>
-                  <p className="mt-3 font-body text-sm font-light leading-6 text-white/58">Your email is verified. Accept Cova’s current terms to finish setting up your account.</p>
+                <>
+                  <header className="policy-header">
+                    <div className="policy-brand"><img src="/cova-logo-minimal-white.svg" alt="" width="26" height="26" /><span>Cova</span></div>
+                    <h2>Review Cova’s terms</h2>
+                    <p>Your email is verified. Accept both documents to finish setting up your account.</p>
+                  </header>
 
-                  <label className="mt-7 flex items-start gap-3 rounded-2xl border border-white/10 bg-white/[0.025] p-4 font-body text-sm leading-6 text-white/68" aria-label="I agree to the Terms of Service and Privacy Policy">
-                    <input data-auth-initial-focus className="mt-1 h-4 w-4 shrink-0 accent-[#6f96ff]" checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.target.checked)} required type="checkbox" />
-                    <span>
-                      I agree to the{" "}
-                      <a className="text-[#b5c9ff] underline underline-offset-4" href="#terms" rel="noopener noreferrer" target="_blank">Terms of Service</a>
-                      {" "}and{" "}
-                      <a className="text-[#b5c9ff] underline underline-offset-4" href="#privacy" rel="noopener noreferrer" target="_blank">Privacy Policy</a>.
-                    </span>
-                  </label>
+                  <form className="policy-form" onSubmit={submitPolicy}>
+                    <div className="policy-documents">
+                      <a href="#terms" rel="noopener noreferrer" target="_blank"><FileText aria-hidden="true" />Terms of Service<ArrowUpRight aria-hidden="true" /></a>
+                      <a href="#privacy" rel="noopener noreferrer" target="_blank"><Shield aria-hidden="true" />Privacy Policy<ArrowUpRight aria-hidden="true" /></a>
+                      <label className="policy-agreement">
+                        <input data-auth-initial-focus checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.target.checked)} required type="checkbox" />
+                        <span>I agree to the Terms of Service and Privacy Policy.</span>
+                      </label>
+                    </div>
+                    <button className="policy-primary" disabled={authBusy || !policyAccepted} type="submit">
+                      {authBusy ? "Saving..." : "Accept and continue"}<ArrowRight aria-hidden="true" />
+                    </button>
+                  </form>
 
-                  <button className="cova-button cova-button-primary mt-5 inline-flex w-full items-center justify-center gap-2 rounded-xl px-6 py-3.5 font-body text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-60" disabled={authBusy || !policyAccepted} type="submit">
-                    {authBusy ? "Saving..." : "Accept and continue"}<ArrowRight className="h-4 w-4" />
-                  </button>
-
-                  <div className="mt-5 grid gap-2 border-t border-white/10 pt-5">
-                    <p className="font-body text-xs leading-5 text-white/60">You can still review or remove saved account data without accepting updated terms.</p>
-                    <button className="cova-button cova-button-secondary inline-flex w-full items-center justify-center rounded-xl px-6 py-3 font-body text-sm font-medium disabled:opacity-60" disabled={authBusy} onClick={() => { void runRestrictedAction(onInspectProviders); }} type="button">Check saved providers</button>
-                    <button className="cova-button cova-button-secondary inline-flex w-full items-center justify-center rounded-xl px-6 py-3 font-body text-sm font-medium disabled:opacity-60" disabled={authBusy} onClick={() => { void runRestrictedAction(onDisconnectProviders); }} type="button">Disconnect saved providers</button>
-                    <button className="inline-flex w-full items-center justify-center rounded-xl border border-red-300/24 px-6 py-3 font-body text-sm font-medium text-red-100 transition hover:border-red-200/45 disabled:opacity-60" disabled={authBusy} onClick={() => { void runRestrictedAction(onDeleteRestrictedAccount); }} type="button">Delete account</button>
-                    <button className="px-4 py-2 font-body text-xs text-white/52 underline underline-offset-4 hover:text-white" disabled={authBusy} onClick={close} type="button">Sign out</button>
+                  <div className="policy-footer">
+                    <details className="policy-options">
+                      <summary tabIndex={0}>Account options<ChevronDown aria-hidden="true" /></summary>
+                      <div className="policy-tools">
+                        <p>You can still review or remove saved account data without accepting updated terms.</p>
+                        <button disabled={authBusy} onClick={() => { void runRestrictedAction(onInspectProviders); }} type="button"><Link2 aria-hidden="true" />Check saved providers</button>
+                        <div className="policy-removal">
+                          <button disabled={authBusy} onClick={() => { void runRestrictedAction(onDisconnectProviders); }} type="button"><Unlink2 aria-hidden="true" />Disconnect saved providers</button>
+                          <button className="policy-delete" disabled={authBusy} onClick={() => { void runRestrictedAction(onDeleteRestrictedAccount); }} type="button"><Trash2 aria-hidden="true" />Delete account</button>
+                        </div>
+                      </div>
+                    </details>
+                    <button className="policy-signout" disabled={authBusy} onClick={close} type="button"><LogOut aria-hidden="true" />Sign out</button>
                   </div>
-                </form>
+                </>
               ) : passwordRecovery ? (
                 <form onSubmit={submitNewPassword}>
                   <p className="font-body text-xs font-semibold uppercase tracking-[0.2em] text-[#6f96ff]">Password reset</p>

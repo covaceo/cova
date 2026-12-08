@@ -949,11 +949,42 @@ test("restricted verified members retain cleanup and deletion controls", () => {
   assert.match(authPanels, /Sign out/);
 });
 
-test("confirmed account deletion locks locally before bounded SDK cleanup", () => {
+test("deletion device binding accepts equivalent member sessions and rejects conflicting local records", () => {
+  const app = read('src','App.tsx');
+  const source = app.match(/function deletionDeviceBinding\([\s\S]*?\n  \}/)?.[0];
+  assert.ok(source);
+  const records = new Map(); let active = '';
+  const context = {AUTH_SESSION_KEY:'workspace', COVA_SUPABASE_STORAGE_KEY:'provider', getActiveStorageIdentity:()=>active,
+    getSupabaseAuthSessionId:token=>token, localStorage:{getItem:k=>records.get(k) ?? null}};
+  runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
+  const session={user:{id:'member-a'},access_token:'session-a'};
+  const bind=pending=>context.deletionDeviceBinding(session,pending);
+  assert.notEqual(bind(true),null); assert.equal(bind(false),null);
+  const saved={source:'supabase',userId:'member-a',providerSessionId:'session-a'};
+  active='member-a'; records.set('workspace',JSON.stringify(saved)); const initial=bind(false);assert.notEqual(initial,null);
+  records.set('workspace',JSON.stringify({...saved,signedInAt:'refreshed'})); assert.equal(bind(false),initial);
+  for(const data of [{...saved,userId:'member-b'},{...saved,providerSessionId:'session-b'}]){
+    records.set('workspace',JSON.stringify(data));assert.equal(bind(true),null);assert.equal(bind(false),null);
+  }
+  records.clear();active='member-b';assert.equal(bind(true),null);
+  active='';records.set('provider',JSON.stringify({user:{id:'member-b'},access_token:'session-b'}));assert.equal(bind(true),null);
+  for(const start of ['async function deleteAccount()', 'async function deletePendingAccount()']) {
+    const body=app.slice(app.indexOf(start)).split(/\n  \}\r?\n/)[0];
+    const check=body.indexOf('readDeviceBinding() !== deviceBinding',body.indexOf('await fetch('));
+    assert.ok(check>0 && body.indexOf('setActiveStorageIdentity(',check)>check);
+    assert.doesNotMatch(body.slice(check),/signOutSupabase\(/);
+  }
+});
+
+test("confirmed server deletion locks locally without an unscoped late SDK sign-out", () => {
   const app = read("src", "App.tsx");
   const body = app.match(/async function deleteAccount\(\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\r?\n  function signInAsDevPreview/)?.[1] || "";
   assert.match(body, /tryPurgeCurrentAccountDeviceData/);
-  assert.ok(body.indexOf("lockWorkspace(") >= 0 && body.indexOf("lockWorkspace(") < body.lastIndexOf("signOutSupabase("));
+  const cleanup = body.slice(body.indexOf('!hasDeletionIdentityContinuity('));
+  assert.match(cleanup, /readDeviceBinding\(\) !== deviceBinding/);
+  assert.match(cleanup, /tryPurgeCurrentAccountDeviceData\(\);\s*lockSupabaseLocally\(\);\s*lockWorkspace\(false\)/);
+  assert.doesNotMatch(cleanup, /signOutSupabase\(/);
+  assert.match(read('api','account','delete.js'), /await deleteAuthUser\(user.id\)/);
 });
 
 test("account deletion pins the validated identity and bearer across the request", () => {

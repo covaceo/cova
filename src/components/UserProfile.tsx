@@ -1,5 +1,5 @@
 import { BillingPanel, useBilling } from "./Billing";
-import { CreditCard, ArrowUpRight, ChevronDown, Link2, LogOut, Settings, ShieldCheck, UserRound, UserRoundPen, X } from "lucide-react";
+import { CreditCard, ArrowUpRight, Camera, ChevronDown, Link2, LogOut, Settings, ShieldCheck, UserRound, UserRoundPen, X } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createProfileRepository, type ProfileRepository } from "../lib/profileRepository";
 import { normalizeUsername, usernameChangeStatus, validateAvatarData, validateUsername, type UserProfile } from "../lib/userProfile";
@@ -85,7 +85,8 @@ export async function prepareProfilePhoto(file: File) {
     return data;
   } finally { image.close(); }
 }
-export function ProfileMenu({ signOut, deleteAccount, manageAccounts, mobile = false, email = "" }: { signOut: () => void; deleteAccount: () => void; manageAccounts?: () => void; mobile?: boolean; email?: string }) {
+type DeleteAccountAction = () => void | Promise<string | void>;
+export function ProfileMenu({ signOut, deleteAccount, manageAccounts, mobile = false, email = "" }: { signOut: () => void; deleteAccount: DeleteAccountAction; manageAccounts?: () => void; mobile?: boolean; email?: string }) {
   const profile = useContext(ProfileContext);
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"edit" | "settings" | null>(null);
@@ -119,13 +120,14 @@ export function ProfileMenu({ signOut, deleteAccount, manageAccounts, mobile = f
     }}>
       <button type="button" role="menuitem" onClick={() => { setOpen(false); setNotice(""); setDialog("edit"); }}><UserRoundPen aria-hidden="true" />Edit profile</button>
       <button type="button" role="menuitem" onClick={() => { setOpen(false); setDialog("settings"); }}><Settings aria-hidden="true" />Settings</button>
+      <div className="cova-profile-menu-divider" role="separator" />
       <button type="button" role="menuitem" aria-label="Sign out" onClick={() => { setOpen(false); signOut(); }}><LogOut aria-hidden="true" />Sign out</button>
     </div>
     {notice && <span className="cova-profile-notice" role="status">{notice}</span>}
     {dialog && <ProfileDialog key={dialog} mode={dialog} email={profile.email || email} deleteAccount={deleteAccount} signOut={signOut} manageAccounts={manageAccounts} close={(saved = false) => { setDialog(null); if (saved) setNotice("Profile saved"); requestAnimationFrame(() => trigger.current?.focus()); }} />}
   </div>;
 }
-function ProfileDialog({ mode, email, deleteAccount, signOut, manageAccounts, close }: { mode: "edit" | "settings"; email: string; deleteAccount: () => void; signOut: () => void; manageAccounts?: () => void; close: (saved?: boolean) => void }) {
+function ProfileDialog({ mode, email, deleteAccount, signOut, manageAccounts, close }: { mode: "edit" | "settings"; email: string; deleteAccount: DeleteAccountAction; signOut: () => void; manageAccounts?: () => void; close: (saved?: boolean) => void }) {
   const profile = useContext(ProfileContext);
   const ref = useRef<HTMLDialogElement>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -137,6 +139,12 @@ function ProfileDialog({ mode, email, deleteAccount, signOut, manageAccounts, cl
   const [resetBusy, setResetBusy] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [resetError, setResetError] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  async function requestDeletion() {
+    setDeleteError("");
+    try { const message = await deleteAccount(); if (message && alive.current) setDeleteError(message); }
+    catch { if (alive.current) setDeleteError("Account deletion could not be completed."); }
+  }
   async function requestReset() {
     if (resetBusy || resetSent || !profile.editable) return;
     setResetBusy(true); setResetError("");
@@ -167,9 +175,19 @@ function ProfileDialog({ mode, email, deleteAccount, signOut, manageAccounts, cl
   const billing = useBilling();
   const [tab, setTab] = useState<"profile" | "account" | "connections" | "billing">("profile");
   const tabs = [{ id: "profile" as const, label: "Profile", icon: UserRound }, { id: "account" as const, label: "Account", icon: ShieldCheck }, ...(billing?.enabled ? [{id:"billing" as const,label:"Billing",icon:CreditCard}] : []), ...(manageAccounts ? [{ id: "connections" as const, label: "Connections", icon: Link2 }] : [])];
-  const profileForm = (<form onSubmit={save}>
+  const identityLabel = profile.profile ? `@${profile.profile.username}` : email || "Profile photo";
+  const profileForm = (<form className="cova-account-profile-form" onSubmit={save}>
       <div className="cova-profile-dialog-body">
-        <div className="cova-profile-photo-row"><Avatar data={avatar} large /><div><button type="button" className="cova-profile-photo-action" disabled={locked || !profile.editable || profile.loading || Boolean(profile.error)} onClick={() => file.current?.click()}>Change photo</button>{avatar && <button className="cova-profile-remove-photo" type="button" disabled={locked} onClick={() => setAvatar(null)}>Remove photo</button>}</div></div>
+        <div className="cova-profile-photo-row">
+          <Avatar data={avatar} large />
+          <div className="cova-profile-identity">
+            <p>{identityLabel}</p>
+            <div className="cova-profile-photo-actions">
+              <button type="button" className="cova-profile-control cova-profile-photo-action" disabled={locked || !profile.editable || profile.loading || Boolean(profile.error)} onClick={() => file.current?.click()}><Camera aria-hidden="true" />Change photo</button>
+              {avatar && <button className="cova-profile-control cova-profile-remove-photo" type="button" disabled={locked} onClick={() => setAvatar(null)}>Remove photo</button>}
+            </div>
+          </div>
+        </div>
         <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Profile photo" hidden onChange={async event => {
           const selected = event.currentTarget.files?.[0]; event.currentTarget.value = ""; if (!selected) return;
           setError(""); setProcessing(true);
@@ -182,13 +200,13 @@ function ProfileDialog({ mode, email, deleteAccount, signOut, manageAccounts, cl
         <p className="cova-profile-help" id="cova-username-help">{usernameStatus.allowed ? "3–24 letters, numbers, or underscores. Changes are limited to once every 14 days." : usernameStatus.nextAt ? <>Next change: <time dateTime={usernameStatus.nextAt}>{new Date(usernameStatus.nextAt).toLocaleString(undefined, { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</time>. Usernames can be changed every 14 days.</> : "Reload your profile to check when you can change your username."}</p>
         {profile.loading && <p className="cova-profile-help" role="status">Loading profile…</p>}
         {!profile.editable && <p className="cova-profile-help">Sign in to a Cova account to save your profile.</p>}
-        {profile.error && <div className="cova-profile-error" role="alert">{profile.error} <button type="button" onClick={profile.retry}>Try again</button></div>}
+        {profile.error && <div className="cova-profile-error" role="alert">{profile.error} <button type="button" className="cova-profile-control" onClick={profile.retry}>Try again</button></div>}
         {error && <p className="cova-profile-error" role="alert">{error}</p>}
       </div>
-      <div className="cova-profile-dialog-footer"><button type="button" disabled={locked} onClick={() => close()}>Cancel</button><button type="submit" className="cova-profile-save" disabled={locked || profile.loading || Boolean(profile.error) || !profile.editable}>{busy ? "Saving…" : processing ? "Preparing photo…" : "Save changes"}</button></div>
+      <div className="cova-profile-dialog-footer"><button type="button" className="cova-profile-control" disabled={locked} onClick={() => close()}>Cancel</button><button type="submit" className="cova-profile-control cova-profile-save" disabled={locked || profile.loading || Boolean(profile.error) || !profile.editable}>{busy ? "Saving…" : processing ? "Preparing photo…" : "Save changes"}</button></div>
     </form>);
-  return <dialog ref={ref} className={`cova-profile-dialog ${mode === "settings" ? "cova-settings-dialog" : ""}`} aria-labelledby="cova-profile-title" onCancel={event => { event.preventDefault(); if (!locked) close(); }}>
-    <div className="cova-profile-dialog-head"><h2 id="cova-profile-title">{mode === "edit" ? "Edit profile" : "Settings"}</h2><button type="button" aria-label={mode === "edit" ? "Close profile editor" : "Close settings"} disabled={locked} onClick={() => close()}><X aria-hidden="true" /></button></div>
+  return <dialog ref={ref} className={`cova-profile-dialog cova-account-dialog ${mode === "settings" ? "cova-settings-dialog" : ""}`} aria-labelledby="cova-profile-title" onCancel={event => { event.preventDefault(); if (!locked) close(); }}>
+    <div className="cova-profile-dialog-head"><h2 id="cova-profile-title">{mode === "edit" ? "Edit profile" : "Settings"}</h2><button type="button" className="cova-profile-control cova-profile-close" aria-label={mode === "edit" ? "Close profile editor" : "Close settings"} disabled={locked} onClick={() => close()}><X aria-hidden="true" /></button></div>
     {mode === "edit" ? profileForm : <div className="cova-settings-layout">
       <div className="cova-settings-nav" role="tablist" aria-label="Settings sections" onKeyDown={event => {
         if (locked || !["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
@@ -199,17 +217,34 @@ function ProfileDialog({ mode, email, deleteAccount, signOut, manageAccounts, cl
         {tabs.map(item => <button key={item.id} type="button" role="tab" id={`cova-settings-tab-${item.id}`} aria-controls={`cova-settings-panel-${item.id}`} aria-selected={tab === item.id} tabIndex={tab === item.id ? 0 : -1} disabled={locked} onClick={() => setTab(item.id)}><item.icon aria-hidden="true" />{item.label}</button>)}
       </div>
       <div className="cova-settings-panel" role="tabpanel" id={`cova-settings-panel-${tab}`} aria-labelledby={`cova-settings-tab-${tab}`}>
-        {tab === "profile" && <><div className="cova-settings-heading"><h3>Your profile</h3><p>How you appear in Cova.</p></div>{profileForm}</>}
+        {tab === "profile" && <><div className="cova-settings-heading"><h3>Your profile</h3></div>{profileForm}</>}
         {tab === "billing" && <BillingPanel />}
         {tab === "account" && <div className="cova-settings-sections">
-          <section><h3>Sign-in email</h3><div className="cova-settings-plate"><p className="cova-profile-email">{email || "Demo account"}</p><p className="cova-profile-help">Your sign-in email stays the same.</p></div></section>
-          <section><h3>Password</h3><div className="cova-settings-plate"><p>Send a secure reset link to your sign-in email.</p><button data-reset-password type="button" className="cova-settings-button" disabled={resetBusy || resetSent || !profile.editable || !email} onClick={() => void requestReset()}>{resetBusy ? "Sending…" : resetSent ? "Link requested" : "Send reset link"}</button>
-            {!profile.editable && <p className="cova-profile-help">Sign in to a Cova account to manage your password.</p>}
-            {resetSent && <p className="cova-profile-help" role="status">Check your email for a password reset link.</p>}
-            {resetError && <p className="cova-profile-error" role="alert">{resetError}</p>}
-          </div></section>
-          <section><h3>Session</h3><div className="cova-settings-plate cova-settings-action-row"><p>Sign out on this browser.</p><button type="button" className="cova-settings-button" onClick={() => { close(); signOut(); }}><LogOut aria-hidden="true" />Sign out</button></div></section>
-          <details className="cova-settings-danger"><summary>Delete account<ChevronDown aria-hidden="true" /></summary><p>Remove your Cova account and stored connections. This cannot be undone. You will be asked to confirm.</p><button className="cova-profile-delete" type="button" aria-label="Delete account" onClick={() => { close(); deleteAccount(); }}>Delete account</button></details>
+          <div className="cova-settings-heading"><h3>Account access</h3></div>
+          <dl className="cova-account-list">
+            <div className="cova-account-row"><dt>Sign-in email</dt><dd className="cova-profile-email">{email || "Not available"}</dd></div>
+            <div className="cova-account-row">
+              <dt>Password</dt>
+              <dd>Reset by email</dd>
+              <dd className="cova-account-action">
+                <button data-reset-password type="button" className="cova-profile-control cova-account-row-action" disabled={resetBusy || resetSent || !profile.editable || !email} onClick={() => void requestReset()}>{resetBusy ? "Sending…" : resetSent ? "Link requested" : "Send reset link"}</button>
+              </dd>
+              {!profile.editable && <dd className="cova-account-feedback cova-profile-help">Sign in to a Cova account to manage your password.</dd>}
+              {resetSent && <dd className="cova-account-feedback cova-profile-help" role="status">Check your email for a password reset link.</dd>}
+              {resetError && <dd className="cova-account-feedback cova-profile-error" role="alert">{resetError}</dd>}
+            </div>
+            <div className="cova-account-row">
+              <dt>Session</dt>
+              <dd>This browser</dd>
+              <dd className="cova-account-action"><button type="button" className="cova-profile-control cova-account-row-action" onClick={() => { close(); signOut(); }}>Sign out</button></dd>
+            </div>
+          </dl>
+          <details className="cova-settings-danger">
+            <summary>Delete account<ChevronDown aria-hidden="true" /></summary>
+            <p>Remove your Cova account and stored connections. This cannot be undone. You will be asked to confirm.</p>
+            <button className="cova-profile-control cova-profile-delete" type="button" aria-label="Delete account" onClick={() => void requestDeletion()}>Delete account</button>
+            {deleteError && <p className="cova-profile-error" role="alert">{deleteError}</p>}
+          </details>
         </div>}
         {tab === "connections" && <><div className="cova-settings-heading"><h3>Connected accounts</h3><p>Manage the sources behind your trade history.</p></div><div className="cova-settings-plate"><p>Connect Tradovate or Rithmic, review sync status, or import a CSV.</p><button type="button" className="cova-settings-button cova-settings-primary" onClick={() => { close(); manageAccounts?.(); }}>Manage connections<ArrowUpRight aria-hidden="true" /></button></div><p className="cova-profile-help">Read-only connections. Cova cannot place orders or move funds.</p></>}
       </div>

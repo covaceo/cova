@@ -78,10 +78,12 @@ try{
   await dialog.getByRole('tab',{name:'Account',exact:true}).click();
   check(`${width}x${height} account actions preserved`,await dialog.getByRole('button',{name:'Sign out',exact:true}).count()===1&&await dialog.getByRole('button',{name:'Send reset link',exact:true}).count()===1);
   await dialog.locator('.cova-settings-danger summary').click();
-  let confirmed=false;page.once('dialog',async d=>{confirmed=d.type()==='confirm'&&d.message().includes('cannot be undone');await d.dismiss();});
-  await dialog.getByRole('button',{name:'Delete account',exact:true}).click();await page.waitForTimeout(150);
-  check(`${width}x${height} delete reaches real confirmation (cancelled)`,confirmed);
-  await profile.click();await popup.getByRole('menuitem',{name:'Settings',exact:true}).click();await dialog.getByRole('tab',{name:'Connections',exact:true}).click();await dialog.getByRole('button',{name:'Manage connections'}).click();
+  const confirmSheet=page.getByRole('alertdialog');
+  await dialog.getByRole('button',{name:'Delete account',exact:true}).click();await confirmSheet.waitFor();
+  check(`${width}x${height} delete reaches real confirmation`,/cannot be undone/i.test(await confirmSheet.innerText()));
+  await confirmSheet.getByRole('button',{name:'Keep account',exact:true}).click();await confirmSheet.waitFor({state:'detached'});
+  check(`${width}x${height} cancel returns to settings`,await dialog.isVisible()&&await dialog.getByRole('tab',{name:'Account',exact:true}).getAttribute('aria-selected')==='true');
+  await dialog.getByRole('tab',{name:'Connections',exact:true}).click();await dialog.getByRole('button',{name:'Manage connections'}).click();
   await page.waitForURL('**/#import');check(`${width}x${height} connections destination`,await page.locator('.accounts-page').isVisible());
   if(mobile){
    for(const[label,hash,selector]of [['Risk Desk','dashboard','.astra-dashboard'],['Insights','coach','.insights-preview'],['Limits','rules','.limits-preview'],['Passport','passport','.workspace-storage-required']]){
@@ -106,7 +108,9 @@ try{
    await page.getByRole('button',{name:'Toggle menu',exact:true}).tap();await profile.tap();await popup.getByRole('menuitem',{name:'Edit profile',exact:true}).tap();await dialog.waitFor();
    check(`${width}x${height} touch opens editable profile`,await dialog.locator('#cova-username').isEnabled());await dialog.getByRole('button',{name:'Cancel',exact:true}).tap();
    await profile.tap();await popup.getByRole('menuitem',{name:'Settings',exact:true}).tap();await dialog.waitFor();check(`${width}x${height} touch opens settings`,await fits());await page.keyboard.press('Escape');
-   await profile.tap();let footerConfirmed=false;page.once('dialog',async d=>{footerConfirmed=d.type()==='confirm'&&d.message().includes('cannot be undone');await d.dismiss();});await panel.getByRole('button',{name:'Delete account',exact:true}).tap();await page.waitForTimeout(150);check(`${width}x${height} expanded footer delete confirms (cancelled)`,footerConfirmed);
+   await profile.tap();await panel.getByRole('button',{name:'Delete account',exact:true}).tap();await confirmSheet.waitFor();
+   check(`${width}x${height} expanded footer delete confirms`,/cannot be undone/i.test(await confirmSheet.innerText()));
+   await confirmSheet.getByRole('button',{name:'Keep account',exact:true}).tap();await confirmSheet.waitFor({state:'detached'});check(`${width}x${height} cancelled footer delete leaves menu available`,await panel.isVisible());
   }
   check(`${width}x${height} no horizontal document overflow`,await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   await context.close();

@@ -40,6 +40,7 @@ import {
   Trade,
 } from "./lib/risk";
 import {
+  COVA_SUPABASE_STORAGE_KEY,
   consumeSupabasePasswordRecoveryCallback,
   consumeSupabasePasswordRecoveryEvent,
   getSupabaseAuthSessionId,
@@ -64,6 +65,7 @@ import { ProviderResources } from "./components/ProviderResources";
 import "./styles/vendorCompliance.css";
 import { RouteFrame } from "./components/LayoutShell";
 import { AuthGate, AuthSheet } from "./components/AuthPanels";
+import { AccountDeleteConfirmation } from './components/AccountDeleteConfirmation';
 import { CommunityPage, FeaturesPage, PricingPage, ResourcesPage } from "./components/MarketingPages";
 import { PrivacyPage, SecurityPage, TermsPage } from "./components/LegalPages";
 
@@ -92,7 +94,7 @@ import { BROKER_STATUS_KEY, brokerMessageForStatus, clearBrokerStatus, readBroke
 
 import { buildFirmConnectUrl, canRedirectToFirmProvider, csvExportGuides, getFirmProviderHost, getPropFirm, type PropFirmId } from "./lib/propFirms";
 import { isProtectedSection, sections, useHashSection, type Section } from "./lib/appRoutes";
-import { clearActiveStorageIdentity, removeCurrentIdentityStorage, scopedStorageKey, setActiveStorageIdentity } from "./lib/storageScope";
+import { clearActiveStorageIdentity, getActiveStorageIdentity, removeCurrentIdentityStorage, scopedStorageKey, setActiveStorageIdentity } from "./lib/storageScope";
 import { getAccountSourceLabel } from "./lib/tradeSourceLabel";
 import { filterTradeAccount, HistorySelectionEpoch, tradeAccountKey } from "./lib/tradovateHistory";
 
@@ -107,6 +109,12 @@ type AuthMode = "login" | "signup";
 type ImportMode = "append" | "replace" | "merge";
 type ToastTone = "info" | "success" | "warning";
 type ToastState = { message: string; tone?: ToastTone } | null;
+type DeleteDecision = {
+  demo: boolean;
+  opener: HTMLElement | null;
+  current: () => boolean;
+  settle: (accepted: boolean) => void;
+};
 
 type PlanTier = "free" | "pro";
 type Entitlements = {
@@ -189,6 +197,10 @@ function TradingApp() {
   }
   const [rules, setRules] = useState<RiskRule[]>(() => loadAuthSession() ? loadState()?.rules ?? defaultRules : defaultRules);
   const [pendingSupabaseSession, setPendingSupabaseSession] = useState<SupabaseSession | null>(null);
+  const [deleteDecision, setDeleteDecision] = useState<DeleteDecision | null>(null);
+  const decisionRef = useRef<DeleteDecision | null>(null);
+  const deleteBusy = useRef(false);
+  const deleteMounted = useRef(false);
   const [passwordRecoverySession, setPasswordRecoverySession] = useState<SupabaseSession | null>(null);
   const authGenerationRef = useRef(0);
   const identitySwitchGenerationRef = useRef(0);
@@ -943,36 +955,65 @@ function TradingApp() {
     announce("Saved provider credentials were disconnected.", "success");
   }
 
+  // Compare session identity, not the timestamp at which another tab verified it.
+  // A pending first sign-in may not have ordinary workspace storage yet.
+  function deletionDeviceBinding(session: SupabaseSession, pending: boolean): string | null {
+    try {
+      const id = session.user.id, sid = getSupabaseAuthSessionId(session.access_token);
+      if (!id || !sid) return null;
+      const active = getActiveStorageIdentity();
+      if ((active || !pending) && active !== encodeURIComponent(id.trim().toLowerCase())) return null;
+      const raw = localStorage.getItem(AUTH_SESSION_KEY);
+      if (raw !== null || !pending) {
+        const saved = raw === null ? null : JSON.parse(raw) as AuthSession | null;
+        if (saved?.source !== 'supabase' || saved.userId !== id || saved.providerSessionId !== sid) return null;
+      }
+      const provider = localStorage.getItem(COVA_SUPABASE_STORAGE_KEY);
+      if (provider !== null) {
+        const value = JSON.parse(provider);
+        if (value?.user?.id !== id || typeof value.access_token !== 'string' || getSupabaseAuthSessionId(value.access_token) !== sid) return null;
+      }
+      return JSON.stringify([id, sid, active, raw !== null, provider !== null]);
+    } catch { return null; }
+  }
+
   async function deletePendingAccount() {
     const session = pendingSupabaseSession;
     if (!session?.access_token || !session.user.id) {
       throw new Error("The verified member session expired. Sign in again.");
     }
-    const confirmed = window.confirm("Permanently delete this Cova account, stored connector tokens, and this account's Cova data on this device? This cannot be undone.");
-    if (!confirmed) {
-      return;
-    }
-    const deletionIdentityGeneration = identitySwitchGenerationRef.current;
-    advanceAuthGeneration();
-    const response = await fetch("/api/account/delete", {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${session.access_token}` },
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => null);
-    const data = response ? await response.json().catch(() => ({})) as { deleted?: boolean; error?: string } : {};
-    if (!response?.ok || !data.deleted) {
-      throw new Error(data.error || "Account deletion could not be completed.");
-    }
-    if (!hasDeletionIdentityContinuity(session.user.id, deletionIdentityGeneration)) {
-      announce("Account deleted. The browser identity changed, so its local data was left untouched.", "warning");
-      return;
-    }
-    setActiveStorageIdentity(session.user.id);
-    const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
-    lockSupabaseLocally();
-    lockWorkspace(false);
-    await settleWithin(signOutSupabase(), 5_000).catch(() => undefined);
-    announce(deviceCleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
+    const generation = authGenerationRef.current;
+    const readDeviceBinding = () => deletionDeviceBinding(session, true);
+    const deviceBinding = readDeviceBinding();
+    if (deviceBinding === null) throw new Error('The browser account changed. Reload before trying again.');
+    const current = () => deviceBinding !== null && readDeviceBinding() === deviceBinding
+      && isCurrentSupabaseTask(session, generation) && !providerSessionsBlockedRef.current
+      && !passwordRecoveryUserIdRef.current && pendingPolicyUserIdRef.current === session.user.id
+      && validatedAccessTokenRef.current === session.access_token;
+    return withDeleteConfirmation(false, current, async () => {
+      const deletionIdentityGeneration = identitySwitchGenerationRef.current;
+      advanceAuthGeneration();
+      const response = await fetch("/api/account/delete", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null);
+      const data = response ? await response.json().catch(() => ({})) as { deleted?: boolean; error?: string } : {};
+      if (!response?.ok || !data.deleted) {
+        throw new Error(data.error || "Account deletion could not be completed.");
+      }
+      if (!hasDeletionIdentityContinuity(session.user.id, deletionIdentityGeneration) || readDeviceBinding() !== deviceBinding) {
+        announce("Account deleted. The browser identity changed, so its local data was left untouched.", "warning");
+        return;
+      }
+      setActiveStorageIdentity(session.user.id);
+      const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
+      lockSupabaseLocally();
+      lockWorkspace(false);
+      // The server deleted this identity. Do not start an unscoped SDK sign-out
+      // whose delayed completion could clear a different tab's newer login.
+      announce(deviceCleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
+    });
   }
 
   function handleSupabaseAuthFailure() {
@@ -1088,56 +1129,74 @@ function TradingApp() {
     }
     const deletingUserId = authSession.userId;
     const deletionSession = providerSessionRef.current;
-    const confirmed = window.confirm("Permanently delete your Cova account, stored connector tokens, and this device's Cova data? This cannot be undone.");
-    if (!confirmed) {
-      return;
-    }
-
-    if (authSession.source === "local-preview") {
-      const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
-      await signOut();
-      announce(deviceCleanupConfirmed ? "Demo account data was removed from this device." : "Demo account closed. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
-      return;
-    }
-
-    if (
-      !deletingUserId ||
-      !deletionSession?.access_token ||
-      deletionSession.user.id !== deletingUserId ||
-      validatedAccessTokenRef.current !== deletionSession.access_token
-    ) {
-      hideWorkspaceForAuthCheck();
-      announce("The verified account changed. Reload before trying account deletion again.", "warning");
-      return;
-    }
-
-    const deletionIdentityGeneration = identitySwitchGenerationRef.current;
-    advanceAuthGeneration();
-
-    try {
-      const response = await fetch("/api/account/delete", {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${deletionSession.access_token}` },
-        signal: AbortSignal.timeout(10_000),
-      });
-      const data = await response.json() as { deleted?: boolean; error?: string };
-      if (!response.ok || !data.deleted) {
-        throw new Error(data.error || "Account deletion could not be completed.");
-      }
-      if (!hasDeletionIdentityContinuity(deletingUserId, deletionIdentityGeneration)) {
-        announce("Account deleted. The browser identity changed, so its local data was left untouched.", "warning");
+    const generation = authGenerationRef.current;
+    const demo = authSession.source === "local-preview";
+    const readDeviceBinding = () => deletionSession ? deletionDeviceBinding(deletionSession, false) : null;
+    const deviceBinding = readDeviceBinding();
+    let failure: string | undefined;
+    const warn = (message: string) => { failure = message; announce(message, 'warning'); };
+    const current = () => {
+      if (authSessionRef.current !== authSession || generation !== authGenerationRef.current
+        || pendingPolicyUserIdRef.current || passwordRecoveryUserIdRef.current || authCeremonyActiveRef.current) return false;
+      // A different tab may have switched this device's storage owner without a React render.
+      try {
+        const saved: AuthSession | null = JSON.parse(localStorage.getItem(AUTH_SESSION_KEY) || "null");
+        const owner = toImportPrincipalIdentity(authSession);
+        if (!owner || getActiveStorageIdentity() !== encodeURIComponent(owner.toLowerCase())
+          || saved?.source !== authSession.source
+          || toImportPrincipalIdentity(saved) !== owner) return false;
+        if (demo) return !providerSessionRef.current && !localStorage.getItem(COVA_SUPABASE_STORAGE_KEY) && saved.signedInAt === authSession.signedInAt;
+        return !!deletionSession && !providerSessionsBlockedRef.current && activeProviderUserIdRef.current === deletingUserId
+          && isCurrentSupabaseTask(deletionSession, generation) && deviceBinding !== null && readDeviceBinding() === deviceBinding;
+      } catch { return false; }
+    };
+    if (!current()) { warn('The browser account changed. Reload before trying again.'); return failure; }
+    await withDeleteConfirmation(demo, current, async () => {
+      if (authSession.source === "local-preview") {
+        const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
+        lockWorkspace(false);
+        announce(deviceCleanupConfirmed ? "Demo account data was removed from this device." : "Demo account closed. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
         return;
       }
-      setActiveStorageIdentity(deletingUserId);
-      const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
-      lockSupabaseLocally();
-      lockWorkspace(false);
-      const remoteCleanup = await settleWithin(signOutSupabase(), 5_000).catch(() => ({ error: new Error("Sign-out timed out.") }));
-      const cleanupConfirmed = deviceCleanupConfirmed && !remoteCleanup.error;
-      announce(cleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser or remote session cleanup could not be fully confirmed.", cleanupConfirmed ? "success" : "warning");
-    } catch (error) {
-      announce(error instanceof Error ? error.message : "Account deletion could not be completed.", "warning");
-    }
+
+      if (
+        !deletingUserId ||
+        !deletionSession?.access_token ||
+        deletionSession.user.id !== deletingUserId ||
+        validatedAccessTokenRef.current !== deletionSession.access_token
+      ) {
+        hideWorkspaceForAuthCheck();
+        announce("The verified account changed. Reload before trying account deletion again.", "warning");
+        return;
+      }
+
+      const deletionIdentityGeneration = identitySwitchGenerationRef.current;
+      advanceAuthGeneration();
+
+      try {
+        const response = await fetch("/api/account/delete", {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${deletionSession.access_token}` },
+          signal: AbortSignal.timeout(10_000),
+        });
+        const data = await response.json() as { deleted?: boolean; error?: string };
+        if (!response.ok || !data.deleted) {
+          throw new Error(data.error || "Account deletion could not be completed.");
+        }
+        if (!hasDeletionIdentityContinuity(deletingUserId, deletionIdentityGeneration) || deviceBinding === null || readDeviceBinding() !== deviceBinding) {
+          announce("Account deleted. The browser identity changed, so its local data was left untouched.", "warning");
+          return;
+        }
+        setActiveStorageIdentity(deletingUserId);
+        const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
+        lockSupabaseLocally();
+        lockWorkspace(false);
+        announce(deviceCleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
+      } catch (error) {
+        warn(error instanceof Error ? error.message : "Account deletion could not be completed.");
+      }
+    });
+    return failure;
   }
 
   function signInAsDevPreview() {
@@ -1241,6 +1300,45 @@ function TradingApp() {
   function announce(message: string, tone: ToastTone = "info") {
     setToast({ message, tone });
     window.setTimeout(() => setToast((current) => current?.message === message ? null : current), 2800);
+  }
+
+  // A retained callback can only consume its own prompt, once, even before React renders.
+  useLayoutEffect(() => {
+    deleteMounted.current = true;
+    return () => { deleteMounted.current = false; decisionRef.current?.settle(false); };
+  }, []);
+  useLayoutEffect(() => {
+    const decision = decisionRef.current;
+    if (decision && !decision.current()) decision.settle(false);
+  });
+
+  async function withDeleteConfirmation(demo: boolean, authorized: () => boolean, perform: () => Promise<void>) {
+    const location = window.location.href;
+    const current = () => deleteMounted.current && location === window.location.href && authorized();
+    if (deleteBusy.current || !current()) return;
+    deleteBusy.current = true;
+    try {
+      // The mobile footer also requests menu dismissal in this click. Keep the
+      // initiator mounted underneath the modal so cancelling restores that button.
+      if (mobileOpen) setMobileOpen(true);
+      const accepted = await new Promise<boolean>(resolve => {
+        const decision: DeleteDecision = {
+          demo, current,
+          opener: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+          settle(affirmative) {
+            if (decisionRef.current !== decision) return;
+            decisionRef.current = null;
+            setDeleteDecision(null);
+            resolve(affirmative);
+          },
+        };
+        decisionRef.current = decision;
+        setDeleteDecision(decision);
+      });
+      if (accepted && current()) await perform();
+    } finally {
+      deleteBusy.current = false;
+    }
   }
 
   function getCurrentImportPrincipal(): ImportPrincipal | null {
@@ -1496,6 +1594,8 @@ function TradingApp() {
         pendingPolicyConfirmation={Boolean(pendingSupabaseSession)}
       />
       <Toast toast={toast} />
+      {deleteDecision && <AccountDeleteConfirmation demo={deleteDecision.demo} returnFocusTo={deleteDecision.opener}
+        onCancel={() => deleteDecision.settle(false)} onConfirm={() => deleteDecision.settle(true)} />}
       <HomeScreenInstall owner={authSession?.source === 'supabase' ? authSession.userId : undefined} eligible={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.hasWorkspace && workspaceSync.allowEdit && section === 'dashboard' && !mobileOpen && !authMode && !passwordRecoverySession && !pendingSupabaseSession && !toast} />
 
       <main className="relative z-10">
