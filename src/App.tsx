@@ -44,6 +44,7 @@ import {
   consumeSupabasePasswordRecoveryCallback,
   consumeSupabasePasswordRecoveryEvent,
   getSupabaseAuthSessionId,
+  readLegacyLoginState,
   getSupabaseClient,
   getSupabaseUserPlan,
   hasMismatchedSupabasePasswordRecoveryCallback,
@@ -287,6 +288,32 @@ function TradingApp() {
     }
 
     let mounted = true;
+    // A hint is not an SDK auth event. Only this tab's bound login may be
+    // dismissed; no shared receipt, pointer, ledger or SDK operation is ours.
+    const reconcileRetirement = () => {
+      const held = providerSessionRef.current;
+      if (!mounted || !held?.user.id || !getSupabaseAuthSessionId(held.access_token)) return;
+      const state = readLegacyLoginState(localStorage, held);
+      if (state === 'empty' || state === 'different') flushSync(() => dismissWorkspace(false));
+    };
+    let hints: BroadcastChannel | undefined;
+    try {
+      hints = new BroadcastChannel('cova.legacy-retirement.v1');
+      hints.onmessage = ({data}) => { if (data === 'check') reconcileRetirement(); };
+    } catch { /* Native storage removal remains available. */ }
+    const legacyRemoved = (event: StorageEvent) => {
+      if (event.storageArea === localStorage && event.key === COVA_SUPABASE_STORAGE_KEY && event.newValue === null) reconcileRetirement();
+    };
+    const resume = () => { if (!document.hidden) reconcileRetirement(); };
+    window.addEventListener('storage', legacyRemoved);
+    window.addEventListener('pageshow', resume);
+    document.addEventListener('visibilitychange', resume);
+    // A delayed null SDK observation has no identity. Never remove shared
+    // records on its authority or cancel a new password ceremony in progress.
+    const observedEmpty = (announceChange: boolean) => {
+      if (!mounted || (authCeremonyActiveRef.current && !providerSessionRef.current)) return;
+      if (readLegacyLoginState(localStorage, providerSessionRef.current) === 'empty') dismissWorkspace(announceChange);
+    };
     const initialAuthGeneration = authGenerationRef.current;
     client.auth.getSession().then(({ data }) => {
       const session = data.session;
@@ -294,8 +321,7 @@ function TradingApp() {
         return;
       }
       if (!session?.user?.email) {
-        invalidateProviderSession();
-        lockWorkspace(false);
+        observedEmpty(false);
         return;
       }
       if (
@@ -328,14 +354,7 @@ function TradingApp() {
 
     const { data } = client.auth.onAuthStateChange((event, session) => {
       if (!session?.user?.email) {
-        if (event === "SIGNED_OUT") {
-          providerSessionsBlockedRef.current = true;
-          passwordRecoveryUserIdRef.current = null;
-          passwordRecoverySessionIdRef.current = null;
-          setPasswordRecoverySession(null);
-        }
-        invalidateProviderSession();
-        lockWorkspace(event === "SIGNED_OUT");
+        observedEmpty(event === "SIGNED_OUT");
         return;
       }
       if (providerSessionsBlockedRef.current) {
@@ -377,6 +396,10 @@ function TradingApp() {
 
     return () => {
       mounted = false;
+      hints?.close();
+      window.removeEventListener('storage', legacyRemoved);
+      window.removeEventListener('pageshow', resume);
+      document.removeEventListener('visibilitychange', resume);
       // Leaving the normal App for the read-only entry must revoke already
       // pending auth/import continuations before they can persist or redirect.
       authGenerationRef.current += 1;
@@ -1050,6 +1073,19 @@ function TradingApp() {
   }
 
   function lockWorkspace(announceChange = true) {
+    dismissWorkspace(announceChange);
+    try {
+      localStorage.removeItem(AUTH_SESSION_KEY);
+      localStorage.removeItem(AUTH_INTENT_KEY);
+      localStorage.removeItem(OAUTH_FIRM_KEY);
+      clearActiveStorageIdentity();
+    } catch {
+      // This tab is already locked if browser storage is unavailable.
+    }
+  }
+
+  // View-only. Remote invalidation must never run the explicit local cleanup above.
+  function dismissWorkspace(announceChange: boolean) {
     providerSessionsBlockedRef.current = true;
     authCeremonyActiveRef.current = false;
     providerAuthAttemptIdRef.current += 1;
@@ -1058,14 +1094,6 @@ function TradingApp() {
     pendingPolicyUserIdRef.current = null;
     passwordRecoveryUserIdRef.current = null;
     passwordRecoverySessionIdRef.current = null;
-    try {
-      localStorage.removeItem(AUTH_SESSION_KEY);
-      localStorage.removeItem(AUTH_INTENT_KEY);
-      localStorage.removeItem(OAUTH_FIRM_KEY);
-      clearActiveStorageIdentity();
-    } catch {
-      // State is still locked below when browser storage is unavailable.
-    }
     setAuthSession(null);
     setPendingSupabaseSession(null);
     setPasswordRecoverySession(null);

@@ -1,4 +1,4 @@
-import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
+import { createClient, type Session, type SupabaseClient, type User } from "@supabase/supabase-js";
 
 
 let supabaseClient: SupabaseClient | null = null;
@@ -57,6 +57,18 @@ export function getSupabaseAuthSessionId(accessToken: string) {
   } catch {
     return "";
   }
+}
+
+// No SDK getSession(): inspecting a hint must never refresh, publish or clear.
+export function readLegacyLoginState(store: Pick<Storage, 'getItem'>, held: Session | null) {
+  try {
+    const raw = store.getItem(COVA_SUPABASE_STORAGE_KEY);
+    if (raw === null || raw === 'null') return 'empty';
+    const row = JSON.parse(raw);
+    const sid = typeof row?.access_token === 'string' && getSupabaseAuthSessionId(row.access_token);
+    if (!sid || typeof row.user?.id !== 'string' || !row.user.id) return 'unknown';
+    return held && held.user.id === row.user.id && getSupabaseAuthSessionId(held.access_token) === sid ? 'current' : 'different';
+  } catch { return 'unknown'; }
 }
 
 function consumeSupabasePasswordRecoveryProof(proven: boolean, accessToken: string) {
