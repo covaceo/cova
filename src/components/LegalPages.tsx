@@ -4,6 +4,7 @@ import type { Section } from "../lib/appRoutes";
 import "../styles/publicPolish.css";
 
 const EFFECTIVE_DATE = "July 22, 2026";
+const PRIVACY_EFFECTIVE_DATE = "December 9, 2026";
 const SUPPORT_EMAIL = "support@covadesk.com";
 
 type LegalRoute = "privacy" | "terms" | "security";
@@ -56,7 +57,7 @@ function LegalDocument({
             </div>
             <h1 className="max-w-4xl text-5xl leading-[0.96] tracking-[-0.055em] md:text-7xl lg:text-8xl">{title}</h1>
             <div className="legal-intro mt-6 max-w-3xl text-base leading-8">{intro}</div>
-            <p className="legal-meta mt-5 text-xs uppercase tracking-[0.18em]">Effective {EFFECTIVE_DATE}</p>
+            <p className="legal-meta mt-5 text-xs uppercase tracking-[0.18em]">Effective {active === "privacy" ? PRIVACY_EFFECTIVE_DATE : EFFECTIVE_DATE}</p>
           </div>
           <nav className="flex flex-wrap gap-2" aria-label="Legal pages">
             {links.map((link) => (
@@ -123,7 +124,7 @@ export function PrivacyPage({ go }: LegalPageProps) {
     {
       title: "Information we collect",
       body: <><p>The information Cova processes depends on the features you use:</p><LegalList>
-        <li><strong className="font-medium text-white/82">Account and contact data:</strong> email address, authentication identifier, account plan, signup and policy-acceptance records, support messages, and account preferences.</li>
+        <li><strong className="font-medium text-white/82">Account and contact data:</strong> email address, authentication identifier, account plan, signup and policy-acceptance records, support messages, and account preferences. If you choose Continue with Google, Cova and its sign-in provider use your email address, Google account ID, and basic profile information to sign you in. Signing in does not give Cova access to other personal information in your Google account.</li>
         <li><strong className="font-medium text-white/82">Trading and journal data:</strong> CSV contents, trade dates, instruments, direction, quantity, entry and exit values, profit and loss, risk values, setup labels, notes, limits, review results, and Passport settings.</li>
         <li><strong className="font-medium text-white/82">Connected-account data, when a provider connection is enabled:</strong> provider username or account label, provider account identifiers, balances, fills, trades, statements, session tokens, provider-granted scope, and expiration information. Cova does not ask for broker passwords. Direct provider synchronization is not currently active in production; provider approval and connector verification remain pending.</li>
         <li><strong className="font-medium text-white/82">Technical data:</strong> IP address, request time, browser and device information, security events, cookie identifiers, and server logs generated when the service is requested.</li>

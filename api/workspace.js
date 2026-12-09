@@ -4940,7 +4940,7 @@ async function resolveBillingPlan(user, options = {}) {
 //#endregion
 //#region api/_lib/legal-policy.js
 var CURRENT_TERMS_VERSION = "2026-07-22";
-var CURRENT_PRIVACY_VERSION = "2026-07-22";
+var CURRENT_PRIVACY_VERSION = "2026-12-09";
 //#endregion
 //#region api/_lib/auth.js
 var ApiError = class extends Error {

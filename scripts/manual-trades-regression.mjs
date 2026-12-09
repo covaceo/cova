@@ -47,7 +47,8 @@ test('actual App confirmation cannot overwrite a concurrent ledger edit',()=>{
    }
    map.set(k,v);
   }};
-  const invoke=new Function('tradeAccount','tradesRef','dashboardPrincipal','getCurrentImportPrincipal','dashboardSelectionCurrent','confirmManualNet','persistManualNetConfirmation','scopedStorageKey','STORAGE_KEY','announce',code+';return confirmManualNetRows;')('Tradovate:71',{current:rows},owner,()=>owner,()=>true,confirmManualNet,persistManualNetConfirmation,()=>key,key,()=>{});
+  const ledgerKeyNow=load('src/lib/storageScope.ts').captureOwnedStorageKey('ledger',owner.identity,()=>true,global.localStorage);
+  const invoke=new Function('tradeAccount','tradesRef','dashboardPrincipal','getCurrentImportPrincipal','dashboardSelectionCurrent','confirmManualNet','persistManualNetConfirmation','ledgerKeyNow','announce',code+';return confirmManualNetRows;')('Tradovate:71',{current:rows},owner,()=>owner,()=>true,confirmManualNet,persistManualNetConfirmation,ledgerKeyNow,()=>{});
   const error=invoke(structuredClone([a,b]),'Tradovate:71');
   assert.equal(ledgerWrites,0);assert.equal(rows[2].pnl,77);
   const saved=JSON.parse(map.get(key)).trades,effective=resolveManualNetConfirmations(saved,'owner-a');

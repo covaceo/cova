@@ -28,7 +28,8 @@ function notifyIngestion() {
 }
 /** Durable trade data always takes priority over optional, reconstructible badges.
  * Never delete ledger/auth/settings or restore a receipt from an old snapshot. */
-export function persistTradingLedger(storageKey: string, serialized: string): boolean {
+export function persistTradingLedger(storageKey: string, serialized: string, current = () => true): boolean {
+  if (!current()) return false;
   try { localStorage.setItem(storageKey, serialized); return true; } catch { /* Reclaim optional metadata only. */ }
   try {
     for (const [name] of ingestionEntries()) localStorage.removeItem(name);
@@ -36,6 +37,7 @@ export function persistTradingLedger(storageKey: string, serialized: string): bo
     for (let i = 0; i < localStorage.length; i++) { const name = localStorage.key(i); if (name?.startsWith(MANUAL_NET_PREFIX)) confirmations.push(name); }
     for (const name of confirmations) localStorage.removeItem(name);
     notifyIngestion();
+    if (!current()) return false;
     localStorage.setItem(storageKey, serialized);
     return true;
   } catch { return false; }

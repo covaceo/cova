@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import type { Session as SupabaseSession } from "@supabase/supabase-js";
 import { beginAuthViewportSession } from "../lib/authViewport";
+import { cancelGoogleSignIn, isGoogleAuthEnabled, startGoogleSignIn } from "../lib/googleAuth";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { ArrowRight, ArrowUpRight, ChevronDown, Eye, EyeOff, FileText, Link2, LockKeyhole, LogOut, Mail, RotateCw, Shield, SlidersHorizontal, Trash2, Unlink2, X } from "lucide-react";
 import { buildHostedAuthUrl, canRedirectToHostedAuth, isDemoPreviewEnabled, isLocalPreview } from "../lib/authEnvironment";
@@ -59,11 +60,11 @@ type AuthSheetProps = {
   onAuthAttemptAborted: (attemptId: number) => void;
   onAuthSessionIsCurrent: (session: SupabaseSession, attemptId: number) => boolean;
   onAuthAttemptStarted: () => number;
-  onDiscardAuthSession: (session: SupabaseSession) => Promise<void>;
   onDeleteRestrictedAccount: () => Promise<void>;
   onDevPreview: () => void;
   onDisconnectProviders: () => Promise<void>;
   onInspectProviders: () => Promise<void>;
+  onSignOutRestricted: () => Promise<void>;
   onPasswordRecovered: () => void;
   onPolicyAccepted: () => Promise<void>;
   onUpdatePassword: (password: string) => Promise<void>;
@@ -123,9 +124,9 @@ export function AuthSheet({
   onAuthAttemptStarted,
   onDeleteRestrictedAccount,
   onDevPreview,
-  onDiscardAuthSession,
   onDisconnectProviders,
   onInspectProviders,
+  onSignOutRestricted,
   onPasswordRecovered,
   onPolicyAccepted,
   onUpdatePassword,
@@ -147,6 +148,7 @@ export function AuthSheet({
   const reduceMotion = useReducedMotion();
   const showDevPreview = isDemoPreviewEnabled();
   const authOpen = Boolean(mode);
+  const googleReady = isGoogleAuthEnabled(supabaseReady, showDevPreview) && typeof navigator !== "undefined" && Boolean(navigator.locks);
   const [modalIsolationActive, setModalIsolationActive] = useState(authOpen);
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -267,8 +269,9 @@ export function AuthSheet({
   }, [modalIsolationActive]);
 
   function saveAuthIntent(authMode: AuthMode) {
+    cancelGoogleSignIn(true);
     const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash || "#dashboard"}`;
-    localStorage.setItem(authIntentKey, JSON.stringify({
+    sessionStorage.setItem(authIntentKey, JSON.stringify({
       email: email.trim(),
       mode: authMode,
       returnTo,
@@ -277,9 +280,26 @@ export function AuthSheet({
   }
 
   function switchMode(nextMode: AuthMode) {
+    cancelGoogleSignIn();
     setView("credentials");
     setNotice("");
     setMode(nextMode);
+  }
+
+  async function continueWithGoogle() {
+    if (!mode || !googleReady || view !== "credentials" || pendingPolicyConfirmation || passwordRecovery || credentialRequestInFlightRef.current) return;
+    credentialRequestInFlightRef.current = true;
+    setAuthBusy(true);
+    setNotice("");
+    try {
+      // Starting a redirect must NOT unlock the ordinary provider session latch.
+      await startGoogleSignIn(mode, isDemoPreviewEnabled());
+    } catch {
+      setNotice("Could not start Google sign-in. Try again or use your email.");
+    } finally {
+      credentialRequestInFlightRef.current = false;
+      setAuthBusy(false);
+    }
   }
 
   async function submitCredentials(event: FormEvent<HTMLFormElement>) {
@@ -321,7 +341,6 @@ export function AuthSheet({
           }
           if (data.session && !onAuthSessionIsCurrent(data.session, providerAttemptId)) {
             providerAttemptStarted = false;
-            await onDiscardAuthSession(data.session);
             return;
           }
           if (data.session) {
@@ -347,7 +366,6 @@ export function AuthSheet({
         }
         if (!onAuthSessionIsCurrent(data.session, providerAttemptId)) {
           providerAttemptStarted = false;
-          await onDiscardAuthSession(data.session);
           return;
         }
         setNotice("Signing you in...");
@@ -543,8 +561,8 @@ export function AuthSheet({
 
                   <form className="policy-form" onSubmit={submitPolicy}>
                     <div className="policy-documents">
-                      <a href="#terms" rel="noopener noreferrer" target="_blank"><FileText aria-hidden="true" />Terms of Service<ArrowUpRight aria-hidden="true" /></a>
-                      <a href="#privacy" rel="noopener noreferrer" target="_blank"><Shield aria-hidden="true" />Privacy Policy<ArrowUpRight aria-hidden="true" /></a>
+                      <a href="/?read-policy=terms" rel="noopener noreferrer" target="_blank"><FileText aria-hidden="true" />Terms of Service<ArrowUpRight aria-hidden="true" /></a>
+                      <a href="/?read-policy=privacy" rel="noopener noreferrer" target="_blank"><Shield aria-hidden="true" />Privacy Policy<ArrowUpRight aria-hidden="true" /></a>
                       <label className="policy-agreement">
                         <input data-auth-initial-focus checked={policyAccepted} onChange={(event) => setPolicyAccepted(event.target.checked)} required type="checkbox" />
                         <span>I agree to the Terms of Service and Privacy Policy.</span>
@@ -567,7 +585,7 @@ export function AuthSheet({
                         </div>
                       </div>
                     </details>
-                    <button className="policy-signout" disabled={authBusy} onClick={close} type="button"><LogOut aria-hidden="true" />Sign out</button>
+                    <button className="policy-signout" disabled={authBusy} onClick={() => { void onSignOutRestricted(); }} type="button"><LogOut aria-hidden="true" />Sign out</button>
                   </div>
                 </>
               ) : passwordRecovery ? (
@@ -644,8 +662,24 @@ export function AuthSheet({
                   <button className="entry-primary cova-button cova-button-primary" disabled={authBusy} type="submit">
                     {authBusy ? (isSignup ? "Creating account..." : "Signing in...") : isSignup ? "Create account" : "Sign in"}
                   </button>
+                  {googleReady && (
+                    <>
+                    <div className="entry-divider" aria-hidden="true"><span>or</span></div>
+                    <button className="entry-google cova-button cova-button-secondary mt-5 inline-flex w-full items-center justify-center gap-3 px-6 py-3 font-body text-sm font-medium disabled:opacity-60" disabled={authBusy} onClick={continueWithGoogle} type="button">
+                      <span aria-hidden="true" className="grid h-6 w-6 place-items-center rounded-sm bg-white">
+                        <svg width="18" height="18" viewBox="0 0 18 18" focusable="false">
+                          <path fill="#4285F4" d="M17.64 9.205c0-.639-.057-1.252-.164-1.841H9v3.481h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.909c1.702-1.567 2.683-3.875 2.683-6.614Z" />
+                          <path fill="#34A853" d="M9 18c2.43 0 4.468-.806 5.957-2.181l-2.909-2.258c-.806.54-1.837.86-3.048.86-2.345 0-4.328-1.584-5.036-3.711H.957v2.332A9 9 0 0 0 9 18Z" />
+                          <path fill="#FBBC05" d="M3.964 10.71A5.41 5.41 0 0 1 3.682 9c0-.593.102-1.17.282-1.71V4.958H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.042l3.007-2.332Z" />
+                          <path fill="#EA4335" d="M9 3.58c1.321 0 2.508.454 3.44 1.346l2.582-2.581C13.463.892 11.426 0 9 0A9 9 0 0 0 .957 4.958L3.964 7.29C4.672 5.163 6.655 3.58 9 3.58Z" />
+                        </svg>
+                      </span>
+                      Continue with Google
+                    </button>
+                    </>
+                  )}
                   {isSignup ? (
-                    <p className="entry-note">After verifying your email, you’ll review Cova’s <a href="#terms" rel="noopener noreferrer" target="_blank">Terms of Service</a> and <a href="#privacy" rel="noopener noreferrer" target="_blank">Privacy Policy</a>.</p>
+                    <p className="entry-note">After verifying your email, you’ll review Cova’s <a href="/?read-policy=terms" rel="noopener noreferrer" target="_blank">Terms of Service</a> and <a href="/?read-policy=privacy" rel="noopener noreferrer" target="_blank">Privacy Policy</a>.</p>
                   ) : supabaseReady ? (
                     <button className="entry-link-alternative" disabled={authBusy} onClick={() => { void emailLoginLink(); }} type="button">Email me a sign-in link</button>
                   ) : null}

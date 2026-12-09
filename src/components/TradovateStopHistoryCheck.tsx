@@ -11,12 +11,13 @@ type Props = {
   trades: readonly Trade[];
   captureCurrent: () => (() => boolean) | null;
   accountControl?: ReactNode;
+  fetcher?: typeof fetch;
 };
-export function TradovateStopHistoryCheck({owner,connectionId,enabled,selectedAccount,trades,captureCurrent,accountControl}: Props) {
+export function TradovateStopHistoryCheck({owner,connectionId,enabled,selectedAccount,trades,captureCurrent,accountControl,fetcher=authorizedFetch}: Props) {
   const [selectedId,setSelectedId]=useState("");
   const [view,setView]=useState<{key:string;evidence?:StopEvidence;message?:string;current:()=>boolean}|null>(null);
   const [pending,setPending]=useState("");
-  const probe=useRef(new StopHistoryProbe(authorizedFetch));
+  const probe=useRef(new StopHistoryProbe(fetcher));
   const generation=useRef(0), running=useRef(false);
   const preview=useRef<HTMLDivElement|null>(null);
   function revoke() {

@@ -1,8 +1,9 @@
+import { getActiveStorageIdentity as active } from './storageScope';
 import type { Trade } from './risk';
 type Entry = { contract?: string; id: string; at: string; deltaCents: number; balanceCents: number; category: 'fee' | 'trade' | 'funding'; type: string; currency: 'USD' };
 export type Cash = { status: 'reconciled'; version: 1; accountId: string; currency: 'USD'; window: { startDate: string; endDate: string }; asOf: string; basis: string; grossCents: number; feeCents: number; netCents: number; nonTradingCents: number; openingBalanceCents: number | null; closingBalanceCents: number | null; entries: Entry[] };
 export type CashSummary = { status: 'unavailable'; reason: string } | { status: 'available'; netCents: number; feeCents: number; grossCents: number; asOf: string; startDate: string; endDate: string; points: { label: string; value: number; deltaCents: number; cumulativeCents: number }[] };
-const active = () => localStorage.getItem('cova-active-storage-identity-v1') || '';
+
 const key = (owner: string, account: string) => `cova-broker-cash-v1:${account}:${owner}`;
 const normalized = (owner: string) => encodeURIComponent(owner.trim().toLowerCase());
 const fingerprint = (trades: readonly Trade[]) => JSON.stringify(trades.map(t => [t.id,t.date.slice(0,10),t.pnl,t.source?.provider==='Tradovate'?t.source.openedAt:null,t.source?.provider==='Tradovate'?t.source.closedAt:null]).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))));

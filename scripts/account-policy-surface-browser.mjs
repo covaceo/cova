@@ -23,7 +23,8 @@ const forbidden=()=>{throw Error('Unexpected auth action');};
 function Fixture() { const [mode,setMode]=useState(null); return <main><button onClick={()=>setMode('login')}>Open policy review</button>
 <AuthSheet authIntentKey='unused' mode={mode} setMode={setMode} passwordRecovery={false} pendingPolicyConfirmation={true}
 close={()=>{window.calls.push('close');setMode(null);}} onAuthenticated={forbidden} onAuthAttemptAborted={forbidden}
-onAuthSessionIsCurrent={forbidden} onAuthAttemptStarted={forbidden} onDiscardAuthSession={forbidden} onDevPreview={forbidden}
+onAuthSessionIsCurrent={forbidden} onAuthAttemptStarted={forbidden} onDevPreview={forbidden}
+onSignOutRestricted={async()=>{window.calls.push('signout');setMode(null);}}
 onPasswordRecovered={forbidden} onUpdatePassword={forbidden} onPolicyAccepted={()=>{window.calls.push('accept');return new Promise(r=>window.finishSave=r);}}
 onInspectProviders={async()=>{window.calls.push('inspect');throw Error('Fixture inspection notice.');}}
 onDisconnectProviders={async()=>{window.calls.push('disconnect');}} onDeleteRestrictedAccount={async()=>{window.calls.push('delete');}}/></main> }
@@ -72,12 +73,12 @@ try {
     assert.ok(Math.abs(opts.rect.y-out.rect.y)<2 && opts.rect.right<=out.rect.left,'Account options and Sign out share one non-overlapping footer row');
     assert.deepEqual(await measure(),{extra:0,documentExtra:0});
     await capture('unchecked');
-    for(const [name,hash] of [['Terms of Service','#terms'],['Privacy Policy','#privacy']]) {
-      const link=dialog.getByRole('link',{name,exact:true}); assert.equal(await link.getAttribute('href'),hash);
+    for(const [name,path] of [['Terms of Service','/?read-policy=terms'],['Privacy Policy','/?read-policy=privacy']]) {
+      const link=dialog.getByRole('link',{name,exact:true}); assert.equal(await link.getAttribute('href'),path);
       assert.ok((await stylesOf(link)).rect.height>=44,'Document row is an independent touch target');
       assert.equal(await link.getAttribute('target'),'_blank'); assert.match(await link.getAttribute('rel'),/noopener/);
       const popup=context.waitForEvent('page'); await link.click(); const doc=await popup;
-      await doc.waitForURL(origin+'/'+hash); assert.equal(await doc.evaluate(()=>window.opener===null),true); await doc.close();
+      await doc.waitForURL(origin+path); assert.equal(await doc.evaluate(()=>window.opener===null),true); await doc.close();
       assert.equal(await check.isChecked(),false,'Reading the documents must not imply agreement');
     }
     await summary.focus(); await page.keyboard.press('Enter'); await inspect.waitFor();
@@ -92,8 +93,9 @@ try {
     await capture('checked');
     await submit.click(); const saving=dialog.getByRole('button',{name:'Saving...'}); assert.equal(await saving.isDisabled(),true);
     await page.evaluate(()=>window.finishSave()); await submit.waitFor();
-    assert.deepEqual(await page.evaluate(()=>window.calls),['inspect','disconnect','delete','close','accept']);
+    assert.deepEqual(await page.evaluate(()=>window.calls),['inspect','disconnect','delete','signout','accept']);
     await page.keyboard.press('Escape'); await dialog.waitFor({state:'hidden'});
+    assert.deepEqual(await page.evaluate(()=>window.calls),['inspect','disconnect','delete','signout','accept','close']);
     assert.deepEqual(errors,[]); await context.close(); console.log(`PASS ${width}x${height}: legal links, unchecked gate, Account options, notices, callbacks, sign out, submit and Escape.`);
   }
 } finally { await browser.close(); }

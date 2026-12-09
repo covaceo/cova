@@ -201,8 +201,10 @@ export function SiteFooter({ go }: { go: (section: "privacy" | "terms" | "securi
           <div className="cova-site-footer-meta">
             <nav aria-label="Legal and support">
               <a href="#disclosures">Risk Disclosure</a>
-              <button onClick={() => go("privacy")} type="button">Privacy</button>
-              <button onClick={() => go("terms")} type="button">Terms</button>
+              {([['privacy', 'Privacy'], ['terms', 'Terms']] as const).map(([route, label]) => <a key={route} href={`#${route}`} onClick={event => {
+                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                event.preventDefault(); go(route);
+              }}>{label}</a>)}
               <button onClick={() => go("security")} type="button">Security</button>
               <a href="mailto:support@covadesk.com">Support</a>
             </nav>

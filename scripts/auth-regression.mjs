@@ -71,9 +71,11 @@ test("policy versions match the current public legal effective date", () => {
   const serverPolicy = read("api", "_lib", "legal-policy.js");
   const legalPages = read("src", "components", "LegalPages.tsx");
   assert.match(legalPages, /EFFECTIVE_DATE\s*=\s*["']July 22, 2026["']/);
+  assert.ok(legalPages.includes("If you choose Continue with Google, Cova and its sign-in provider use your email address, Google account ID, and basic profile information to sign you in. Signing in does not give Cova access to other personal information in your Google account."));
+  assert.match(legalPages, /PRIVACY_EFFECTIVE_DATE\s*=\s*["']December 9, 2026["']/);
   for (const policy of [clientPolicy, serverPolicy]) {
     assert.match(policy, /CURRENT_TERMS_VERSION\s*=\s*["']2026-07-22["']/);
-    assert.match(policy, /CURRENT_PRIVACY_VERSION\s*=\s*["']2026-07-22["']/);
+    assert.match(policy, /CURRENT_PRIVACY_VERSION\s*=\s*["']2026-12-09["']/);
   }
 });
 
@@ -142,19 +144,25 @@ test("authenticated member action records exact current policy versions with ser
     await handler({
       method: "POST",
       headers: {},
-      body: { termsVersion: "2026-07-22", privacyVersion: "2026-07-22" },
+      body: { termsVersion: "2026-07-22", privacyVersion: "2026-12-09" },
     }, anonymousResponse);
     assert.equal(anonymousResponse.statusCode, 401);
     assert.equal(calls.length, 0);
+    const stale = responseHarness();
+    await handler({method: "POST", headers: { authorization: "Bearer member-token" }, body: {termsVersion:"2026-07-22", privacyVersion:"2026-07-22"}}, stale);
+    assert.equal(stale.statusCode, 400);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith("/auth/v1/user"));
+    calls.length = 0;
 
     const response = responseHarness();
     await handler({
       method: "POST",
       headers: { authorization: "Bearer member-token" },
-      body: { termsVersion: "2026-07-22", privacyVersion: "2026-07-22" },
+      body: { termsVersion: "2026-07-22", privacyVersion: "2026-12-09" },
     }, response);
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-07-22" });
+    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-12-09" });
     assert.equal(calls.length, 2);
     const insertUrl = new URL(calls[1].url);
     assert.equal(insertUrl.searchParams.get("on_conflict"), "user_id,terms_version,privacy_version");
@@ -162,7 +170,7 @@ test("authenticated member action records exact current policy versions with ser
     assert.deepEqual(insert, {
       user_id: "11111111-1111-4111-8111-111111111111",
       terms_version: "2026-07-22",
-      privacy_version: "2026-07-22",
+      privacy_version: "2026-12-09",
       source: "web-signup",
     });
     assert.equal("accepted_at" in insert, false);
@@ -212,12 +220,12 @@ test("session consent status is read from the server-owned acceptance row", asyn
     const response = responseHarness();
     await handler({ method: "GET", headers: { authorization: "Bearer member-token" } }, response);
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-07-22" });
+    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-12-09" });
     assert.equal(calls.length, 2);
     const query = new URL(calls[1].url);
     assert.equal(query.searchParams.get("user_id"), "eq.11111111-1111-4111-8111-111111111111");
     assert.equal(query.searchParams.get("terms_version"), "eq.2026-07-22");
-    assert.equal(query.searchParams.get("privacy_version"), "eq.2026-07-22");
+    assert.equal(query.searchParams.get("privacy_version"), "eq.2026-12-09");
   } finally {
     global.fetch = priorFetch;
     if (priorUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = priorUrl;
@@ -241,7 +249,7 @@ test("opaque Supabase secret keys are sent only as apikey and never as a JWT bea
     const accepted = await hasPolicyAcceptance({
       userId: "11111111-1111-4111-8111-111111111111",
       termsVersion: "2026-07-22",
-      privacyVersion: "2026-07-22",
+      privacyVersion: "2026-12-09",
     });
     assert.equal(accepted, true);
     assert.equal(capturedHeaders.apikey, "sb_secret_fixture_only");
@@ -561,18 +569,18 @@ test("browser signup confirms policy only after Supabase authenticates the membe
   assert.match(app, /consent\.accepted[\s\S]*completeAuth\(/);
 });
 
-test("sign-out inspects SDK results and purges only Cova's Supabase persistence on fallback", () => {
-  const supabaseClient = read("src", "lib", "supabaseClient.ts");
-  const app = read("src", "App.tsx");
-  assert.match(supabaseClient, /COVA_SUPABASE_STORAGE_KEY/);
-  assert.match(supabaseClient, /export async function signOutSupabase/);
-  assert.match(supabaseClient, /const \{ error \} = await client\.auth\.signOut\(\)/);
-  assert.match(supabaseClient, /stopAutoRefresh\(\)/);
-  assert.match(supabaseClient, /export function lockSupabaseLocally/);
-  assert.match(supabaseClient, /signOut\(\{ scope: ["']local["'] \}\)/);
-  assert.match(supabaseClient, /localStorage\.removeItem\(COVA_SUPABASE_STORAGE_KEY\)/);
-  assert.match(app, /await signOutSupabase\(\)/);
-  assert.doesNotMatch(app, /auth\.signOut\(\)\.catch/);
+test("logout dispatches only the captured bearer with single-session scope", async () => {
+  const src = read("src", "lib", "supabaseClient.ts");
+  const fn = src.match(/export async function signOutSupabase\(session: Session\) \{[\s\S]*?\n\}/)?.[0];
+  assert.ok(fn);
+  const calls = [], session = { user: { id: 'member' }, access_token: 'inert' };
+  const context = { sessionIdentity: s => s?.user?.id || '', getSupabaseClient: () => ({ auth: {
+    admin: { signOut: async (...args) => { calls.push(args); return { error: null }; } },
+    getSession: assert.fail, signOut: assert.fail,
+  } }) };
+  runInNewContext(fn.replace('export ', '').replace('session: Session','session') + '; this.logout = signOutSupabase;', context);
+  assert.ok((await context.logout(null)).error); assert.equal(calls.length, 0);
+  assert.equal((await context.logout(session)).error, null); assert.deepEqual(calls, [['inert', 'local']]);
 });
 
 test("account deletion removes the auth owner first and relies on database cascades", async () => {
@@ -609,10 +617,11 @@ test("account deletion removes the auth owner first and relies on database casca
 
 test("temporary auth validation failures hide data without deleting member-scoped storage", () => {
   const app = read("src", "App.tsx");
-  const lockBody = app.match(/function lockWorkspace\([^)]*\)\s*\{([\s\S]*?)\n  \}\n\n  async function signOut/)?.[1] || "";
-  assert.doesNotMatch(lockBody, /removeCurrentIdentityStorage/);
-  assert.match(app, /function purgeCurrentAccountDeviceData\(\)[\s\S]*removeCurrentIdentityStorage\(\)/);
-  assert.match(app, /async function deleteAccount\(\)[\s\S]*tryPurgeCurrentAccountDeviceData\(\)[\s\S]*lockWorkspace/);
+  const lockBody = app.match(/function lockWorkspace\([^)]*\)\s*\{([\s\S]*?)\r?\n  \}/)?.[1];
+  assert.ok(lockBody);
+  assert.doesNotMatch(lockBody, /localStorage|removeOwnedSession|removeDeletedOwnerStorage|removeCurrentIdentityStorage|tryPurgeCurrentAccountDeviceData/);
+  assert.match(app, /function removeOwnedSessionLocked[\s\S]*?if \(ownsReceipt\)[\s\S]*?localStorage.removeItem\(key\)/);
+  assert.match(app, /async function deleteAccount\(\)[\s\S]*?await finishConfirmedDeletion\(deletionSession, false,/);
 });
 
 test("account deletion removes every Cova record scoped to the current browser identity", () => {
@@ -649,7 +658,7 @@ test("account deletion removes every Cova record scoped to the current browser i
   assert.equal(localStorage.getItem(`third-party-record${currentSuffix}`), "unrelated");
 
   const app = read("src", "App.tsx");
-  const purgeBody = app.match(/function purgeCurrentAccountDeviceData\(\)\s*\{([\s\S]*?)\n  \}/)?.[1] || "";
+  const purgeBody = app.match(/function tryPurgeCurrentAccountDeviceData\(\)\s*\{([\s\S]*?)\n  \}/)?.[1] || "";
   assert.match(purgeBody, /removeCurrentIdentityStorage\(\)/);
   assert.doesNotMatch(purgeBody, /removeScopedStorage/);
 });
@@ -712,6 +721,7 @@ test("password recovery pins the mutation to the captured bearer and aborts on i
     providerSessionRef: { current: { access_token: "token-A", user: { id: "user-A", email: "a@example.com" } } },
     providerSessionsBlockedRef: { current: false },
     getSupabaseAuthSessionId: (token) => token === "token-A" ? "session-A" : "session-B",
+    emailAttemptIsCurrent: () => true,
     verifySupabaseRecoveryIdentity: () => new Promise((resolve) => { resolveVerification = resolve; }),
     updateSupabasePassword: async (...args) => { updateCalls.push(args); return { data: { user: { id: "user-A" } }, error: null }; },
   };
@@ -742,7 +752,7 @@ test("provider auth attempt IDs reject stale responses and stale aborts", () => 
   const startSource = app.match(/function startProviderAuthAttempt\(\) \{[\s\S]*?\n  \}/)?.[0];
   const abortSource = app.match(/function abortProviderAuthAttempt\(attemptId: number\) \{[\s\S]*?\n  \}/)?.[0]
     ?.replace("attemptId: number", "attemptId");
-  const currentSource = app.match(/function isProviderAuthSessionCurrent\(session: SupabaseSession, attemptId: number\) \{[\s\S]*?\n  \}/)?.[0]
+  const currentSource = app.match(/function acceptPasswordResponse\(session: SupabaseSession, attemptId: number\) \{[\s\S]*?\n  \}/)?.[0]
     ?.replace("session: SupabaseSession, attemptId: number", "session, attemptId");
   assert.ok(startSource && abortSource && currentSource, "Provider attempt guards must be extractable.");
 
@@ -750,18 +760,21 @@ test("provider auth attempt IDs reject stale responses and stale aborts", () => 
   const context = {
     authCeremonyActiveRef: { current: false },
     invalidateProviderSession: () => { invalidations += 1; },
+    requireFreshSignIn: () => {}, emailAttempt: { current: null }, localStorage: {},
+    getSessionOwner: () => ({capture:() => ({identity:'initial',generation:'g',revision:0})}), emailAttemptIsCurrent: () => true,
+    sessionIdentity: session => session.user.id, startSupabaseValidation: session => { context.validated = session; },
     providerAuthAttemptIdRef: { current: 0 },
     providerSessionRef: { current: null },
     providerSessionsBlockedRef: { current: true },
   };
-  runInNewContext(`${startSource}\n${abortSource}\n${currentSource}\nthis.start = startProviderAuthAttempt; this.abort = abortProviderAuthAttempt; this.isCurrent = isProviderAuthSessionCurrent;`, context);
+  runInNewContext(`${startSource}\n${abortSource}\n${currentSource}\nthis.start = startProviderAuthAttempt; this.abort = abortProviderAuthAttempt; this.isCurrent = acceptPasswordResponse;`, context);
 
   const attemptA = context.start();
   const attemptB = context.start();
   const sessionA = { access_token: "A", user: { id: "user-A" } };
   const sessionB = { access_token: "B", user: { id: "user-B" } };
-  assert.equal(context.isCurrent(sessionA, attemptA), false);
-  assert.equal(context.isCurrent(sessionB, attemptB), true);
+  assert.equal(context.isCurrent(sessionA, attemptA), false); assert.equal(context.validated, undefined);
+  assert.equal(context.isCurrent(sessionB, attemptB), true); assert.equal(context.validated, sessionB);
 
   context.abort(attemptA);
   assert.equal(context.providerAuthAttemptIdRef.current, attemptB);
@@ -774,45 +787,31 @@ test("provider auth attempt IDs reject stale responses and stale aborts", () => 
   assert.equal(invalidations, 3);
 });
 
-test("late auth cleanup purges only the exact resolved bearer", async () => {
+test("queued session cleanup rechecks user and session under the publication lock", async () => {
   const app = read("src", "App.tsx");
-  const functionSource = app.match(/async function discardResolvedAuthSession\(session: SupabaseSession\) \{[\s\S]*?\n  \}/)?.[0];
-  assert.ok(functionSource, "discardResolvedAuthSession must exist");
-
-  const sessionA = { access_token: "token-A", user: { id: "user-A" } };
-  const sessionB = { access_token: "token-B", user: { id: "user-B" } };
-  let currentSession = sessionB;
-  let locks = 0;
-  let invalidations = 0;
-  const signOutScopes = [];
-  const context = {
-    authCeremonyActiveRef: { current: true },
-    providerAuthAttemptIdRef: { current: 4 },
-    providerSessionsBlockedRef: { current: false },
-    getSupabaseClient: () => ({
-      auth: {
-        getSession: async () => ({ data: { session: currentSession } }),
-        signOut: async ({ scope }) => { signOutScopes.push(scope); return { error: null }; },
-      },
-    }),
-    invalidateProviderSession: () => { invalidations += 1; },
-    lockSupabaseLocally: () => { locks += 1; },
-    window: { setTimeout: () => 0 },
-  };
-  runInNewContext(`${functionSource.replace("session: SupabaseSession", "session")}; this.runDiscard = discardResolvedAuthSession;`, context);
-
-  await context.runDiscard(sessionA);
-  assert.equal(locks, 0, "a newer different session must never be purged");
-  assert.equal(invalidations, 0);
-  assert.deepEqual(signOutScopes, []);
-
-  currentSession = sessionA;
-  await context.runDiscard(sessionA);
-  assert.equal(context.authCeremonyActiveRef.current, false);
-  assert.equal(context.providerSessionsBlockedRef.current, true);
-  assert.equal(invalidations, 1);
-  assert.equal(locks, 2, "the matching late bearer must be purged before and after bounded SDK cleanup");
-  assert.deepEqual(signOutScopes, ["local"]);
+  const methods = ['removeOwnedSession','removeOwnedSessionLocked'].map(name=>{
+    const fn=app.match(new RegExp('function '+name+'\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}'))?.[0];
+    assert.ok(fn);return fn;
+  });
+  const fn=methods.join('\n');
+  const session = { user: { id: 'member' }, access_token: 'initial' };
+  let run, live = 'member:initial', receipt = 'initial'; const removed = [];
+  const ctx = { withSessionStore: fn => { run = fn; },
+    getSessionOwner: () => ({owns: s => s === session && live === 'member:initial', removeLocked: s => {assert.equal(s,session); assert.equal(live,'member:initial'); removed.push('sdk'); return true;}}),
+    getActiveStorageIdentity: () => 'member', sessionIdentity: () => 'member:initial', getSupabaseAuthSessionId: () => 'initial',
+    localStorage: { getItem: () => JSON.stringify({ source:'supabase', userId:'member', providerSessionId:receipt }), removeItem: key => removed.push(key) },
+    sessionStorageKey: key => key, AUTH_SESSION_KEY:'receipt', OAUTH_FIRM_KEY:'firm', COVA_SUPABASE_STORAGE_KEY:'sdk',
+    clearActiveStorageIdentity: () => removed.push('identity'), cancelGoogleSignIn: () => removed.push('attempt') };
+  const js = ts.transpileModule(fn, { compilerOptions:{ target:ts.ScriptTarget.ES2022 } }).outputText;
+  runInNewContext(js + '; this.cleanup = removeOwnedSession;', ctx);
+  for (const successor of ['other:initial', 'member:new-login', '']) {
+    live = 'member:initial'; ctx.cleanup(session); live = successor;
+    assert.equal(run(), false); assert.deepEqual(removed, []);
+  }
+  live = 'member:initial'; receipt = 'new-login'; ctx.cleanup(session); run();
+  assert.equal(removed.includes('receipt'), false); assert.equal(removed.includes('identity'), false);
+  removed.length = 0; receipt = 'initial'; ctx.cleanup(session);
+  assert.equal(run(), true); assert.deepEqual(removed, ['receipt','firm','identity','attempt','sdk']);
 });
 
 test("blocked provider events cannot reopen sign-in or password recovery", () => {
@@ -821,6 +820,7 @@ test("blocked provider events cannot reopen sign-in or password recovery", () =>
   assert.ok(listenerBody);
   const events = [];
   const context = {
+    emailAttempt: { current: null }, localStorage: {}, storedSupabaseIdentity: () => 'member:session', sessionIdentity: () => 'member:session',
     providerSessionsBlockedRef: { current: true },
     passwordRecoveryUserIdRef: { current: null },
     beginPasswordRecovery: (session) => events.push(`recovery:${session.user.id}`),
@@ -835,7 +835,7 @@ test("blocked provider events cannot reopen sign-in or password recovery", () =>
   assert.deepEqual(events, []);
   context.providerSessionsBlockedRef.current = false;
   context.listener("PASSWORD_RECOVERY", session);
-  assert.deepEqual(events, ["recovery:user-A"]);
+  assert.deepEqual(events, [], "Even an unblocked tab cannot start recovery from a sibling notification");
 });
 
 test("auth generation prevents stale validation from reopening a signed-out identity", () => {
@@ -949,41 +949,53 @@ test("restricted verified members retain cleanup and deletion controls", () => {
   assert.match(authPanels, /Sign out/);
 });
 
-test("deletion device binding accepts equivalent member sessions and rejects conflicting local records", () => {
+test("deletion device binding follows the installed login, not verification timestamps or an old-build receipt", () => {
   const app = read('src','App.tsx');
-  const source = app.match(/function deletionDeviceBinding\([\s\S]*?\n  \}/)?.[0];
-  assert.ok(source);
-  const records = new Map(); let active = '';
-  const context = {AUTH_SESSION_KEY:'workspace', COVA_SUPABASE_STORAGE_KEY:'provider', getActiveStorageIdentity:()=>active,
-    getSupabaseAuthSessionId:token=>token, localStorage:{getItem:k=>records.get(k) ?? null}};
+  const source = ['deletedOwnerSlots','deletionDeviceBinding'].map(name=>{
+    const fn = app.match(new RegExp('function '+name+'\\([\\s\\S]*?\\n  \\}'))?.[0];
+    assert.ok(fn); return fn;
+  }).join('\n');
+  const {SessionCoordinator} = load('src/lib/sessionCoordinator.ts');
+  const {sessionStorageKey, slotStorageKey, CUSTOMER_SESSION_KEY, LEGACY_SESSION_KEY} = load('src/lib/storageScope.ts');
+  const records = new Map(), store = {getItem:k=>records.get(k) ?? null, setItem:(k,v)=>records.set(k,v), removeItem:k=>records.delete(k)};
+  const owner = new SessionCoordinator({store, key:LEGACY_SESSION_KEY, isolatedKey:CUSTOMER_SESSION_KEY,
+    identity:s=>s && s.user.id + ':' + s.access_token, lock:async fn=>fn(), notify() {}, exchange:assert.fail});
+  const key = k=>sessionStorageKey(k,false,store);
+  const context = {AUTH_SESSION_KEY:'workspace', getSessionOwner:()=>owner, sessionStorageKey:key, slotStorageKey,
+    getActiveStorageIdentity:slot=>store.getItem(slot ? slotStorageKey('active',slot) : key('active')) || '', getSupabaseAuthSessionId:t=>t, localStorage:store};
   runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
-  const session={user:{id:'member-a'},access_token:'session-a'};
+  const make = (id,sid)=>({user:{id},access_token:sid,refresh_token:'fixture-refresh'});
+  owner.installLocked(make('legacy','old'));
+  store.setItem('workspace',JSON.stringify({source:'supabase',userId:'legacy',providerSessionId:'old'}));
+  store.setItem('active','legacy');
+  const session = make('member-a','session-a'); owner.installLocked(session,true);
   const bind=pending=>context.deletionDeviceBinding(session,pending);
   assert.notEqual(bind(true),null); assert.equal(bind(false),null);
   const saved={source:'supabase',userId:'member-a',providerSessionId:'session-a'};
-  active='member-a'; records.set('workspace',JSON.stringify(saved)); const initial=bind(false);assert.notEqual(initial,null);
-  records.set('workspace',JSON.stringify({...saved,signedInAt:'refreshed'})); assert.equal(bind(false),initial);
+  store.setItem(key('active'),'member-a'); store.setItem(key('workspace'),JSON.stringify(saved));
+  const initial=bind(false);assert.notEqual(initial,null);
+  store.setItem(key('workspace'),JSON.stringify({...saved,signedInAt:'refreshed'})); assert.equal(bind(false),initial);
   for(const data of [{...saved,userId:'member-b'},{...saved,providerSessionId:'session-b'}]){
-    records.set('workspace',JSON.stringify(data));assert.equal(bind(true),null);assert.equal(bind(false),null);
+    store.setItem(key('workspace'),JSON.stringify(data));assert.equal(bind(true),null);assert.equal(bind(false),null);
   }
-  records.clear();active='member-b';assert.equal(bind(true),null);
-  active='';records.set('provider',JSON.stringify({user:{id:'member-b'},access_token:'session-b'}));assert.equal(bind(true),null);
-  for(const start of ['async function deleteAccount()', 'async function deletePendingAccount()']) {
-    const body=app.slice(app.indexOf(start)).split(/\n  \}\r?\n/)[0];
-    const check=body.indexOf('readDeviceBinding() !== deviceBinding',body.indexOf('await fetch('));
-    assert.ok(check>0 && body.indexOf('setActiveStorageIdentity(',check)>check);
-    assert.doesNotMatch(body.slice(check),/signOutSupabase\(/);
-  }
+  store.setItem(key('workspace'),JSON.stringify(saved));store.setItem(key('active'),'member-b');assert.equal(bind(true),null);
+  store.setItem(key('active'),'member-a'); owner.installLocked(make('member-a','session-a'),true);
+  assert.equal(bind(true),null,'even the same provider identity cannot inherit a previous installation');
+  owner.removeLocked(owner.peek());assert.equal(bind(false),null,'isolated tombstone never falls back to the legacy owner');
 });
 
-test("confirmed server deletion locks locally without an unscoped late SDK sign-out", () => {
-  const app = read("src", "App.tsx");
-  const body = app.match(/async function deleteAccount\(\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\r?\n  function signInAsDevPreview/)?.[1] || "";
-  assert.match(body, /tryPurgeCurrentAccountDeviceData/);
-  const cleanup = body.slice(body.indexOf('!hasDeletionIdentityContinuity('));
-  assert.match(cleanup, /readDeviceBinding\(\) !== deviceBinding/);
-  assert.match(cleanup, /tryPurgeCurrentAccountDeviceData\(\);\s*lockSupabaseLocally\(\);\s*lockWorkspace\(false\)/);
-  assert.doesNotMatch(cleanup, /signOutSupabase\(/);
+test("confirmed server deletion checks continuity under the publication lock and never starts an SDK sign-out", () => {
+  const app = read('src','App.tsx');
+  const cleanup=app.match(/function finishConfirmedDeletion\([\s\S]*?\n  \}/)?.[0] || '';
+  assert.match(cleanup,/const revokeLocal = \(\) => \{\s*if \(staged && googleProof.current\) closeStagedGoogle\(\); else abandonAuthSheet\(\)/);
+  assert.match(cleanup,/withSessionStore\(\(\) => \{[\s\S]*?!current\(\)[\s\S]*?revokeLocal\(\)[\s\S]*?removeDeletedOwnerStorage\(session.user.id\)/);
+  assert.match(cleanup,/for \(const \{slot, login, receiptId, active\} of slots\)[\s\S]*?removeDeletedLoginLocked\(owner, slot, login\)/);
+  for (const name of ['deleteAccount','deletePendingAccount']) {
+    const body=app.match(new RegExp('async function '+name+'\\(\\)\\s*\\{[\\s\\S]*?\\n  \\}'))?.[0] || '';
+    assert.match(body,/await fetch\([\s\S]*?!response\??.ok \|\| !data.deleted[\s\S]*?await finishConfirmedDeletion\(/);
+    assert.doesNotMatch(body,/signOutSupabase\(|window.confirm\(/);
+  }
+  assert.doesNotMatch(cleanup,/setActiveStorageIdentity\(|signOutSupabase\(/);
   assert.match(read('api','account','delete.js'), /await deleteAuthUser\(user.id\)/);
 });
 
