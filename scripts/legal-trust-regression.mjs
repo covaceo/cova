@@ -17,7 +17,11 @@ const footer = read("src", "components", "PlanSections.tsx");
 for (const route of ["privacy", "terms", "security"]) {
   assert.match(routes, new RegExp(`"${route}"`), `${route} should be a public route.`);
   assert.match(app, new RegExp(`section === "${route}"`), `${route} should render from App.`);
-  assert.match(footer, new RegExp(`go\\("${route}"\\)`), `${route} should be linked from the public footer.`);
+  if (route === "security") assert.ok(footer.includes('go("security")'), "Security remains reachable in the footer");
+  else {
+    assert.ok(footer.includes(`['${route}', '${route === 'terms' ? 'Terms' : 'Privacy'}']`), `${route} is a public footer link`);
+    assert.ok(footer.includes('href={`#${route}`}') && footer.includes('go(route)'), "Legal links support native and in-app navigation");
+  }
 }
 
 for (const heading of [
@@ -145,7 +149,7 @@ assert.doesNotMatch(workspaceSections, /PassportShareComposer|go\("passport"\)|e
 assert.match(legalPages, /Cova does not host, revoke, or expire downloaded images and cannot control copies after you disclose them/i, "Retirement must not imply Cova can revoke previously downloaded images.");
 assert.match(legalPages, /retained for the periods needed[\s\S]*?complete a verified deletion request/i);
 assert.doesNotMatch(legalPages, /use Risk Passport features|operate Passport features|creating Risk Passport images/i, "Privacy scope and the service description must not offer the retired feature.");
-assert.match(app, /scopedStorageKey\(STORAGE_KEY\)/, "Member journal state should use an identity-scoped key.");
+assert.match(app, /captureOwnedStorageKey\(STORAGE_KEY, owner, \(\) =>/, "Member journal state should use an identity-scoped key.");
 assert.match(app, /setActiveStorageIdentity/, "Verified sign-in should select the member storage namespace.");
 assert.match(storageScope, /ACTIVE_STORAGE_IDENTITY_KEY/, "The storage namespace helper should exist.");
 assert.doesNotMatch(authEnvironment, /hostname\.endsWith\("\.vercel\.app"\)/, "Vercel preview URLs must not automatically unlock Pro demo mode.");

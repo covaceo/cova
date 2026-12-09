@@ -71,9 +71,11 @@ test("policy versions match the current public legal effective date", () => {
   const serverPolicy = read("api", "_lib", "legal-policy.js");
   const legalPages = read("src", "components", "LegalPages.tsx");
   assert.match(legalPages, /EFFECTIVE_DATE\s*=\s*["']July 22, 2026["']/);
+  assert.ok(legalPages.includes("If you choose Continue with Google, Cova and its sign-in provider use your email address, Google account ID, and basic profile information to sign you in. Signing in does not give Cova access to other personal information in your Google account."));
+  assert.match(legalPages, /PRIVACY_EFFECTIVE_DATE\s*=\s*["']December 9, 2026["']/);
   for (const policy of [clientPolicy, serverPolicy]) {
     assert.match(policy, /CURRENT_TERMS_VERSION\s*=\s*["']2026-07-22["']/);
-    assert.match(policy, /CURRENT_PRIVACY_VERSION\s*=\s*["']2026-07-22["']/);
+    assert.match(policy, /CURRENT_PRIVACY_VERSION\s*=\s*["']2026-12-09["']/);
   }
 });
 
@@ -142,19 +144,25 @@ test("authenticated member action records exact current policy versions with ser
     await handler({
       method: "POST",
       headers: {},
-      body: { termsVersion: "2026-07-22", privacyVersion: "2026-07-22" },
+      body: { termsVersion: "2026-07-22", privacyVersion: "2026-12-09" },
     }, anonymousResponse);
     assert.equal(anonymousResponse.statusCode, 401);
     assert.equal(calls.length, 0);
+    const stale = responseHarness();
+    await handler({method: "POST", headers: { authorization: "Bearer member-token" }, body: {termsVersion:"2026-07-22", privacyVersion:"2026-07-22"}}, stale);
+    assert.equal(stale.statusCode, 400);
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith("/auth/v1/user"));
+    calls.length = 0;
 
     const response = responseHarness();
     await handler({
       method: "POST",
       headers: { authorization: "Bearer member-token" },
-      body: { termsVersion: "2026-07-22", privacyVersion: "2026-07-22" },
+      body: { termsVersion: "2026-07-22", privacyVersion: "2026-12-09" },
     }, response);
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-07-22" });
+    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-12-09" });
     assert.equal(calls.length, 2);
     const insertUrl = new URL(calls[1].url);
     assert.equal(insertUrl.searchParams.get("on_conflict"), "user_id,terms_version,privacy_version");
@@ -162,7 +170,7 @@ test("authenticated member action records exact current policy versions with ser
     assert.deepEqual(insert, {
       user_id: "11111111-1111-4111-8111-111111111111",
       terms_version: "2026-07-22",
-      privacy_version: "2026-07-22",
+      privacy_version: "2026-12-09",
       source: "web-signup",
     });
     assert.equal("accepted_at" in insert, false);
@@ -212,12 +220,12 @@ test("session consent status is read from the server-owned acceptance row", asyn
     const response = responseHarness();
     await handler({ method: "GET", headers: { authorization: "Bearer member-token" } }, response);
     assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-07-22" });
+    assert.deepEqual(response.body, { accepted: true, termsVersion: "2026-07-22", privacyVersion: "2026-12-09" });
     assert.equal(calls.length, 2);
     const query = new URL(calls[1].url);
     assert.equal(query.searchParams.get("user_id"), "eq.11111111-1111-4111-8111-111111111111");
     assert.equal(query.searchParams.get("terms_version"), "eq.2026-07-22");
-    assert.equal(query.searchParams.get("privacy_version"), "eq.2026-07-22");
+    assert.equal(query.searchParams.get("privacy_version"), "eq.2026-12-09");
   } finally {
     global.fetch = priorFetch;
     if (priorUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = priorUrl;
@@ -241,7 +249,7 @@ test("opaque Supabase secret keys are sent only as apikey and never as a JWT bea
     const accepted = await hasPolicyAcceptance({
       userId: "11111111-1111-4111-8111-111111111111",
       termsVersion: "2026-07-22",
-      privacyVersion: "2026-07-22",
+      privacyVersion: "2026-12-09",
     });
     assert.equal(accepted, true);
     assert.equal(capturedHeaders.apikey, "sb_secret_fixture_only");

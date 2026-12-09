@@ -1,5 +1,6 @@
 // Full application with a synthetic provider and a browser transport that never continues a request.
 import assert from 'node:assert/strict';
+import { CURRENT_TERMS_VERSION as termsVersion, CURRENT_PRIVACY_VERSION as privacyVersion } from '../api/_lib/legal-policy.js';
 import { readFileSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,7 +84,7 @@ async function setup(kind, viewport={width:1280,height:860}) {
     if(p.startsWith('/auth/')) { errors.push('Unexpected provider action: '+p); return route.abort(); }
     if (p.startsWith('/api/')) {
       requests.push({path:p,method:req.method(),auth:req.headers().authorization});
-      if(p==='/api/auth/consent' && req.method()==='GET') return route.fulfill({json:{accepted:!pending,termsVersion:'2026-07-22',privacyVersion:'2026-07-22'}});
+      if(p==='/api/auth/consent' && req.method()==='GET') return route.fulfill({json:{accepted:!pending,termsVersion,privacyVersion}});
       if(p==='/api/account/delete' && req.method()==='DELETE') {await waitForReply; return route.fulfill({json:{deleted:true}});}
       return route.fulfill({status:404,json:{error:'unavailable in fixture'}});
     }
