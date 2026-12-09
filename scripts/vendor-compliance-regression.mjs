@@ -35,6 +35,8 @@ try {
   assert.ok(site.includes(HYPOTHETICAL_PERFORMANCE_DISCLOSURE));
   assert.equal((site.match(/aria-label="Legal and support"/g) || []).length, 1);
   assert.match(site, /href="#disclosures"/);
+  assert.match(site, /<a href="#privacy">Privacy<\/a>/, 'Homepage includes a public privacy link, not only a JavaScript button');
+  assert.match(site, /<a href="#terms">Terms<\/a>/, 'Homepage links to the same terms URL used for customer sign-in branding');
   assert.doesNotMatch(site, /<details|<summary|class="cova-risk-footer"/);
   const shell = read('src/components/WorkspaceShell.tsx');
   assert.match(shell, /<SiteFooter go=\{go\} \/>\s*<\/motion\.div>/, 'Member routes use the same single footer inside the real content column');

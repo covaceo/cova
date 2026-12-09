@@ -1,0 +1,207 @@
+/* Only the profile popup and its editor/settings dialog use these tokens. */
+.cova-profile,
+.cova-profile-popup,
+.cova-account-dialog {
+  --profile-canvas: #0e151f;
+  --profile-rail: #111a25;
+  --profile-hover: #202c3c;
+  --profile-line: #2a3545;
+  --profile-text: #edf2f8;
+  --profile-secondary: #b0bdce;
+  --profile-muted: #9caabe;
+  --profile-primary: var(--btn-accent, #2864da);
+  --profile-focus: #b8bcc1;
+  --profile-danger: #e4a0a9;
+}
+
+/* Important declarations in this named layer beat the unlayered, high-specificity
+   dashboard and seamless-workspace resets. Never select a generic workspace control. */
+@layer covaAccountProfile {
+  .cova-profile .cova-profile-popup {
+    padding: 5px !important;
+    border: 1px solid var(--profile-line) !important;
+    border-radius: 10px !important;
+    background: var(--profile-rail) !important;
+  }
+  .cova-profile-popup > [role="menuitem"] {
+    display: flex !important;
+    justify-content: flex-start !important;
+    align-items: center;
+    height: auto !important;
+    min-height: 40px !important;
+    margin: 0 !important;
+    padding: 8px 12px !important;
+    gap: 11px !important;
+    border: 0 !important;
+    border-radius: 5px !important;
+    background: transparent !important;
+    color: var(--profile-text) !important;
+    font: 500 13px/20px Inter, Arial, sans-serif !important;
+    text-align: left !important;
+  }
+  .cova-profile-popup > [role="menuitem"]:is(:hover,:focus-visible) { background: var(--profile-hover) !important; }
+  .cova-profile-popup > [role="menuitem"]:focus-visible { outline-offset: -2px !important; }
+  :is(.cova-profile-trigger, .cova-profile-popup > [role="menuitem"], .cova-account-dialog summary):focus-visible { outline: 2px solid var(--profile-focus) !important; }
+  .cova-profile-popup > [role="menuitem"]::after { content: none !important; }
+  @media (max-width: 850px), (pointer: coarse) {
+    .cova-profile-popup > [role="menuitem"] { min-height: 44px !important; }
+  }
+}
+.cova-profile-popup .cova-profile-menu-divider { height: 1px; margin: 4px 11px; background: var(--profile-line); }
+.cova-profile-popup [role="menuitem"] svg { color: var(--profile-muted); }
+
+/* The detached Billing dialog also uses cova-profile-dialog. The account modifier
+   limits the frame to the two instances owned by ProfileMenu. */
+dialog.cova-account-dialog {
+  --profile-pad: 28px;
+  --profile-control-height: 36px;
+  width: min(470px, calc(100% - 32px));
+  max-width: none;
+  margin: auto;
+  border: 1px solid var(--profile-line);
+  border-radius: 14px;
+  background: var(--profile-canvas);
+  color: var(--profile-text);
+  font: 400 14px/1.5 Inter, Arial, sans-serif;
+  letter-spacing: normal;
+  text-align: left;
+  overscroll-behavior: contain;
+}
+dialog.cova-account-dialog::backdrop { background: rgb(3 7 13 / 72%); backdrop-filter: none; }
+dialog.cova-account-dialog.cova-settings-dialog { width: min(760px, calc(100% - 32px)); }
+.cova-account-dialog .cova-profile-dialog-head {
+  padding: 17px var(--profile-pad);
+  background: var(--profile-canvas);
+  border-bottom: 1px solid var(--profile-line);
+}
+.cova-account-dialog .cova-profile-dialog-head h2 { font: 600 25px/32px "Inter Tight Variable", Inter, sans-serif !important; letter-spacing: -.025em !important; }
+.cova-account-dialog .cova-settings-layout {
+  grid-template-columns: 170px minmax(0,1fr);
+  gap: 0;
+  min-height: 350px;
+  padding: 0;
+}
+.cova-account-dialog .cova-settings-nav {
+  align-self: stretch;
+  gap: 3px;
+  padding: 19px 10px;
+  border-right: 1px solid var(--profile-line);
+  border-radius: 0;
+  background: var(--profile-rail);
+}
+.cova-account-dialog .cova-settings-panel { padding: 24px var(--profile-pad) var(--profile-pad); }
+.cova-account-dialog .cova-settings-heading { margin: 0 0 19px; }
+.cova-account-dialog .cova-settings-heading h3 { margin: 0; font: 600 21px/27px "Inter Tight Variable", Inter, sans-serif !important; }
+.cova-account-dialog > .cova-account-profile-form { padding: 24px var(--profile-pad) var(--profile-pad); }
+.cova-account-dialog .cova-profile-dialog-body { padding: 0; }
+.cova-account-dialog .cova-profile-photo-row { gap: 16px; margin: 0 0 26px; }
+.cova-account-dialog .cova-profile-avatar-large { width: 64px; height: 64px; color: #a7b7cc; background: #1c2838; border-color: #334053; }
+.cova-account-dialog .cova-profile-avatar-large svg { width: 26px; height: 26px; stroke-width: 1.5; }
+.cova-account-dialog .cova-profile-identity { min-width: 0; }
+.cova-account-dialog .cova-profile-identity p { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600; color: var(--profile-text); overflow-wrap: anywhere; }
+.cova-account-dialog .cova-profile-photo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 12px; }
+.cova-account-dialog .cova-profile-label { color: var(--profile-text); font-weight: 500; }
+.cova-account-dialog .cova-profile-input { min-height: 44px; gap: 3px; padding: 0 12px; border: 1px solid #405066; border-radius: 7px; background: #121b27; }
+.cova-account-dialog .cova-profile-input span { color: var(--profile-muted); }
+.cova-account-dialog .cova-profile-input input { padding: 9px 0; font: 400 16px/24px Inter, Arial, sans-serif; }
+/* Change the existing edge rather than framing a focused field twice. */
+@layer covaAccountProfile {
+  .cova-account-dialog .cova-profile-input:focus-within { outline: none !important; border-color: var(--profile-focus) !important; }
+  @media (forced-colors: active) {
+    .cova-account-dialog .cova-profile-input:focus-within { outline: 2px solid Highlight !important; }
+  }
+}
+.cova-account-dialog .cova-profile-input input:focus-visible { outline: none !important; }
+.cova-account-dialog .cova-profile-help { color: var(--profile-muted); font-size: 13px; line-height: 1.55; }
+.cova-account-dialog .cova-profile-error { color: var(--profile-text); }
+.cova-account-dialog .cova-profile-dialog-footer { gap: 8px; margin-top: 25px; padding: 16px 0 0; border-top: 1px solid var(--profile-line); }
+
+@layer covaAccountProfile {
+  .cova-account-dialog :is(.cova-profile-control,[role="tab"]) {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: var(--control-align, center) !important;
+    min-height: var(--control-height, var(--profile-control-height)) !important;
+    height: auto !important;
+    gap: 8px !important;
+    padding: 0 var(--control-inset, 12px) !important;
+    border: 0 !important;
+    border-radius: 6px !important;
+    background: var(--control-bg, transparent) !important;
+    color: var(--control-ink, var(--profile-secondary)) !important;
+    font: 500 13px/18px Inter, Arial, sans-serif !important;
+    letter-spacing: 0 !important;
+    cursor: pointer;
+  }
+  .cova-account-dialog :is(.cova-profile-control,[role="tab"])::after { content: none !important; }
+  .cova-account-dialog :is(.cova-profile-control,[role="tab"]):enabled:hover { background: var(--control-hover, var(--profile-hover)) !important; color: var(--control-hover-ink, var(--profile-text)) !important; }
+  .cova-account-dialog :is(.cova-profile-control,[role="tab"]):focus-visible { outline: 2px solid var(--profile-focus) !important; outline-offset: -2px !important; }
+  .cova-account-dialog :is(.cova-profile-control,[role="tab"]):disabled { color: #97a5b9 !important; opacity: 1 !important; cursor: not-allowed; }
+  .cova-account-dialog .cova-profile-control.cova-profile-close { width: var(--profile-control-height) !important; min-width: var(--profile-control-height) !important; }
+  .cova-account-dialog .cova-profile-save:disabled { background: #273448 !important; }
+}
+.cova-account-dialog .cova-profile-close { --control-inset: 0px; margin: 0 -6px 0 0; }
+.cova-account-dialog .cova-profile-save { --control-bg: var(--profile-primary); --control-ink: white; --control-hover: #2d6ae6; --control-hover-ink: white; --control-inset: 16px; }
+.cova-account-dialog .cova-profile-photo-actions button { --control-inset: 0px; --control-height: 32px; --control-hover: transparent; }
+.cova-account-dialog .cova-profile-photo-actions button:enabled:hover { text-decoration: underline !important; }
+.cova-account-dialog .cova-profile-photo-action svg { width: 15px; height: 15px; stroke-width: 1.6; }
+.cova-account-dialog [role="tab"] { --control-align: flex-start; --control-height: 38px; --control-ink: var(--profile-muted); }
+.cova-account-dialog [role="tab"][aria-selected="true"] { --control-bg: #243042; --control-ink: var(--profile-text); --control-hover: #29364a; }
+
+.cova-account-dialog .cova-settings-sections { display: block; }
+.cova-account-dialog .cova-settings-sections .cova-settings-heading { margin-bottom: 5px; }
+.cova-account-dialog .cova-account-list { margin: 0; }
+.cova-account-dialog .cova-account-row {
+  display: grid; grid-template-columns: 104px minmax(0,1fr) auto; gap: 6px 16px;
+  align-items: center; min-height: 62px; padding: 11px 0; border-bottom: 1px solid var(--profile-line);
+}
+.cova-account-dialog .cova-account-row dt { font-weight: 500; }
+.cova-account-dialog .cova-account-row dd { min-width: 0; margin: 0; color: var(--profile-secondary); }
+.cova-account-dialog .cova-account-row .cova-profile-email,
+.cova-account-dialog .cova-account-row .cova-account-feedback { grid-column: 2 / -1; }
+.cova-account-dialog .cova-account-action { justify-self: end; }
+.cova-account-dialog .cova-account-row-action { --control-inset: 0px; --control-ink: var(--profile-text); --control-hover: transparent; }
+.cova-account-dialog .cova-settings-danger { margin-top: 13px; }
+.cova-account-dialog .cova-settings-danger summary { min-height: 38px; gap: 8px; color: var(--profile-danger); font: 500 13px/18px Inter, Arial, sans-serif; }
+.cova-account-dialog .cova-settings-danger p { margin: 4px 0 12px; font-size: 13px; color: var(--profile-secondary); }
+.cova-account-dialog .cova-profile-delete { --control-bg: #30202a; --control-ink: var(--profile-danger); --control-hover: #40272f; --control-hover-ink: #f6bac3; margin: 0; }
+@layer covaAccountProfile {
+  .cova-account-dialog .cova-account-row-action:enabled { text-decoration: underline !important; text-decoration-color: #718198 !important; text-underline-offset: 3px; }
+  .cova-account-dialog .cova-account-row-action:enabled:hover { text-decoration-color: currentColor !important; }
+  .cova-account-dialog .cova-settings-nav { border-radius: 0 !important; }
+}
+
+@media (max-width: 850px), (pointer: coarse) {
+  dialog.cova-account-dialog { --profile-control-height: 44px; }
+  .cova-account-dialog [role="tab"], .cova-account-dialog .cova-profile-photo-actions button { --control-height: 44px; }
+}
+@media (max-width: 620px) {
+  .cova-account-dialog .cova-account-row { grid-template-columns: minmax(0,1fr) auto; gap: 3px 12px; padding-block: 15px; }
+  .cova-account-dialog .cova-account-row > :is(dt,dd) { grid-column: 1; }
+  .cova-account-dialog .cova-account-row .cova-account-action { grid-column: 2; grid-row: 1 / 3; }
+  .cova-account-dialog .cova-account-row :is(.cova-profile-email,.cova-account-feedback) { grid-column: 1 / -1; }
+  .cova-account-dialog .cova-settings-danger summary { min-height: 44px; }
+  dialog.cova-account-dialog[open] {
+    --profile-pad: 20px;
+    --profile-control-height: 44px;
+    display: flex;
+    flex-direction: column;
+    width: 100%; height: 100dvh; max-height: 100dvh;
+    margin: 0; border: 0; border-radius: 0;
+  }
+  .cova-account-dialog .cova-profile-dialog-head { flex: none; padding-block: max(10px, env(safe-area-inset-top)) 10px; }
+  .cova-account-dialog .cova-settings-layout { display: flex; flex: 1 0 auto; flex-direction: column; min-height: 0; }
+  .cova-account-dialog .cova-settings-nav {
+    display: flex; flex-direction: row; flex: none; align-items: center; gap: 0;
+    padding: 0 12px; overflow-x: auto; border: 0; border-bottom: 1px solid var(--profile-line); background: var(--profile-canvas);
+  }
+  .cova-account-dialog [role="tab"] {
+    --control-align: center; --control-height: 46px; --control-inset: 8px;
+    flex: 1 0 auto; border-radius: 0; position: relative;
+  }
+  .cova-account-dialog [role="tab"][aria-selected="true"] { --control-bg: transparent; --control-hover: transparent; }
+  .cova-account-dialog [role="tab"][aria-selected="true"]::before { content: ""; position: absolute; inset: auto 8px 0; height: 2px; background: var(--profile-focus); }
+  .cova-account-dialog .cova-settings-panel { flex: 1; padding-block: 22px max(20px,env(safe-area-inset-bottom)); }
+  .cova-account-dialog .cova-profile-photo-actions button { --control-height: 44px; }
+  .cova-account-dialog .cova-profile-dialog-footer { margin-top: 24px; }
+}

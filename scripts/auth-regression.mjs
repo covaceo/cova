@@ -611,11 +611,9 @@ test("temporary auth validation failures hide data without deleting member-scope
   const app = read("src", "App.tsx");
   const lockBody = app.match(/function lockWorkspace\([^)]*\)\s*\{([\s\S]*?)\r?\n  \}/)?.[1];
   assert.ok(lockBody);
-  assert.doesNotMatch(lockBody, /removeCurrentIdentityStorage/);
-  assert.match(app, /function purgeCurrentAccountDeviceData\(\)[\s\S]*removeCurrentIdentityStorage\(\)/);
-  assert.doesNotMatch(lockBody, /localStorage|removeOwnedSession/);
-  assert.match(app, /function removeOwnedSession[\s\S]*if \(ownsReceipt\)[\s\S]*tryPurgeCurrentAccountDeviceData\(\)/);
-  assert.match(app, /async function deleteAccount\(\)[\s\S]*removeOwnedSession\(deletionSession, true\)/);
+  assert.doesNotMatch(lockBody, /localStorage|removeOwnedSession|removeDeletedOwnerStorage|removeCurrentIdentityStorage|tryPurgeCurrentAccountDeviceData/);
+  assert.match(app, /function removeOwnedSessionLocked[\s\S]*?if \(ownsReceipt\)[\s\S]*?localStorage.removeItem\(key\)/);
+  assert.match(app, /async function deleteAccount\(\)[\s\S]*?await finishConfirmedDeletion\(deletionSession, false,/);
 });
 
 test("account deletion removes every Cova record scoped to the current browser identity", () => {
@@ -652,7 +650,7 @@ test("account deletion removes every Cova record scoped to the current browser i
   assert.equal(localStorage.getItem(`third-party-record${currentSuffix}`), "unrelated");
 
   const app = read("src", "App.tsx");
-  const purgeBody = app.match(/function purgeCurrentAccountDeviceData\(\)\s*\{([\s\S]*?)\n  \}/)?.[1] || "";
+  const purgeBody = app.match(/function tryPurgeCurrentAccountDeviceData\(\)\s*\{([\s\S]*?)\n  \}/)?.[1] || "";
   assert.match(purgeBody, /removeCurrentIdentityStorage\(\)/);
   assert.doesNotMatch(purgeBody, /removeScopedStorage/);
 });
@@ -783,8 +781,11 @@ test("provider auth attempt IDs reject stale responses and stale aborts", () => 
 
 test("queued session cleanup rechecks user and session under the publication lock", async () => {
   const app = read("src", "App.tsx");
-  const fn = app.match(/function removeOwnedSession\(session: SupabaseSession, purgeDevice = false\) \{[\s\S]*?\n  \}/)?.[0];
-  assert.ok(fn);
+  const methods = ['removeOwnedSession','removeOwnedSessionLocked'].map(name=>{
+    const fn=app.match(new RegExp('function '+name+'\\([^)]*\\) \\{[\\s\\S]*?\\n  \\}'))?.[0];
+    assert.ok(fn);return fn;
+  });
+  const fn=methods.join('\n');
   const session = { user: { id: 'member' }, access_token: 'initial' };
   let run, live = 'member:initial', receipt = 'initial'; const removed = [];
   const ctx = { withSessionStore: fn => { run = fn; },
@@ -940,13 +941,54 @@ test("restricted verified members retain cleanup and deletion controls", () => {
   assert.match(authPanels, /Sign out/);
 });
 
-test("confirmed account deletion locks locally before bounded SDK cleanup", () => {
-  const app = read("src", "App.tsx");
-  const body = app.match(/async function deleteAccount\(\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\r?\n  function signInAsDevPreview/)?.[1] || "";
-  assert.match(body, /tryPurgeCurrentAccountDeviceData/);
-  assert.match(app, /function abandonAuthSheet\(\)[\s\S]*?lockWorkspace\(false\)/);
-  assert.ok(body.indexOf("abandonAuthSheet()") >= 0 && body.indexOf("abandonAuthSheet()") < body.indexOf("await removeOwnedSession(deletionSession, true)"));
-  assert.ok(body.indexOf("await removeOwnedSession(deletionSession, true)") < body.lastIndexOf("signOutSupabase(deletionSession)"));
+test("deletion device binding follows the installed login, not verification timestamps or an old-build receipt", () => {
+  const app = read('src','App.tsx');
+  const source = ['deletedOwnerSlots','deletionDeviceBinding'].map(name=>{
+    const fn = app.match(new RegExp('function '+name+'\\([\\s\\S]*?\\n  \\}'))?.[0];
+    assert.ok(fn); return fn;
+  }).join('\n');
+  const {SessionCoordinator} = load('src/lib/sessionCoordinator.ts');
+  const {sessionStorageKey, slotStorageKey, CUSTOMER_SESSION_KEY, LEGACY_SESSION_KEY} = load('src/lib/storageScope.ts');
+  const records = new Map(), store = {getItem:k=>records.get(k) ?? null, setItem:(k,v)=>records.set(k,v), removeItem:k=>records.delete(k)};
+  const owner = new SessionCoordinator({store, key:LEGACY_SESSION_KEY, isolatedKey:CUSTOMER_SESSION_KEY,
+    identity:s=>s && s.user.id + ':' + s.access_token, lock:async fn=>fn(), notify() {}, exchange:assert.fail});
+  const key = k=>sessionStorageKey(k,false,store);
+  const context = {AUTH_SESSION_KEY:'workspace', getSessionOwner:()=>owner, sessionStorageKey:key, slotStorageKey,
+    getActiveStorageIdentity:slot=>store.getItem(slot ? slotStorageKey('active',slot) : key('active')) || '', getSupabaseAuthSessionId:t=>t, localStorage:store};
+  runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText,context);
+  const make = (id,sid)=>({user:{id},access_token:sid,refresh_token:'fixture-refresh'});
+  owner.installLocked(make('legacy','old'));
+  store.setItem('workspace',JSON.stringify({source:'supabase',userId:'legacy',providerSessionId:'old'}));
+  store.setItem('active','legacy');
+  const session = make('member-a','session-a'); owner.installLocked(session,true);
+  const bind=pending=>context.deletionDeviceBinding(session,pending);
+  assert.notEqual(bind(true),null); assert.equal(bind(false),null);
+  const saved={source:'supabase',userId:'member-a',providerSessionId:'session-a'};
+  store.setItem(key('active'),'member-a'); store.setItem(key('workspace'),JSON.stringify(saved));
+  const initial=bind(false);assert.notEqual(initial,null);
+  store.setItem(key('workspace'),JSON.stringify({...saved,signedInAt:'refreshed'})); assert.equal(bind(false),initial);
+  for(const data of [{...saved,userId:'member-b'},{...saved,providerSessionId:'session-b'}]){
+    store.setItem(key('workspace'),JSON.stringify(data));assert.equal(bind(true),null);assert.equal(bind(false),null);
+  }
+  store.setItem(key('workspace'),JSON.stringify(saved));store.setItem(key('active'),'member-b');assert.equal(bind(true),null);
+  store.setItem(key('active'),'member-a'); owner.installLocked(make('member-a','session-a'),true);
+  assert.equal(bind(true),null,'even the same provider identity cannot inherit a previous installation');
+  owner.removeLocked(owner.peek());assert.equal(bind(false),null,'isolated tombstone never falls back to the legacy owner');
+});
+
+test("confirmed server deletion checks continuity under the publication lock and never starts an SDK sign-out", () => {
+  const app = read('src','App.tsx');
+  const cleanup=app.match(/function finishConfirmedDeletion\([\s\S]*?\n  \}/)?.[0] || '';
+  assert.match(cleanup,/const revokeLocal = \(\) => \{\s*if \(staged && googleProof.current\) closeStagedGoogle\(\); else abandonAuthSheet\(\)/);
+  assert.match(cleanup,/withSessionStore\(\(\) => \{[\s\S]*?!current\(\)[\s\S]*?revokeLocal\(\)[\s\S]*?removeDeletedOwnerStorage\(session.user.id\)/);
+  assert.match(cleanup,/for \(const \{slot, login, receiptId, active\} of slots\)[\s\S]*?removeDeletedLoginLocked\(owner, slot, login\)/);
+  for (const name of ['deleteAccount','deletePendingAccount']) {
+    const body=app.match(new RegExp('async function '+name+'\\(\\)\\s*\\{[\\s\\S]*?\\n  \\}'))?.[0] || '';
+    assert.match(body,/await fetch\([\s\S]*?!response\??.ok \|\| !data.deleted[\s\S]*?await finishConfirmedDeletion\(/);
+    assert.doesNotMatch(body,/signOutSupabase\(|window.confirm\(/);
+  }
+  assert.doesNotMatch(cleanup,/setActiveStorageIdentity\(|signOutSupabase\(/);
+  assert.match(read('api','account','delete.js'), /await deleteAuthUser\(user.id\)/);
 });
 
 test("account deletion pins the validated identity and bearer across the request", () => {

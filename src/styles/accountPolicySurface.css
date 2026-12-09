@@ -1,0 +1,104 @@
+/* The restricted sheet lives outside the desk; fallbacks mirror its tokens. */
+.auth-overlay[data-policy-review] {
+  --policy-panel: var(--astra-panel, #0c121b);
+  --policy-line: var(--astra-line, #26303e);
+  --policy-ink: var(--astra-ink, #f0f3fa);
+  --policy-quiet: var(--astra-quiet, #a4b1c5);
+  --policy-action: var(--btn-accent, #2864da);
+  --policy-focus: #b8bcc1;
+  --policy-pad: clamp(20px, 4vw, 32px);
+  --auth-blue: var(--policy-focus);
+  color-scheme: dark;
+  background: var(--astra-bg, #090f15);
+  padding: max(16px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+
+  & > button:first-child { background: transparent; backdrop-filter: none; }
+  /* Cancel the legacy double shell; the sheet owns one continuous frame. */
+  & .auth-sheet {
+    max-width: 470px; padding: 0;
+    border: 1px solid var(--policy-line) !important; border-radius: 24px !important;
+    background: var(--policy-panel) !important; box-shadow: 0 18px 60px #0003 !important; color: var(--policy-ink);
+  }
+  & .auth-sheet-content {
+    padding: var(--policy-pad) var(--policy-pad) 0;
+    border: 0 !important; border-radius: 0 !important; background: transparent !important;
+  }
+  & [aria-label="Close"] {
+    width: 44px; height: 44px; right: 12px; top: 12px;
+    border: 0; background: transparent; color: var(--policy-quiet) !important;
+  }
+  & [aria-label="Close"]:hover { color: var(--policy-ink) !important; background: #1a2431; }
+  & .policy-brand {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 24px;
+    font: 600 21px/1 var(--auth-body); letter-spacing: -.055em;
+  }
+  & .policy-header h2 {
+    margin: 0; color: var(--policy-ink) !important;
+    font: 600 clamp(26px, 4vw, 32px)/1.12 "Inter Tight Variable", Inter, sans-serif !important;
+    letter-spacing: -.035em !important;
+  }
+  & .policy-header p { margin: 10px 0 0; color: var(--policy-quiet); font-size: 14px; line-height: 1.55; text-wrap: pretty; }
+  & .policy-form { margin-top: 24px; }
+  & .policy-documents { border: 1px solid #303d4e; border-radius: 14px; background: #111a26; }
+  & .policy-documents a, & .policy-agreement {
+    display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 11px 16px;
+    color: var(--policy-ink); font-size: 14px; line-height: 1.5;
+  }
+  & .policy-documents a { font-weight: 500; text-decoration: none; }
+  & .policy-documents a:first-child { border-radius: 13px 13px 0 0; }
+  & .policy-documents a + a { border-top: 1px solid var(--policy-line); }
+  & .policy-documents a:hover { background: #192432; text-decoration: underline; text-underline-offset: 3px; }
+  & :is(.policy-documents, .policy-footer, .policy-primary) svg { width: 17px; height: 17px; flex: none; stroke-width: 1.65; }
+  & .policy-documents a svg { color: var(--policy-quiet); }
+  & .policy-documents a svg:last-child { margin-left: auto; width: 15px; height: 15px; }
+  & .policy-agreement { min-height: 56px; border-top: 1px solid #303d4e; border-radius: 0 0 13px 13px; background: #182332; cursor: pointer; }
+  & .policy-agreement input { flex: none; margin: 0; width: 18px; height: 18px; accent-color: var(--policy-action); cursor: pointer; }
+  @media (forced-colors: none) {
+    & .policy-agreement input {
+      appearance: none; display: grid; place-content: center;
+      background: var(--policy-panel) !important; border: 1.5px solid #899bb1 !important; border-radius: 5px;
+    }
+    & .policy-agreement input:checked { background: var(--policy-action) !important; border-color: var(--policy-action) !important; }
+    & .policy-agreement input:checked::after {
+      content: ""; width: 5px; height: 9px; border: solid white; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg);
+    }
+  }
+  & .policy-primary {
+    display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; gap: 10px;
+    margin: 16px 0 24px; padding: 10px 18px; border: none; border-radius: 999px;
+    background: var(--policy-action); color: white; font: 600 15px/1.4 var(--auth-body); letter-spacing: -.015em;
+  }
+  & .policy-primary:hover:not(:disabled) { background: var(--btn-accent-hover, #2d6ae6); }
+  & .policy-primary:disabled { background: #263241; color: #a4b1c1; cursor: not-allowed; opacity: 1; }
+
+  & .policy-footer {
+    position: relative; margin-inline: calc(-1 * var(--policy-pad)); padding: 6px var(--policy-pad);
+    border-top: 1px solid var(--policy-line); background: #101822;
+  }
+  & .policy-options summary, & .policy-signout, & .policy-tools button {
+    display: flex; align-items: center; min-height: 44px; gap: 8px; border-radius: 6px;
+    color: var(--policy-quiet); font: 500 13px/1.45 var(--auth-body); cursor: pointer;
+  }
+  & .policy-options summary { width: fit-content; max-width: 60%; list-style: none; }
+  & .policy-options summary::-webkit-details-marker { display: none; }
+  & .policy-options summary svg { width: 14px; height: 14px; }
+  & .policy-options[open] summary svg { transform: rotate(180deg); }
+  & .policy-signout { position: absolute; top: 6px; right: var(--policy-pad); }
+  & .policy-signout svg { width: 15px; height: 15px; }
+  & :is(.policy-options summary, .policy-signout):hover { color: var(--policy-ink); }
+  & .policy-tools { padding: 2px 0 10px; }
+  & .policy-tools p { margin: 0 0 8px; color: var(--policy-quiet); font-size: 13px; line-height: 1.5; }
+  & .policy-tools button { width: 100%; gap: 12px; padding: 8px; color: var(--policy-ink); text-align: left; }
+  & .policy-tools button:hover:not(:disabled) { background: #1a2533; }
+  & .policy-tools button:disabled, & .policy-signout:disabled { opacity: .62; cursor: not-allowed; }
+  & .policy-removal { border-top: 1px solid var(--policy-line); margin-top: 4px; padding-top: 4px; }
+  & .policy-delete { color: var(--astra-red, #ff9aa4) !important; }
+  & summary:focus-visible { outline: 2px solid var(--policy-focus); outline-offset: 3px; }
+  & a:focus-visible { outline-offset: -2px !important; }
+  & [role="status"] { margin: 0; padding: 12px 0 16px; color: #f3d9a5; font-size: 13px; overflow-wrap: anywhere; }
+  & [role="status"]:empty { min-height: 0; padding: 0; }
+  @media (max-height: 560px) {
+    & .policy-brand, & .policy-primary { margin-bottom: 16px; }
+    & .policy-form { margin-top: 16px; }
+  }
+}

@@ -1,6 +1,36 @@
 // Same browser context and origin, two actual application bundles, synthetic transports only.
 import { CURRENT_TERMS_VERSION as termsVersion, CURRENT_PRIVACY_VERSION as privacyVersion } from '../api/_lib/legal-policy.js';
-export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixture,desktop,openLogin,button,handoff,passwordLogin,persistedOwner,check,json}) {
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, readFile, rm, symlink, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+
+// The ordinary regression always builds the unmodified release from Git, not
+// the compatibility worktree or a machine-specific neighboring checkout.
+const shipped = 'c01e0743991a849e3884e898542694ce31faad52';
+export async function withMixedReference(root, compatRoot, run) {
+  if (compatRoot) {
+    const before = resolve(compatRoot);
+    if (before === root || execFileSync('git',['rev-parse','HEAD'],{cwd:before,encoding:'utf8'}).trim() !== shipped) throw Error('Use the separate #180 compatibility worktree');
+    return run(before);
+  }
+  const dir = await mkdtemp(resolve(process.env.TMPDIR || tmpdir(), 'cova-180-'));
+  const modules = resolve(dir,'node_modules');
+  let linked = false;
+  try {
+    execFileSync('git',['archive','--format=tar','--output='+resolve(dir,'reference.tar'),shipped,'--','src','public','assets','api','index.html','package.json','package-lock.json','vite.config.ts','tsconfig.app.json','tsconfig.node.json','tsconfig.json','postcss.config.js','tailwind.config.ts'],{cwd:root});
+    execFileSync('tar',['-xf','reference.tar'],{cwd:dir});
+    const lock = async path => (await readFile(resolve(path,'package-lock.json'),'utf8')).replaceAll('\r\n','\n');
+    if (await lock(dir) !== await lock(root)) throw Error('The shipped build requires its own locked dependencies');
+    await symlink(resolve(root,'node_modules'),modules,process.platform === 'win32' ? 'junction' : 'dir'); linked = true;
+    return await run(dir);
+  } finally {
+    if (linked) await unlink(modules);
+    await rm(dir,{recursive:true,force:true});
+  }
+}
+
+export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixture,desktop,openLogin,button,handoff,passwordLogin,persistedOwner,exactSession,check,json,compat}) {
   let step = 'initialization';
   const slot = 'cova-supabase-auth-v1', receipt = 'cova-auth-session-v1', pointer = 'cova-active-storage-identity-v1';
   async function settingsOwner(page, member) {
@@ -11,6 +41,27 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
     await page.getByRole('tab',{name:'Account',exact:true}).click();
     await page.getByRole('dialog').getByText(member.user.email,{exact:true}).waitFor();
     await page.keyboard.press('Escape');
+  }
+  async function observeLegacyLogout(page) {
+    await page.evaluate(slot=>{
+      window.qaLegacyLogout=0; window.qaRetirement=0;
+      const observer=new BroadcastChannel(slot);
+      observer.onmessage=({data})=>{if(data?.event==='SIGNED_OUT') window.qaLegacyLogout++;};
+      const hint = new BroadcastChannel('cova.legacy-retirement.v1');
+      hint.onmessage=({data})=>{
+        if(data!=='check') throw Error('Unexpected retirement message shape');
+        window.qaRetirement++; window.qaRepeatNotice=()=>hint.postMessage(data);
+      };
+    },slot);
+  }
+  async function monitorReceiverWrites(page) {
+    await page.evaluate(()=>{
+      window.qaReceiverWrites=0;
+      for (const method of ['setItem','removeItem','clear']) {
+        const orig=Storage.prototype[method];
+        Storage.prototype[method]=function(...args){if(this===localStorage) window.qaReceiverWrites++; return orig.apply(this,args);};
+      }
+    });
   }
   async function signOut(page) {
     await page.goto(app+'/#dashboard'); await page.reload(); await page.locator('.workspace-shell').waitFor();
@@ -79,7 +130,7 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
     check(calls.exchanges===1 && calls.policyWrites===1 && await persistedOwner(legacy,email) && await persistedOwner(page,google,true),'one exchange and one checked acceptance; each release has its own session and receipt');
     check(await page.evaluate(({pointer,a,b})=>localStorage.getItem(pointer)===a && localStorage.getItem(pointer+'-customer')===b,{pointer,a:email.user.id,b:google.user.id}),'each release retains its own active workspace pointer');
     check(await ledgersIntact(),'both distinct histories survive reload');
-    console.log('PASS mixed: two new tabs show the accepted Google member; #178 still shows its email member');
+    console.log('PASS mixed: two new tabs show the accepted Google member; the legacy build still shows its email member');
     // Cross the normal expiry margin without editing a stored credential. Each
     // application's real SDK/reader must rotate only its own fixture session.
     step='both builds rotate their own sessions';
@@ -111,17 +162,84 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
     await Promise.all([legacy.reload(),page.reload()]);await settingsOwner(legacy,email);await settingsOwner(page,google);
     check(rotations.length===2 && rotations.includes(email) && rotations.includes(google),'each release makes precisely one owned refresh');
     check(await page.evaluate(({slot,oldAccess,newAccess})=>JSON.parse(localStorage.getItem(slot)).access_token===oldAccess && JSON.parse(localStorage.getItem(slot+'-customer')).access_token===newAccess,{slot,oldAccess:email.access,newAccess:google.access}),'both new revisions persisted only in their intended slots');
-    console.log('PASS mixed: #178 and new build rotate distinct dummy sessions exactly once and retain their owners');
+    console.log('PASS mixed: legacy and new builds rotate distinct dummy sessions exactly once and retain their owners');
     step='legacy logout and subsequent login';await signOut(legacy); step='legacy next password'; await passwordLogin(await openLogin(legacy),next); step='legacy successor visible'; await settingsOwner(legacy,next);
     step='customer survives legacy operations'; await page.reload();await settingsOwner(page,google);
     step='legacy requests and durable owners (password='+passwordPosts+', logout='+revocations.length+')';
     check(passwordPosts===2 && disconnects.length===1 && disconnects[0]===email && revocations.every(member=>member===email) && await persistedOwner(legacy,next) && await persistedOwner(page,google,true),'old sign-out and sign-in leave the Google member intact');
     console.log('PASS mixed: old-build sign-out and new password login do not displace the Google login');
+    await observeLegacyLogout(legacy);
     step='new logout and reload';await signOut(page);await ordinary.goto(app+'/#dashboard');await ordinary.reload();
     await button(ordinary,'Sign in').filter({visible:true}).first().waitFor();
     check(await ordinary.evaluate(({slot,receipt,pointer})=>!document.querySelector('.workspace-shell') && localStorage.getItem(slot+'-customer')==='null' && !localStorage.getItem(receipt+'-customer') && !localStorage.getItem(pointer+'-customer'),{slot,receipt,pointer}),'signed-out new build does not fall back to the old session');
+    step='independent legacy workspace stays mounted';
+    check(await legacy.evaluate(()=>window.qaLegacyLogout===0 && window.qaRetirement===0 && !!document.querySelector('.workspace-shell')) && await persistedOwner(legacy,next), 'customer retirement does not notify or lock the shipped workspace');
     await legacy.reload();await settingsOwner(legacy,next);
     check(disconnects.length===2 && disconnects[1]===google && revocations.filter(member=>member===google).length===1 && await persistedOwner(legacy,next),'new logout preserves the independent old email login');
     console.log('PASS mixed: new-build sign-out persists and the old email member can still reload');
-  }); } catch { console.error('FAIL mixed: '+step); throw new Error('Mixed-build fixture failed'); }
+  });
+    step='retire the resumed legacy login';
+    await fixture(browser,on,desktop,'legacy-retirement',async(page,calls,_google,member,successor)=>{
+      const legacy=await page.context().newPage();
+      await legacy.route(app+'/**',route=>{
+        const u=new URL(route.request().url());
+        return route.request().method()==='GET' && !u.pathname.startsWith('/api/') ? asset(route,u.pathname,old,before) : route.fallback();
+      });
+      let loginCount=0;
+      await legacy.route(supabase+'/auth/v1/token?grant_type=password',route=>{
+        const target=++loginCount===1 ? member : successor;
+        check(route.request().method()==='POST' && route.request().postDataJSON().email===target.user.email,'explicit receiver password login');
+        return json(route,target.session);
+      });
+      await passwordLogin(await openLogin(legacy),member); await settingsOwner(legacy,member);
+      await page.goto(app+'/#dashboard'); await settingsOwner(page,member);
+      await observeLegacyLogout(legacy);
+      for(const url of [supabase+'/auth/v1/logout**',app+'/api/connectors/disconnect']) await page.route(url,route=>{
+        check(route.request().headers().authorization==='Bearer '+member.access,'resumed logout uses the verified member');
+        return json(route,{});
+      });
+      await monitorReceiverWrites(legacy);
+      await page.addInitScript(slot=>{
+        if (window !== window.top) return;
+        window.qaSDKPosts=0;
+        const post=BroadcastChannel.prototype.postMessage;
+        BroadcastChannel.prototype.postMessage=function(message){if(this.name===slot) window.qaSDKPosts++;return post.call(this,message);};
+      },slot);
+      step='candidate emits one app-owned retirement hint, no SDK logout';
+      await signOut(page);
+      step='receive one fixed, credential-free app-channel hint';
+      await legacy.waitForFunction(()=>window.qaRetirement===1,null,{timeout:8000});
+      check(await page.evaluate(()=>window.qaSDKPosts===0 && localStorage.getItem('cova.legacy-retirement.v1')===null) && await legacy.evaluate(({slot,receipt,pointer})=>window.qaLegacyLogout===0 && [slot,receipt,pointer].every(k=>localStorage.getItem(k)===null),{slot,receipt,pointer}),'initiator retired the legacy records without an SDK post or extra shared hint write');
+      if (!compat) {
+        const mounted = await legacy.locator('.workspace-shell').count();
+        console.log('PASS original #180: observer saw the fixed app hint; no SDK logout. Original workspace still mounted at delivery: '+Boolean(mounted)+'. No receiver asserted.');
+        return;
+      }
+      step='compat receiver dismisses only its retired workspace';
+      await legacy.waitForFunction(()=>!document.querySelector('.workspace-shell'),null,{timeout:8000});
+      check(await legacy.evaluate(()=>window.qaReceiverWrites===0),'receiver must not mutate shared storage when dismissing its workspace');
+      // Stay in this very same document. A delayed duplicate from the earlier
+      // ordinary logout cannot dismiss a new login, even for the same user.
+      await button(legacy,'Sign in').filter({visible:true}).first().click();
+      await passwordLogin(legacy.getByRole('dialog',{name:'Sign in to Cova',exact:true}),successor);
+      await settingsOwner(legacy,successor);
+      check(member.user.id===successor.user.id && member.access!==successor.access && loginCount===2 && await exactSession(legacy,successor,'legacy'),'same user, distinct provider login installed');
+      const reread = await legacy.evaluate(async slot=>{
+        window.qaReceiverWrites=0;
+        const get=Storage.prototype.getItem;
+        let finish;
+        const read = new Promise(resolve=>{finish=resolve;});
+        Storage.prototype.getItem=function(key){if(this===localStorage && key===slot) finish(true);return get.call(this,key);};
+        const timeout=setTimeout(()=>finish(false),2000);
+        try {
+          window.qaRepeatNotice(); const observed=await read;
+          await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
+          return observed;
+        } finally {clearTimeout(timeout);Storage.prototype.getItem=get;}
+      },slot);
+      check(reread,'delivery of the app-owned hint rereads the installed legacy login');
+      check(await legacy.evaluate(()=>window.qaReceiverWrites===0 && !!document.querySelector('.workspace-shell')) && await persistedOwner(legacy,successor) && await exactSession(legacy,successor,'legacy'),'late hint preserves mounted successor and all shared records');
+      console.log('PASS #180+compat: mounted retired view dismissed without shared writes; same-user successor survives delayed hint without shared writes.');
+    });
+  } catch { console.error('FAIL mixed: '+step); throw new Error('Mixed-build fixture failed'); }
 }

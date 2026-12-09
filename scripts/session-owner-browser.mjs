@@ -68,7 +68,7 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
         check(refreshes===1&&!wrong&&await page.evaluate(({receipt,accepted})=>localStorage.getItem(receipt)===accepted&&!!document.querySelector('.workspace-shell'),{receipt,accepted}),'one timer rotation; login receipt not replayed');
       }else if(mode==='temporary'){
         stage='temporary offline service response';await page.goto(app+'/#dashboard');await page.getByText(/Account verification is temporarily unavailable/).waitFor();
-        check(refreshes===1&&!wrong&&await exactSession(page,previous),'temporary result keeps the accepted login');
+        check(refreshes===1&&!wrong&&await exactSession(page,previous,'legacy'),'temporary result keeps the accepted login');
         check(await page.evaluate(slot=>!window.__seenWorkspace && !JSON.parse(localStorage.getItem(slot)).covaOwner && !localStorage.getItem(slot+'-retired'),slot),'expired credential not returned or retired');
       }else if(mode==='recovery-natural'){
         stage='private recovery and ordinary predecessor retirement';calls.approved=true;
@@ -76,7 +76,7 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
         await page.waitForFunction(slot=>!localStorage.getItem(slot)&&!!JSON.parse(localStorage.getItem(slot+'-retired'))?.natural,slot);
         const value=crypto.randomUUID();await reset.getByLabel('New password',{exact:true}).fill(value);await reset.getByLabel('Confirm new password',{exact:true}).fill(value);
         stage='complete recovery after retirement';await button(reset,'Update password').click();await page.locator('.workspace-shell').waitFor();
-        check(!wrong&&calls.passwordUpdates===1&&refreshes===1&&await exactSession(page,who),'natural predecessor retirement preserves true recovery');
+        check(!wrong&&calls.passwordUpdates===1&&refreshes===1&&await exactSession(page,who,'customer'),'natural predecessor retirement preserves true recovery');
       }else if(mode==='stop-foreground-refresh'){
         stage='authorized on-demand rotation and status';
         await ctx.route(app+'/api/tradovate/status',route=>{status++;
@@ -84,7 +84,7 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
           return send(route,{provider:'Tradovate',available:true,linked:false,connected:false,status:'not-connected'});
         });
         await page.goto(app+'/#stop-history');await page.getByText(/No Tradovate account is connected/).waitFor();
-        check(refreshes===1 && status===1 && !wrong && await exactSession(page,previous),'one granted rotation and status with the rotated bearer');
+        check(refreshes===1 && status===1 && !wrong && await exactSession(page,previous,'legacy'),'one granted rotation and status with the rotated bearer');
       }else if(mode==='stop-recheck'){
         stage='accepted status then tab proof withdrawn';let releaseStatus;
         await page.addInitScript(()=>{const get=Storage.prototype.getItem;window.ledgerReads=0;Storage.prototype.getItem=function(k){if(k.startsWith('cova-react-risk-os-v2:'))window.ledgerReads++;return get.call(this,k);};});
@@ -105,8 +105,10 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
         await page.evaluate(({receipt,owner})=>{localStorage.removeItem(receipt);for(const s of [localStorage,sessionStorage]){s.setItem('cova-owner-fixture:'+owner,'old');s.setItem('cova-owner-fixture:other','keep');}localStorage.setItem('cova-active-storage-identity-v1','other');localStorage.setItem('cova-dashboard-focus-v1','keep');},{receipt,owner});
         await ctx.route(app+'/api/account/delete',route=>{if(route.request().method()!=='DELETE'||route.request().headers().authorization!=='Bearer '+previous.access)wrong=true;deleted++;return send(route,{deleted:true});});
         await ctx.route(supabase+'/auth/v1/logout**',route=>{if(route.request().method()!=='POST'||route.request().headers().authorization!=='Bearer '+previous.access)wrong=true;revoked++;return send(route,{});});
-        stage='confirm fixture-only deletion';page.once('dialog',dialog=>dialog.accept());await button(page.getByRole('dialog',{name:'Settings',exact:true}),'Delete account').click();await waitUntil(()=>revoked);
-        check(deleted===1&&revoked===1&&!wrong&&await page.evaluate(({slot,owner})=>!localStorage.getItem(slot)&&[sessionStorage,localStorage].every(s=>!s.getItem('cova-owner-fixture:'+owner)&&s.getItem('cova-owner-fixture:other')==='keep')&&localStorage.getItem('cova-active-storage-identity-v1')==='other'&&localStorage.getItem('cova-dashboard-focus-v1')==='keep',{slot,owner}),'exact owner cleaned independent of receipt; unrelated pointer, data and unscoped keys retained');
+        stage='missing workspace receipt leaves accounts untouched';const settings=page.getByRole('dialog',{name:'Settings',exact:true});
+        const installed=await page.evaluate(key=>localStorage.getItem(key),slot);check(Boolean(installed),'fixture has an installed session');
+        await button(settings,'Delete account').click();await settings.getByRole('alert').filter({hasText:/browser account changed/i}).waitFor();
+        check(!await page.getByRole('alertdialog').count() && deleted===0 && revoked===0 && !wrong && await page.evaluate(({slot,owner,installed})=>localStorage.getItem(slot)===installed && [sessionStorage,localStorage].every(s=>s.getItem('cova-owner-fixture:'+owner)==='old'&&s.getItem('cova-owner-fixture:other')==='keep')&&localStorage.getItem('cova-active-storage-identity-v1')==='other'&&localStorage.getItem('cova-dashboard-focus-v1')==='keep',{slot,owner,installed}),'unverified settings cannot authorize removal; both owners and shared preferences survive');
       }
     }); console.log('PASS owner '+mode);}catch{console.error('FAIL owner '+mode+': '+stage);process.exitCode=1;}
   }
@@ -165,7 +167,7 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
     await page.getByRole('link',{name:'Return to Dashboard'}).click();await terms.waitFor();
     check(rotations===1 && writes===1 && !await agree.isChecked() && await accept.isDisabled(),'ordinary login rotates and retains the decision');
     await agree.check();await accept.click();await page.locator('.workspace-shell').waitFor();
-    check(writes===2 && await exactSession(page,previous),'checked acceptance completes the same login');
+    check(writes===2 && await exactSession(page,previous,'legacy'),'checked acceptance completes the same login');
     check(await page.evaluate(()=>window.specialReads.statusCache>0),'ordinary accepted workspace resumes reading its own broker cache');
     step='accepted read-only status and deliberately selected history';
     await page.evaluate(({owner,tradeId})=>{
@@ -188,7 +190,7 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
     const sheet=peer.getByRole('dialog',{name:'Sign in to Cova'});
     await ctx.route(supabase+'/auth/v1/token?grant_type=password',async route=>send(route,{...later.session,expires_at:Math.floor(await peer.evaluate(()=>Date.now())/1000)+120}));
     await sheet.getByLabel('Email',{exact:true}).fill(later.user.email);await sheet.getByLabel('Password',{exact:true}).fill(crypto.randomUUID());await button(sheet.locator('form'),'Sign in').click();
-    step='successor reaches workspace';await peer.locator('.workspace-shell').waitFor();check(await exactSession(peer,later),'ordinary successor login');await peer.close();
+    step='successor reaches workspace';await peer.locator('.workspace-shell').waitFor();check(await exactSession(peer,later,'customer'),'ordinary successor login');await peer.close();
     step='inactive page through refresh margin, timer and visibility';
     await page.getByRole('heading',{name:'Read-only stop-history',exact:true}).waitFor();
     await page.evaluate(()=>{window.lifecycleTicks=0;setTimeout(()=>window.lifecycleTicks++,30_000);});
@@ -196,7 +198,7 @@ export async function ownerJourneys({browser,files,fixture,desktop,identity,app,
     await page.clock.fastForward(40_000);await page.evaluate(()=>{document.dispatchEvent(new Event('visibilitychange'));});
     await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
     const after=await page.evaluate(()=>({...window.specialReads}));
-    check(await page.evaluate(slot=>window.lifecycleTicks===1 && document.visibilityState==='visible' && JSON.parse(localStorage.getItem(slot)).expires_at*1000<=Date.now()+90_000,slot),'visible lifecycle crossed the refresh margin');
+    check(await page.evaluate(slot=>window.lifecycleTicks===1 && document.visibilityState==='visible' && JSON.parse(localStorage.getItem(slot)).expires_at*1000<=Date.now()+90_000,slot+'-customer'),'visible lifecycle crossed the refresh margin');
     check(before.slot===after.slot && before.ledger===after.ledger && status===beforeStatus && history===1 && rotations===1 && !wrong,'inactive page performs no slot, ledger, status, history or refresh work');
     console.log('PASS passive observer: sibling sign-out/new sign-in; zero reads or dispatch on later tick and visibility');
     console.log('Lifecycle counts '+JSON.stringify({policyReads:reads,policyPosts:writes,successfulPolicyPosts:writes-1,

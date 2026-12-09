@@ -24,7 +24,7 @@ try{
   assert.equal(await group.getByRole('link').getAttribute('href'),'mailto:support@covadesk.com');
   const footer=page.getByRole('navigation',{name:'Legal and support'});const risk=footer.locator('[href="#disclosures"]');
   if(await risk.innerText()!=='Risk Disclosure')failures.push(`${width}: ordinary footer shows ${await risk.innerText()}`);
-  if(await footer.getByRole('button',{name:'Terms',exact:true}).innerText()!=='Terms')failures.push(`${width}: Terms casing`);
+  if(await footer.getByRole('link',{name:'Terms',exact:true}).getAttribute('href')!=='#terms')failures.push(`${width}: Terms label and public route`);
   await risk.click();await page.locator('.cova-disclosures-page h1').waitFor();
   const legal=page.getByRole('navigation',{name:'Risk, legal and support'});
   if(await page.locator('.cova-disclosures-page h1').innerText()!=='Risk Disclosure'||await legal.locator('[href="#disclosures"]').innerText()!=='Risk Disclosure')failures.push(`${width}: dedicated disclosure heading or footer casing`);

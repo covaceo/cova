@@ -66,6 +66,7 @@ import { ProviderResources } from "./components/ProviderResources";
 import "./styles/vendorCompliance.css";
 import { RouteFrame } from "./components/LayoutShell";
 import { AuthGate, AuthSheet } from "./components/AuthPanels";
+import { AccountDeleteConfirmation } from './components/AccountDeleteConfirmation';
 import { CommunityPage, FeaturesPage, PricingPage, ResourcesPage } from "./components/MarketingPages";
 import { PrivacyPage, SecurityPage, TermsPage } from "./components/LegalPages";
 
@@ -96,7 +97,7 @@ import { BROKER_STATUS_KEY, brokerMessageForStatus, clearBrokerStatus, readBroke
 import { buildFirmConnectUrl, canRedirectToFirmProvider, csvExportGuides, getFirmProviderHost, getPropFirm, type PropFirmId } from "./lib/propFirms";
 import { isProtectedSection, sections, useHashSection, type Section } from "./lib/appRoutes";
 import { acceptLoginPolicy, currentPolicyAcceptance, hasCurrentLoginPolicy, loginPolicyKey, loginPolicyRequired, requireLoginPolicy, stopHistoryLogin } from "./lib/stopHistoryLogin";
-import { isSessionSlot, sessionStorageKey, getActiveStorageIdentity, removeDeletedOwnerStorage, clearActiveStorageIdentity, removeCurrentIdentityStorage, captureOwnedStorageKey, setActiveStorageIdentity } from "./lib/storageScope";
+import { isSessionSlot, sessionStorageKey, slotStorageKey, getActiveStorageIdentity, removeDeletedOwnerStorage, clearActiveStorageIdentity, removeCurrentIdentityStorage, captureOwnedStorageKey, setActiveStorageIdentity } from "./lib/storageScope";
 import { getAccountSourceLabel } from "./lib/tradeSourceLabel";
 import { filterTradeAccount, HistorySelectionEpoch, tradeAccountKey } from "./lib/tradovateHistory";
 
@@ -111,6 +112,12 @@ type AuthMode = "login" | "signup";
 type ImportMode = "append" | "replace" | "merge";
 type ToastTone = "info" | "success" | "warning";
 type ToastState = { message: string; tone?: ToastTone } | null;
+type DeleteDecision = {
+  demo: boolean;
+  opener: HTMLElement | null;
+  current: () => boolean;
+  settle: (accepted: boolean) => void;
+};
 
 type PlanTier = "free" | "pro";
 type Entitlements = {
@@ -260,6 +267,10 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   }
   const [rules, setRules] = useState<RiskRule[]>(() => loadState(authSession, ledgerKeyNow())?.rules ?? defaultRules);
   const [pendingSupabaseSession, setPendingSupabaseSession] = useState<SupabaseSession | null>(null);
+  const [deleteDecision, setDeleteDecision] = useState<DeleteDecision | null>(null);
+  const decisionRef = useRef<DeleteDecision | null>(null);
+  const deleteBusy = useRef(false);
+  const deleteMounted = useRef(false);
   const [passwordRecoverySession, setPasswordRecoverySession] = useState<SupabaseSession | null>(null);
   const authGenerationRef = useRef(0);
   const identitySwitchGenerationRef = useRef(0);
@@ -654,7 +665,6 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   }
 
   function completeAuth(email: string, mode: AuthMode, source: AuthSession["source"] = "local-preview", planOverride?: PlanTier, userId?: string) {
-    const savedSession = loadAuthSession();
     const authIntent = readAuthIntent();
     const proof = googleProof.current;
     const providerToken = providerSessionRef.current?.access_token || "";
@@ -662,7 +672,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     const googleIntent = source === "supabase" && proof && proof.owner === userId &&
       (proof.token === providerToken || (providerSessionId && getSupabaseAuthSessionId(proof.token) === providerSessionId)) ? proof : null;
     const emailAddress = email.trim() || "preview@cova.local";
-    const plan = planOverride ?? savedSession?.plan ?? "free";
+    const plan = planOverride ?? loadAuthSession()?.plan ?? "free";
     const session: AuthSession = {
       email: emailAddress,
       mode: googleIntent?.mode ?? mode,
@@ -680,12 +690,12 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
         if (proof) closeStagedGoogle(); else abandonAuthSheet();
         return;
       }
-      // Stage password and recovery just like Google: only accepted policy can
-      // publish the matching provider session and its receipt under the lock.
-      const receiptKey = sessionStorageKey(AUTH_SESSION_KEY, Boolean(proof));
+      // Every fresh ceremony publishes in the customer slot. Only a resume
+      // follows the installed login; the Google button does not select storage.
+      const receiptKey = slotStorageKey(AUTH_SESSION_KEY, 'customer');
       const previousReceipt = localStorage.getItem(receiptKey);
       localStorage.setItem(receiptKey, JSON.stringify(session));
-      try { getSessionOwner().installLocked(staged, Boolean(proof)); }
+      try { getSessionOwner().installLocked(staged, true); }
       catch (error) {
         if (previousReceipt === null) localStorage.removeItem(receiptKey);
         else localStorage.setItem(receiptKey, previousReceipt);
@@ -702,7 +712,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       acceptLoginPolicy(getSessionOwner().loginOf(providerSessionRef.current));
     }
     allowAcceptedSignIn();
-    setActiveStorageIdentity(userId || emailAddress);
+    setActiveStorageIdentity(userId || emailAddress, Boolean(staged));
     if (!staged) localStorage.setItem(sessionStorageKey(AUTH_SESSION_KEY), JSON.stringify(session));
     const access = ledgerAccessFor(session, providerSessionRef.current);
     ledgerAccess.current = access;
@@ -731,6 +741,10 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       setSection(googleIntent.section);
     } else if (returnSection && isProtectedSection(returnSection)) {
       setSection(returnSection);
+    } else if (!staged && source === "supabase" && window.location.hash === "#pricing") {
+      // The installed-session observer revalidates; it has no new destination.
+      // Consult the live hash because its callback can predate this navigation.
+      return;
     } else if (isProtectedSection(section)) {
       setSection(section);
     } else {
@@ -1084,44 +1098,108 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     announce("Saved provider credentials were disconnected.", "success");
   }
 
+  function deletedOwnerSlots(owner: string) {
+    return (['legacy', 'customer'] as const).map(slot => {
+      const receiptKey = slotStorageKey(AUTH_SESSION_KEY, slot);
+      const saved = JSON.parse(localStorage.getItem(receiptKey) || 'null') as AuthSession | null;
+      return { slot, login: getSessionOwner().deletionLogin(owner, slot),
+        receiptId: saved?.source === 'supabase' && saved.userId === owner ? saved.providerSessionId || '' : null,
+        active: getActiveStorageIdentity(slot) === encodeURIComponent(owner.trim().toLowerCase()) };
+    });
+  }
+
+  // Verification timestamps and bearer rotations are not new logins. The
+  // coordinator owns the installation generation and selects the live slot.
+  function deletionDeviceBinding(session: SupabaseSession, pending: boolean, staged = false): string | null {
+    try {
+      const id = session.user.id, sid = getSupabaseAuthSessionId(session.access_token);
+      if (!id || !sid) return null;
+      const coordinator = getSessionOwner(), stamp = coordinator.capture();
+      const key = sessionStorageKey(AUTH_SESSION_KEY), active = getActiveStorageIdentity();
+      const raw = localStorage.getItem(key);
+      const saved = raw === null ? null : JSON.parse(raw) as AuthSession | null;
+      if (!staged) {
+        if (!coordinator.owns(session)) return null;
+        if ((active || !pending) && active !== encodeURIComponent(id.trim().toLowerCase())) return null;
+        if ((raw !== null || !pending) && (saved?.source !== 'supabase' || saved.userId !== id || saved.providerSessionId !== sid)) return null;
+      }
+      // A private Google/email ceremony has not published anything. Bind its
+      // unchanged predecessor too, without using that login to authorize this one.
+      return JSON.stringify([id, sid, stamp.identity, stamp.generation, key, active, saved?.source,
+        saved?.userId, saved?.providerSessionId, saved?.source === 'supabase' ? null : saved?.signedInAt, deletedOwnerSlots(id)]);
+    } catch { return null; }
+  }
+
+  async function finishConfirmedDeletion(session: SupabaseSession, staged: boolean, current: () => boolean) {
+    let lockedLocally = false;
+    const revokeLocal = () => {
+      if (staged && googleProof.current) closeStagedGoogle(); else abandonAuthSheet();
+      lockedLocally = true;
+    };
+    const cleaned = await withSessionStore(() => {
+      const owner = session.user.id, slots = deletedOwnerSlots(owner);
+      if (!deleteMounted.current || !current()) return null;
+      revokeLocal();
+      let complete = true;
+      try { removeDeletedOwnerStorage(session.user.id); } catch { complete = false; }
+      // The continuity check above pins all matching installations, including
+      // the one not selected by this build. A private ceremony installs nothing.
+      for (const {slot, login, receiptId, active} of slots) {
+        if (receiptId !== null) localStorage.removeItem(slotStorageKey(AUTH_SESSION_KEY, slot));
+        if (active) {
+          localStorage.removeItem(slotStorageKey(OAUTH_FIRM_KEY, slot));
+          clearActiveStorageIdentity(slot);
+        }
+        if (!getSessionOwner().removeDeletedLoginLocked(owner, slot, login)) complete = false;
+      }
+      if (!staged) cancelGoogleSignIn(true);
+      return complete;
+    }).catch(() => {
+      // The server already confirmed deletion. If the store lock itself failed,
+      // close only this still-current document; never purge shared data unlocked.
+      if (!lockedLocally && deleteMounted.current && current()) revokeLocal();
+      return false;
+    });
+    if (cleaned === null) {
+      announce('Account deleted. The browser identity changed, so its local data was left untouched.', 'warning');
+    } else {
+      announce(cleaned ? 'Your Cova account and connector records were deleted.' : 'Account deleted. Browser storage cleanup could not be fully confirmed.', cleaned ? 'success' : 'warning');
+    }
+  }
+
   async function deletePendingAccount() {
     const session = pendingSupabaseSession;
     const staged = googleProof.current || emailAttempt.current;
     if (!session?.access_token || !session.user.id || (staged && !isCurrentSupabaseTask(session, authGenerationRef.current))) {
       throw new Error("The verified member session expired. Sign in again.");
     }
-    const confirmed = window.confirm("Permanently delete this Cova account, stored connector tokens, and this account's Cova data on this device? This cannot be undone.");
-    if (!confirmed) {
-      return;
-    }
-    const deletionIdentityGeneration = identitySwitchGenerationRef.current;
-    advanceAuthGeneration();
-    const response = await fetch("/api/account/delete", {
-      method: "DELETE",
-      headers: { Authorization: `Bearer ${session.access_token}` },
-      signal: AbortSignal.timeout(10_000),
-    }).catch(() => null);
-    const data = response ? await response.json().catch(() => ({})) as { deleted?: boolean; error?: string } : {};
-    if (!response?.ok || !data.deleted) {
-      throw new Error(data.error || "Account deletion could not be completed.");
-    }
-    const scopedClean = await purgeDeletedNamespace(session.user.id);
-    if (staged) {
-      // This owner was not installed as the shared account. Never repoint the
-      // active storage identity or sign out somebody else to clean up its keys.
-      if (staged !== (googleProof.current || emailAttempt.current) || !isCurrentSupabaseTask(session, authGenerationRef.current)) return;
-      if (googleProof.current) closeStagedGoogle(); else abandonAuthSheet();
-      announce(scopedClean ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", scopedClean ? "success" : "warning");
-      return;
-    }
-    if (!hasDeletionIdentityContinuity(session.user.id, deletionIdentityGeneration)) {
-      announce("Account deleted. The active login was left unchanged.", "warning");
-      return;
-    }
-    abandonAuthSheet();
-    const deviceCleanupConfirmed = await removeOwnedSession(session, true).catch(() => false) && scopedClean;
-    await settleWithin(signOutSupabase(session), 5_000).catch(() => undefined);
-    announce(deviceCleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
+    const generation = authGenerationRef.current;
+    const readDeviceBinding = () => deletionDeviceBinding(session, true, Boolean(staged));
+    const deviceBinding = readDeviceBinding();
+    if (deviceBinding === null) throw new Error('The browser account changed. Reload before trying again.');
+    const current = () => staged === (googleProof.current || emailAttempt.current) && readDeviceBinding() === deviceBinding
+      && (Boolean(staged) || !requiresFreshSignIn())
+      && isCurrentSupabaseTask(session, generation) && !providerSessionsBlockedRef.current
+      && !passwordRecoveryUserIdRef.current && pendingPolicyUserIdRef.current === session.user.id
+      && validatedAccessTokenRef.current === session.access_token;
+    return withDeleteConfirmation(false, current, async () => {
+      const deletionIdentityGeneration = identitySwitchGenerationRef.current;
+      advanceAuthGeneration();
+      const response = await fetch("/api/account/delete", {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null);
+      const data = response ? await response.json().catch(() => ({})) as { deleted?: boolean; error?: string } : {};
+      if (!response?.ok || !data.deleted) {
+        throw new Error(data.error || "Account deletion could not be completed.");
+      }
+      await finishConfirmedDeletion(session, Boolean(staged), () => {
+        if (!hasDeletionIdentityContinuity(session.user.id, deletionIdentityGeneration) || readDeviceBinding() !== deviceBinding) return false;
+        return staged === (googleProof.current || emailAttempt.current)
+          && (!staged || isCurrentSupabaseTask(session, authGenerationRef.current));
+      });
+    });
   }
 
   function handleSupabaseAuthFailure() {
@@ -1143,22 +1221,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     }
   }
 
-  function purgeDeletedNamespace(owner: string) {
-    return withSessionStore(() => { removeDeletedOwnerStorage(owner); return true; }).catch(() => false);
-  }
-  function purgeCurrentAccountDeviceData() {
-    removeCurrentIdentityStorage();
-    localStorage.removeItem("cova-dashboard-focus-v1");
-    localStorage.removeItem("cova-dashboard-range-v1");
-  }
-
   function tryPurgeCurrentAccountDeviceData() {
-    try {
-      purgeCurrentAccountDeviceData();
-      return true;
-    } catch {
-      return false;
-    }
+    try { removeCurrentIdentityStorage(); return true; } catch { return false; }
   }
 
   // No caller that merely observes, rejects or abandons may mutate shared auth.
@@ -1191,25 +1255,24 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     }
   }
 
-  function removeOwnedSession(session: SupabaseSession, purgeDevice = false) {
-    return withSessionStore(() => {
-      const coordinator = getSessionOwner();
-      if (!coordinator.owns(session)) return false;
-      const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || "null") as AuthSession | null;
-      const ownsReceipt = saved?.source === "supabase" && saved.userId === session.user.id && saved.providerSessionId === getSupabaseAuthSessionId(session.access_token);
-      let cleaned = true;
-      if (ownsReceipt) {
-        localStorage.removeItem(sessionStorageKey(AUTH_SESSION_KEY));
-        if (getActiveStorageIdentity() === encodeURIComponent(session.user.id.toLowerCase())) {
-          if (purgeDevice) cleaned = tryPurgeCurrentAccountDeviceData();
-          localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
-          clearActiveStorageIdentity();
-        }
-      }
-      cancelGoogleSignIn(true);
-      if (!coordinator.removeLocked(session)) return false;
-      return cleaned;
-    });
+  function removeOwnedSession(session: SupabaseSession) {
+    return withSessionStore(() => removeOwnedSessionLocked(session));
+  }
+
+  function removeOwnedSessionLocked(session: SupabaseSession) {
+    const coordinator = getSessionOwner();
+    if (!coordinator.owns(session)) return false;
+    const key = sessionStorageKey(AUTH_SESSION_KEY);
+    const raw = localStorage.getItem(key);
+    const saved = JSON.parse(raw || "null") as AuthSession | null;
+    const ownsReceipt = saved?.source === "supabase" && saved.userId === session.user.id && saved.providerSessionId === getSupabaseAuthSessionId(session.access_token);
+    if (ownsReceipt) localStorage.removeItem(key);
+    if (ownsReceipt && getActiveStorageIdentity() === encodeURIComponent(session.user.id.toLowerCase())) {
+      localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
+      clearActiveStorageIdentity();
+    }
+    cancelGoogleSignIn(true);
+    return coordinator.removeLocked(session);
   }
 
   async function signOut() {
@@ -1275,55 +1338,78 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     }
     const deletingUserId = authSession.userId;
     const deletionSession = providerSessionRef.current;
-    const confirmed = window.confirm("Permanently delete your Cova account, stored connector tokens, and this device's Cova data? This cannot be undone.");
-    if (!confirmed) {
-      return;
-    }
-
-    if (authSession.source === "local-preview") {
-      const deviceCleanupConfirmed = tryPurgeCurrentAccountDeviceData();
-      await signOut();
-      announce(deviceCleanupConfirmed ? "Demo account data was removed from this device." : "Demo account closed. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
-      return;
-    }
-
-    if (
-      !deletingUserId ||
-      !deletionSession?.access_token ||
-      deletionSession.user.id !== deletingUserId ||
-      validatedAccessTokenRef.current !== deletionSession.access_token
-    ) {
-      hideWorkspaceForAuthCheck();
-      announce("The verified account changed. Reload before trying account deletion again.", "warning");
-      return;
-    }
-
-    const deletionIdentityGeneration = identitySwitchGenerationRef.current;
-    advanceAuthGeneration();
-
-    try {
-      const response = await fetch("/api/account/delete", {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${deletionSession.access_token}` },
-        signal: AbortSignal.timeout(10_000),
-      });
-      const data = await response.json() as { deleted?: boolean; error?: string };
-      if (!response.ok || !data.deleted) {
-        throw new Error(data.error || "Account deletion could not be completed.");
-      }
-      const scopedClean = await purgeDeletedNamespace(deletingUserId);
-      if (!hasDeletionIdentityContinuity(deletingUserId, deletionIdentityGeneration)) {
-        announce("Account deleted. The active login was left unchanged.", "warning");
+    const generation = authGenerationRef.current;
+    const demo = authSession.source === "local-preview";
+    const readDeviceBinding = () => deletionSession ? deletionDeviceBinding(deletionSession, false) : null;
+    const deviceBinding = readDeviceBinding();
+    let failure: string | undefined;
+    const warn = (message: string) => { failure = message; announce(message, 'warning'); };
+    const current = () => {
+      if (authSessionRef.current !== authSession || generation !== authGenerationRef.current
+        || pendingPolicyUserIdRef.current || passwordRecoveryUserIdRef.current || authCeremonyActiveRef.current) return false;
+      // A different tab may have switched this device's storage owner without a React render.
+      try {
+        const saved: AuthSession | null = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || "null");
+        const owner = toImportPrincipalIdentity(authSession);
+        if (!owner || getActiveStorageIdentity() !== encodeURIComponent(owner.toLowerCase())
+          || saved?.source !== authSession.source
+          || toImportPrincipalIdentity(saved) !== owner) return false;
+        if (demo) return !providerSessionRef.current && !getSessionOwner().peek() && saved.signedInAt === authSession.signedInAt;
+        return !!deletionSession && !requiresFreshSignIn() && hasCurrentLoginPolicy(getSessionOwner().loginOf(deletionSession))
+          && !providerSessionsBlockedRef.current && activeProviderUserIdRef.current === deletingUserId
+          && isCurrentSupabaseTask(deletionSession, generation) && deviceBinding !== null && readDeviceBinding() === deviceBinding;
+      } catch { return false; }
+    };
+    if (!current()) { warn('The browser account changed. Reload before trying again.'); return failure; }
+    await withDeleteConfirmation(demo, current, async () => {
+      if (authSession.source === "local-preview") {
+        const deviceCleanupConfirmed = await withSessionStore(() => {
+          if (!current()) return null;
+          abandonAuthSheet();
+          const cleaned = tryPurgeCurrentAccountDeviceData();
+          localStorage.removeItem(sessionStorageKey(AUTH_SESSION_KEY));
+          localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
+          clearActiveStorageIdentity();
+          return cleaned;
+        }).catch(() => false);
+        if (deviceCleanupConfirmed === null) return;
+        announce(deviceCleanupConfirmed ? "Demo account data was removed from this device." : "Demo account closed. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
         return;
       }
-      abandonAuthSheet();
-      const deviceCleanupConfirmed = await removeOwnedSession(deletionSession, true).catch(() => false);
-      const remoteCleanup = await settleWithin(signOutSupabase(deletionSession), 5_000).catch(() => ({ error: new Error("Sign-out timed out.") }));
-      const cleanupConfirmed = scopedClean && deviceCleanupConfirmed && !remoteCleanup.error;
-      announce(cleanupConfirmed ? "Your Cova account and connector records were deleted." : "Account deleted. Browser or remote session cleanup could not be fully confirmed.", cleanupConfirmed ? "success" : "warning");
-    } catch (error) {
-      announce(error instanceof Error ? error.message : "Account deletion could not be completed.", "warning");
-    }
+
+      if (
+        !deletingUserId ||
+        !deletionSession?.access_token ||
+        deletionSession.user.id !== deletingUserId ||
+        validatedAccessTokenRef.current !== deletionSession.access_token
+      ) {
+        hideWorkspaceForAuthCheck();
+        announce("The verified account changed. Reload before trying account deletion again.", "warning");
+        return;
+      }
+
+      const deletionIdentityGeneration = identitySwitchGenerationRef.current;
+      advanceAuthGeneration();
+
+      try {
+        const response = await fetch("/api/account/delete", {
+          method: "DELETE",
+          headers: { Authorization: `Bearer ${deletionSession.access_token}` },
+          signal: AbortSignal.timeout(10_000),
+        });
+        const data = await response.json() as { deleted?: boolean; error?: string };
+        if (!response.ok || !data.deleted) {
+          throw new Error(data.error || "Account deletion could not be completed.");
+        }
+        await finishConfirmedDeletion(deletionSession, false, () => {
+          if (!hasDeletionIdentityContinuity(deletingUserId, deletionIdentityGeneration) || readDeviceBinding() !== deviceBinding) return false;
+          return !googleProof.current && !emailAttempt.current;
+        });
+      } catch (error) {
+        warn(error instanceof Error ? error.message : "Account deletion could not be completed.");
+      }
+    });
+    return failure;
   }
 
   function signInAsDevPreview() {
@@ -1427,6 +1513,45 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   function announce(message: string, tone: ToastTone = "info") {
     setToast({ message, tone });
     window.setTimeout(() => setToast((current) => current?.message === message ? null : current), 2800);
+  }
+
+  // A retained callback can only consume its own prompt, once, even before React renders.
+  useLayoutEffect(() => {
+    deleteMounted.current = true;
+    return () => { deleteMounted.current = false; decisionRef.current?.settle(false); };
+  }, []);
+  useLayoutEffect(() => {
+    const decision = decisionRef.current;
+    if (decision && !decision.current()) decision.settle(false);
+  });
+
+  async function withDeleteConfirmation(demo: boolean, authorized: () => boolean, perform: () => Promise<void>) {
+    const location = window.location.href;
+    const current = () => deleteMounted.current && location === window.location.href && authorized();
+    if (deleteBusy.current || !current()) return;
+    deleteBusy.current = true;
+    try {
+      // The mobile footer also requests menu dismissal in this click. Keep the
+      // initiator mounted underneath the modal so cancelling restores that button.
+      if (mobileOpen) setMobileOpen(true);
+      const accepted = await new Promise<boolean>(resolve => {
+        const decision: DeleteDecision = {
+          demo, current,
+          opener: document.activeElement instanceof HTMLElement ? document.activeElement : null,
+          settle(affirmative) {
+            if (decisionRef.current !== decision) return;
+            decisionRef.current = null;
+            setDeleteDecision(null);
+            resolve(affirmative);
+          },
+        };
+        decisionRef.current = decision;
+        setDeleteDecision(decision);
+      });
+      if (accepted && current()) await perform();
+    } finally {
+      deleteBusy.current = false;
+    }
   }
 
   function getCurrentImportPrincipal(): ImportPrincipal | null {
@@ -1687,6 +1812,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
         pendingPolicyConfirmation={Boolean(pendingSupabaseSession)}
       />
       <Toast toast={toast} />
+      {deleteDecision && <AccountDeleteConfirmation demo={deleteDecision.demo} returnFocusTo={deleteDecision.opener}
+        onCancel={() => deleteDecision.settle(false)} onConfirm={() => deleteDecision.settle(true)} />}
       <HomeScreenInstall owner={authSession?.source === 'supabase' ? authSession.userId : undefined} eligible={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.hasWorkspace && workspaceSync.allowEdit && section === 'dashboard' && !mobileOpen && !authMode && !passwordRecoverySession && !pendingSupabaseSession && !toast} />
 
       <main className="relative z-10">

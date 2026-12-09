@@ -1,0 +1,54 @@
+dialog.cova-delete-confirmation {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: auto;
+  width: min(28rem, calc(100% - 2rem));
+  max-width: none;
+  max-height: calc(100dvh - 2rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: clamp(1.25rem, 4vw, 1.75rem);
+  color-scheme: dark;
+  color: #f2f5fa;
+  background: #0c121b;
+  border: 1px solid #394455;
+  border-radius: 16px;
+  font-family: 'Inter', system-ui, sans-serif;
+  text-align: left;
+}
+.cova-delete-confirmation::backdrop { background: rgb(3 7 12 / 72%); }
+.cova-delete-confirmation h2 {
+  margin: 0 0 .75rem;
+  font: 700 clamp(1.4rem, 4vw, 1.65rem)/1.18 'Inter Tight Variable', 'Inter', system-ui, sans-serif;
+  letter-spacing: -.025em;
+  color: #f2f5fa;
+}
+.cova-delete-confirmation p { margin: 0; color: #b6c1d0; font-size: .9375rem; line-height: 1.55; }
+.cova-delete-confirmation p + p { margin-top: .625rem; font-weight: 600; color: #e2e7ef; }
+.cova-delete-confirmation-actions { display: flex; flex-wrap: wrap; gap: .625rem; justify-content: flex-end; margin-top: 1.5rem; }
+.cova-delete-confirmation-actions button {
+  padding: .5rem 1rem;
+  border-radius: 7px;
+  border: 1px solid;
+  font: 600 .875rem/1.25 'Inter', system-ui, sans-serif;
+  cursor: pointer;
+}
+/* The dashboard applies unlayered !important rules to every portaled dialog button,
+   including a hit area outside the face. Only override the safety-critical properties. */
+@layer cova-delete-actions {
+  .cova-delete-confirmation-actions button {
+    min-height: 44px !important;
+    border-color: #526071 !important;
+    background: #1a2330 !important;
+    color: #edf2fa !important;
+  }
+  .cova-delete-confirmation-actions button:hover { background: #253142 !important; }
+  .cova-delete-confirmation-actions .cova-delete-confirmation-submit { color: white !important; border-color: #b6505c !important; background: #9b3745 !important; }
+  .cova-delete-confirmation-actions .cova-delete-confirmation-submit:hover { background: #ae3a49 !important; }
+  .cova-delete-confirmation-actions button::after { content: none !important; }
+  .cova-delete-confirmation-actions button:focus-visible { outline: 2px solid #b8bcc1 !important; outline-offset: 3px !important; }
+}
+@media (max-width: 480px) {
+  .cova-delete-confirmation-actions button { flex: 1 1 7rem; }
+}

@@ -10,7 +10,7 @@ function harness(exchange,key='slot',isolatedKey='social'){
   const code=ts.transpileModule(readFileSync(source,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const exports={};new Function('exports',code)(exports);
   const map=new Map();const store={getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)};
-  const events=[];const make=()=>new exports.SessionCoordinator({store,key,isolatedKey,lock:async fn=>fn(),identity:s=>s?.user.id||'',exchange,notify:(e)=>events.push(e)});
+  const events=[];const make=()=>new exports.SessionCoordinator({store,key,isolatedKey,lock:async fn=>fn(),identity:s=>s?.user.id ? s.user.id+':fixture-sid' : '',exchange,notify:(e)=>events.push(e)});
   return {a:make(),b:make(),store,events};
 }
 test('two readers in separate tabs rotate one revision once',async()=>{
@@ -62,19 +62,36 @@ test('an interrupted refresh is not silently dispatched a second time after its 
 
 function policyModule(owner) {
  const code=ts.transpileModule(readFileSync(new URL('../src/lib/stopHistoryLogin.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const exports={};new Function('exports','require',code)(exports,id=>id==='./legal'?load('src/lib/legal.ts'):{getSessionOwner:()=>owner});return exports;
+ const exports={};new Function('exports','require',code)(exports,id=>id==='./storageScope'?load('src/lib/storageScope.ts'):id==='./legal'?load('src/lib/legal.ts'):{getSessionOwner:()=>owner});return exports;
 }
 test('tab policy requirement follows the captured login until checked acceptance',()=>{
  const {a}=harness(()=>assert.fail('passive contract')); const member=session('A','accepted',3600);a.installLocked(member);
  const tab=new Map();const store={getItem:k=>tab.get(k)??null,setItem:(k,v)=>tab.set(k,v),removeItem:k=>tab.delete(k)};
  const policy=policyModule(a);assert.equal(typeof policy.requireLoginPolicy,'function','tab policy API');
  const login=a.loginOf(member);policy.requireLoginPolicy(login,store);
- assert.ok([...tab.keys()].every(k=>k.startsWith('cova-') && k.endsWith(':a')),'uses the existing deleted-owner cleanup namespace');
+ assert.equal(tab.size,1);assert.ok(![...tab.keys()][0].includes(':'),'a receipt cannot match the legacy workspace :owner suffix');
  const reopened=policyModule(a);assert.ok(reopened.loginPolicyRequired(a.loginOf(a.peek()),store));
  const sibling=session('A','next',3600);a.installLocked(sibling);assert.notEqual(a.loginOf(sibling),login);
  assert.equal(reopened.loginPolicyRequired(a.loginOf(sibling),store),false);
  assert.equal(a.loginOf(session('private')), '');reopened.acceptLoginPolicy(a.loginOf(sibling),store);
  assert.ok(reopened.loginPolicyRequired(login,store));reopened.acceptLoginPolicy(login,store);assert.equal(reopened.loginPolicyRequired(login,store),false);
+});
+
+test('deleted-owner cleanup removes only that owner’s policy receipts across installations',()=>{
+ const {a}=harness(()=>assert.fail('storage only')); const policy=policyModule(a);
+ const member='A:B',near='b';
+ const install=id=>{const s=session(id,'fixture',3600);a.installLocked(s);return a.loginOf(s);};
+ const denied=install(member),accepted=install(member),other=install(near);
+ const storage=()=>{const items=new Map();return {get length(){return items.size;},key:i=>[...items.keys()][i],getItem:k=>items.get(k)??null,setItem:(k,v)=>items.set(k,v),removeItem:k=>items.delete(k)};};
+ const prior=[global.localStorage,global.sessionStorage],stores=[storage(),storage()];
+ [global.localStorage,global.sessionStorage]=stores;
+ try {
+   for(const s of stores){policy.requireLoginPolicy(denied,s);policy.acceptLoginPolicy(accepted,s);policy.acceptLoginPolicy(other,s);s.setItem('other-app/'+encodeURIComponent(accepted),'keep');}
+   const {removeDeletedOwnerStorage}=load('src/lib/storageScope.ts');removeDeletedOwnerStorage(near);
+   for(const s of stores){assert.ok(policy.loginPolicyRequired(denied,s));assert.ok(policy.hasCurrentLoginPolicy(accepted,s));assert.equal(s.getItem(policy.loginPolicyKey(other)),null);}
+   removeDeletedOwnerStorage(' A:B ');
+   for(const s of stores){assert.equal(s.getItem(policy.loginPolicyKey(denied)),null);assert.equal(s.getItem(policy.loginPolicyKey(accepted)),null);assert.equal(s.getItem('other-app/'+encodeURIComponent(accepted)),'keep');}
+ } finally {[global.localStorage,global.sessionStorage]=prior;}
 });
 
 test('a scoped foreground session read carries its grant to the exchange dispatch',async()=>{
@@ -187,10 +204,97 @@ test('two passive reader contexts use the same versioned decision for one login'
  const {a,store}=harness(()=>assert.fail('passive readers must not refresh'));const member=session('member','fixture',3600);a.installLocked(member);
  const src=readFileSync(new URL('../src/lib/stopHistoryLogin.ts',import.meta.url),'utf8');
  const code=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const reader=()=>{const api={};new Function('exports','require','window','localStorage',code)(api,id=>id==='./legal'?load('src/lib/legal.ts'):{getSessionOwner:()=>a,getSupabaseAuthSessionId:()=> 'sid',sessionStorageKey:k=>k,requiresFreshSignIn:()=>false},{location:{hash:'#stop-history'}},store);return api;};
+ const reader=()=>{const api={};new Function('exports','require','window','localStorage',code)(api,id=>id==='./legal'?load('src/lib/legal.ts'):id==='./storageScope'?{...load('src/lib/storageScope.ts'),sessionStorageKey:k=>k}:{getSessionOwner:()=>a,getSupabaseAuthSessionId:()=> 'sid',requiresFreshSignIn:()=>false},{location:{hash:'#stop-history'}},store);return api;};
  const author=reader(),peer=reader(),login=a.loginOf(member);store.setItem('cova-auth-session-v1',JSON.stringify({source:'supabase',userId:'member',providerSessionId:'sid'}));
  assert.equal(peer.stopHistoryLogin(),'');author.acceptLoginPolicy(login,store);assert.equal(peer.stopHistoryLogin(),login);
  author.requireLoginPolicy(login,store);assert.equal(peer.stopHistoryLogin(),'');assert.equal(reader().stopHistoryLogin(),'');
+});
+
+test('confirmed removal releases only the reservations for the deleted installations', () => {
+ const {a,store}=harness(()=>assert.fail('storage-only cleanup'));
+ const member=session('member','legacy',3600);store.setItem('slot',JSON.stringify(member));
+ const legacy=a.capture();a.installLocked(session('member','customer',3600),true);
+ const customer=a.capture();
+ for(const [slot,key,stamp] of [['legacy','slot',legacy],['customer','social',customer]]) {
+   const login=a.deletionLogin('member',slot);
+   store.setItem(key+'-refresh',JSON.stringify({stamp,id:'reservation',until:Date.now()+60000}));
+   assert.equal(a.removeDeletedLoginLocked('different',slot,login),false);
+   assert.ok(store.getItem(key+'-refresh'));
+   assert.ok(a.removeDeletedLoginLocked('member',slot,login));
+   assert.equal(store.getItem(key+'-refresh'),null);
+   const end=JSON.parse(store.getItem(key+'-retired'));
+   assert.notEqual(end.generation,stamp.generation,'deletion must replace even a legacy identity-derived generation');
+   assert.match(end.generation,/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i);
+   assert.deepEqual(Object.keys(end),['generation']);
+ }
+ assert.equal(store.getItem('slot'),null);assert.equal(store.getItem('social'),'null');
+});
+
+test('confirmed deletion replaces the owner’s old retirement without reviving recovery or changing slot selection',async()=>{
+ for(const [slot,key,natural] of [['legacy','slot',false],['legacy','slot',true],['customer','social',true]]) {
+   const {a,b,store,events}=harness(async()=>({session:null,terminal:true}));
+   if(slot==='customer') a.installLocked(session('member-neighbor','other',3600));
+   if(natural) a.installLocked(session('member'),slot==='customer'); else store.setItem(key,JSON.stringify(session('member')));
+   const installed=a.capture();
+   if(natural) await a.read(); else assert.ok(a.removeLocked(a.peek()));
+   assert.deepEqual(JSON.parse(store.getItem(key+'-retired')),{generation:installed.generation,natural:natural ? installed.identity : ''});
+   assert.equal(b.matchesAttempt(installed,true),natural);
+   const before=b.capture(), slotValue=store.getItem(key), notices=events.length;
+   assert.equal(a.deletionLogin('member',slot),'');
+   assert.ok(a.removeDeletedLoginLocked('member',slot,''));
+   const end=JSON.parse(store.getItem(key+'-retired'));
+   assert.deepEqual(Object.keys(end),['generation']);assert.match(end.generation,/^[\da-f-]{36}$/i);
+   assert.notEqual(end.generation,before.generation);assert.equal(b.matchesAttempt(installed,true),false);
+   assert.equal(b.matchesAttempt(before),false);assert.equal(b.peek(),null);
+   assert.equal(store.getItem(key),slotValue);assert.equal(events.length,notices);
+   assert.ok(a.removeDeletedLoginLocked('member',slot,''));assert.equal(b.capture().generation,end.generation,'already opaque is unchanged');
+ }
+});
+
+test('confirmed deletion drops orphaned login markers and refresh claims without touching a replacement row',async()=>{
+ for(const [slot,key] of [['legacy','slot'],['customer','social']]) {
+   const {a,store}=harness(async()=>({session:null,terminal:false}));
+   a.installLocked(session('member'),slot==='customer');assert.ok((await a.read()).error);
+   assert.ok(store.getItem(key+'-refresh'));
+   if(slot==='legacy') {
+     assert.ok(store.getItem(key+'-login'));
+     store.setItem(key,JSON.stringify(session('member-other','later',3600))); // Plain legacy replacement.
+   } else assert.ok(a.removeLocked(a.peek()));
+   const row=store.getItem(key), current=a.capture();
+   assert.ok(a.removeDeletedLoginLocked('member',slot,''));
+   assert.equal(store.getItem(key+'-refresh'),null);assert.equal(store.getItem(key+'-login'),null);
+   assert.equal(store.getItem(key),row);assert.deepEqual(a.capture(),current);
+ }
+});
+
+test('confirmed deletion preserves other owners’ orphaned markers and a newer same-member installation',async()=>{
+ const {a,store}=harness(async()=>({session:null,terminal:false}));
+ a.installLocked(session('member-other'));assert.ok((await a.read()).error);
+ const marker=store.getItem('slot-login'),claim=store.getItem('slot-refresh');
+ store.setItem('slot',JSON.stringify(session('member','plain',3600)));
+ assert.ok(a.removeDeletedLoginLocked('member','legacy',a.deletionLogin('member','legacy')));
+ assert.equal(store.getItem('slot-login'),marker);assert.equal(store.getItem('slot-refresh'),claim);
+ a.installLocked(session('member'));const obsolete=a.deletionLogin('member','legacy');a.installLocked(session('member'));
+ assert.ok((await a.read()).error);
+ const keys=['slot','slot-login','slot-refresh','slot-retired'],values=()=>keys.map(key=>store.getItem(key)),before=values();
+ for(const stale of [obsolete,'']) {assert.equal(a.removeDeletedLoginLocked('member','legacy',stale),false);assert.deepEqual(values(),before);}
+});
+
+test('deletion leaves unrelated, ambiguous and inconsistent metadata byte-for-byte alone',()=>{
+ const {a,store}=harness(()=>assert.fail('storage only'));
+ const cases=[['member-neighbor:sid','member-neighbor:sid'],['other:member','other:member'],
+   ['member:group:sid','member:group:sid'],['member:','member:'],['other:sid','member:sid']];
+ for(const [legacy,identity] of cases) {
+   const generation='legacy:'+legacy, stamp={identity,generation,revision:0};
+   const records=[['slot-retired',{generation,natural:identity}],['slot-login',{generation,identity}],['slot-refresh',{stamp,id:'fixture',until:0}]];
+   const bytes=records.map(([key,value])=>[key,JSON.stringify(value)]);
+   for(const [key,value] of bytes) store.setItem(key,value);
+   assert.ok(a.removeDeletedLoginLocked('member','legacy',''));
+   for(const [key,value] of bytes) assert.equal(store.getItem(key),value,key);
+ }
+ for(const key of ['slot-retired','slot-login','slot-refresh']) store.setItem(key,'unreadable');
+ assert.ok(a.removeDeletedLoginLocked('member','legacy',''));
+ for(const key of ['slot-retired','slot-login','slot-refresh']) assert.equal(store.getItem(key),'unreadable');
 });
 
 test('a completed exchange leaves a separately renewed originating credential alone',async()=>{

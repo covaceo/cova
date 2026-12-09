@@ -16,10 +16,10 @@ const isolationHeaders = { 'content-security-policy': "worker-src 'none'", 'x-dn
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.woff': 'font/woff', '.jpg': 'image/jpeg', '.png': 'image/png', '.svg': 'image/svg+xml', '.webp': 'image/webp', '.ico': 'image/x-icon', '.avif': 'image/avif' };
 let stage = 'build fixture';
 function check(value, label) { if (!value) { stage = label; throw new Error('check'); } }
-async function bundle(enabled, sourceRoot = root) {
+async function bundle(enabled, sourceRoot = root, workspaceSync = false) {
   // A unique envPrefix and disabled envDir keep real VITE_* and local dotenv files out of the fixture.
   const result = await build({ root: sourceRoot, configFile: resolve(sourceRoot, 'vite.config.ts'), configLoader: 'runner', envDir: false, envPrefix: `OFFLINE_${randomUUID().replaceAll('-', '')}_`, logLevel: 'silent',
-    define: Object.fromEntries(Object.entries({ VITE_GOOGLE_AUTH_ENABLED: String(enabled), VITE_SUPABASE_URL: supabase, VITE_SUPABASE_ANON_KEY: 'offline-public-fixture' }).map(([k,v]) => [`import.meta.env.${k}`, JSON.stringify(v)])),
+    define: Object.fromEntries(Object.entries({ ...(workspaceSync ? {VITE_WORKSPACE_SYNC_ENABLED:'true'} : {}), VITE_GOOGLE_AUTH_ENABLED: String(enabled), VITE_SUPABASE_URL: supabase, VITE_SUPABASE_ANON_KEY: 'offline-public-fixture' }).map(([k,v]) => [`import.meta.env.${k}`, JSON.stringify(v)])),
     build: { write: false, reportCompressedSize: false } });
   const files = new Map();
   for (const out of [result].flat()) for (const f of out.output) files.set('/' + f.fileName, f.type === 'chunk' ? f.code : f.source);
@@ -72,7 +72,7 @@ function identity(recovery = false, id = randomUUID()) {
 async function fixture(browser, files, device, scenario, run) {
   const ctx = await browser.newContext({ ...device, reducedMotion: 'reduce', acceptDownloads: false });
   const who = identity(['recovery','email-link','recovery-replaced','recovery-complete'].includes(scenario)), previous = identity(true);
-  const later = identity(true, scenario === 'delayed-logout' ? previous.user.id : scenario === 'recovery-replaced' ? who.user.id : undefined);
+  const later = identity(true, ['delayed-logout','legacy-retirement'].includes(scenario) ? previous.user.id : scenario === 'recovery-replaced' ? who.user.id : undefined);
   const calls = { authorizations: 0, clean: false, provider: false, pkce: false, approved: false, providerVisits: 0,
     userValidated: false, exchanges: 0, exchanged: false, policyReads: 0, policyWrites: 0, unexpected: false, jsFault: false };
   let challenge = null, callback = null;
@@ -178,12 +178,14 @@ async function fixture(browser, files, device, scenario, run) {
       // Assert only key presence at send time. Never collect message payloads.
       window.__providerFieldsSent = false;
       window.__appSessionSent = false;
+      window.__acceptedNotices = 0;
       const postMessage = BroadcastChannel.prototype.postMessage;
       BroadcastChannel.prototype.postMessage = function (message) {
         const s = message?.session;
         if (s && ('provider_token' in s || 'provider_refresh_token' in s)) window.__providerFieldsSent = true;
         if (this.name === 'cova-session-changes-v1' && Object.keys(message || {}).some(k => !['event','owner'].includes(k))) window.__providerFieldsSent = true;
         if (['cova-supabase-auth-v1','cova-session-changes-v1'].includes(this.name) && message?.event === 'SIGNED_IN') window.__appSessionSent = true;
+        if (this.name === 'cova-session-changes-v1' && message?.event === 'SIGNED_IN') window.__acceptedNotices++;
         return postMessage.call(this, message);
       };
       if (location.origin === 'https://cova.test' && window === window.top) {
@@ -248,24 +250,32 @@ async function previouslySignedIn(page, member) {
   await sibling.locator('.workspace-shell').waitFor();
   return sibling;
 }
-async function persistedOwner(page, member, customer = false) {
-  return page.evaluate(({id,suffix}) => JSON.parse(localStorage.getItem('cova-supabase-auth-v1'+suffix) || 'null')?.user.id === id && JSON.parse(localStorage.getItem('cova-auth-session-v1'+suffix) || 'null')?.userId === id, {id:member.user.id,suffix:customer?'-customer':''});
+async function unchangedLegacy(page) {
+  await page.evaluate(()=>{
+    const installed=['cova-supabase-auth-v1','cova-auth-session-v1','cova-active-storage-identity-v1'].map(k=>[k,localStorage.getItem(k)]);
+    window.qaLegacyUnchanged=()=>installed.every(([k,v])=>v!==null && localStorage.getItem(k)===v);
+  });
+  return ()=>page.evaluate(()=>window.qaLegacyUnchanged());
 }
-async function exactSession(page, member) {
-  return page.evaluate(({ owner, sid }) => {
-    const stored = JSON.parse(localStorage.getItem('cova-supabase-auth-v1') || 'null');
-    const receipt = JSON.parse(localStorage.getItem('cova-auth-session-v1') || 'null');
+async function persistedOwner(page, member, customer = false) {
+  return page.evaluate(({id,suffix}) => JSON.parse(localStorage.getItem('cova-supabase-auth-v1'+suffix) || 'null')?.user.id === id && JSON.parse(localStorage.getItem('cova-auth-session-v1'+suffix) || 'null')?.userId === id && localStorage.getItem('cova-active-storage-identity-v1'+suffix) === id, {id:member.user.id,suffix:customer?'-customer':''});
+}
+async function exactSession(page, member, slot) {
+  check(slot === 'legacy' || slot === 'customer', 'fixture must name the expected installation');
+  return page.evaluate(({ owner, sid, suffix }) => {
+    const stored = JSON.parse(localStorage.getItem('cova-supabase-auth-v1'+suffix) || 'null');
+    const receipt = JSON.parse(localStorage.getItem('cova-auth-session-v1'+suffix) || 'null');
     return stored?.user?.id === owner && JSON.parse(atob(stored.access_token.split('.')[1])).session_id === sid && receipt?.userId === owner && receipt.providerSessionId === sid;
-  }, { owner: member.user.id, sid: JSON.parse(Buffer.from(member.access.split('.')[1], 'base64url')).session_id });
+  }, { owner: member.user.id, suffix: slot === 'customer' ? '-customer' : '', sid: JSON.parse(Buffer.from(member.access.split('.')[1], 'base64url')).session_id });
 }
 async function passwordLogin(sheet, member) {
   await sheet.getByLabel('Email', {exact:true}).fill(member.user.email);
   await sheet.getByLabel('Password', {exact:true}).fill(randomUUID());
   await button(sheet.locator('form'), 'Sign in').click();
 }
-async function reloadAccepted(page, member) {
+async function reloadAccepted(page, member, slot = 'customer') {
   await page.goto(app + '/#dashboard'); await page.reload(); await page.locator('.workspace-shell').waitFor();
-  check(await exactSession(page, member), 'the exact accepted session survives reload');
+  check(await exactSession(page, member, slot), 'the exact accepted session survives reload');
 }
 async function handoff(page, sheet, calls, touch) {
   stage = 'SDK starts Google authorization';
@@ -299,12 +309,20 @@ try {
   stage = 'start isolated browser';
   const ownerOnly = process.argv.includes('--owner-only');
   browser = await chromium.launch({ ...workspaceBrowserOptions, args: [...workspaceBrowserOptions.args, '--host-resolver-rules=MAP * ~NOTFOUND', '--no-proxy-server', '--disable-background-networking'], headless: true });
-  if (process.argv.includes('--mixed-only')) {
-    const before = process.env.COVA_GOOGLE_LEGACY_ROOT;
-    check(before && resolve(before) !== root, 'supply a separate exact #178 source archive');
-    const { mixedBuild } = await import('./google-sign-in-mixed-browser.mjs');
-    await mixedBuild({browser, on, old:await bundle(false, before), before, asset, app, supabase,
-      fixture, desktop, openLogin, button, handoff, passwordLogin, persistedOwner, check, json});
+  const compat = process.argv.includes('--compat-only'), policyOnly = process.argv.includes('--policy-workspace-only');
+  if (compat || policyOnly || process.argv.includes('--mixed-only')) {
+    const {mixedBuild,withMixedReference} = await import('./google-sign-in-mixed-browser.mjs');
+    const compatRoot = compat ? process.env.COVA_GOOGLE_COMPAT_ROOT : undefined;
+    check(!compat || !!compatRoot,'supply the actual patched #180 worktree for --compat-only');
+    await withMixedReference(root,compatRoot,async before=>{
+      if (!compat) {
+        stage = 'check shipped saved workspace against candidate policy writes';
+        const {policyWorkspace} = await import('./google-policy-workspace-browser.mjs');
+        await policyWorkspace({browser,old:await bundle(false,before,true),root,fixture,desktop,app,previouslySignedIn,json,html,check});
+      }
+      if (!policyOnly) await mixedBuild({browser,on,old:await bundle(false,before),before,asset,app,supabase,
+        fixture,desktop,openLogin,button,handoff,passwordLogin,persistedOwner,exactSession,check,json,compat});
+    });
     await browser.close(); process.exit(0);
   }
   if (ownerOnly) {
@@ -312,9 +330,40 @@ try {
     await ownerJourneys({browser,files:off,fixture,desktop,identity,app,supabase,entry,button,check,exactSession,waitUntil});
     await browser.close();process.exit(process.exitCode || 0);
   }
-  for (const scenario of ['delayed-logout','abandoned-password','recovery-replaced','recovery-complete','policy-logout','password-no-weblocks','logout-response-error','password-signup']) {
-    try { await fixture(browser, on, desktop, scenario, async (page, calls, who, previous, later) => {
-      if (scenario === 'password-signup') {
+  await fixture(browser, on, desktop, 'pricing-return', async (page, calls, who) => {
+    stage = 'start Google from the pricing page';
+    await page.goto(app + '/#pricing');
+    const plan = page.locator('[data-pricing-page] [data-minimal-plan="free"]');
+    await button(plan,'Sign up').click();
+    await handoff(page, page.getByRole('dialog',{name:'Sign up to Cova'}), calls, false);
+    await page.getByRole('link',{name:'Finish fixture'}).click();
+    const terms = page.getByRole('dialog',{name:'Accept Cova terms'}); await terms.waitFor();
+    check(await workspaceLocked(page) && !calls.policyWrites, 'pricing entry does not bypass consent');
+    await terms.getByRole('checkbox').check(); await button(terms,'Accept and continue').click();
+    stage = 'complete the ordinary observer revalidation after Google acceptance';
+    // First notice publishes the staged login; the next is sent by accepted resume.
+    await page.waitForFunction(() => window.__acceptedNotices >= 2);
+    check(calls.policyReads >= 2 && calls.policyWrites === 1 && calls.exchanges === 1 && await persistedOwner(page,who,true), 'ordinary observer rechecked the installed login');
+    check(page.url() === app + '/#pricing', 'accepted observer must keep the explicit Google pricing destination');
+    await plan.getByText('Current plan',{exact:true}).waitFor();
+    const beforeReload = calls.policyReads;
+    await page.reload(); await page.waitForFunction(() => window.__acceptedNotices >= 1);
+    check(page.url() === app + '/#pricing' && calls.policyReads > beforeReload && calls.policyWrites === 1 && calls.exchanges === 1, 'reload rechecks pricing without repeating consent or exchange');
+    await plan.getByText('Current plan',{exact:true}).waitFor();
+  });
+  console.log('PASS Google pricing return: checked consent, installed observer revalidation and reload');
+  if (process.argv.includes('--pricing-only')) { await browser.close(); process.exit(0); }
+  for (const scenario of ['delayed-logout','abandoned-password','recovery-replaced','recovery-complete','policy-logout','password-flag-off','password-no-weblocks','logout-response-error','password-signup']) {
+    try { await fixture(browser, scenario === 'password-flag-off' ? off : on, desktop, scenario, async (page, calls, who, previous, later) => {
+      if (scenario === 'password-flag-off') {
+        const form = await openLogin(page), sibling = await previouslySignedIn(page,previous);
+        const legacyIntact = await unchangedLegacy(sibling);
+        check(await persistedOwner(sibling,previous) && !await googleButton(form).count(), 'ordinary email sheet with Google disabled and a complete legacy installation');
+        await passwordLogin(form,later); await page.locator('.workspace-shell').waitFor();
+        check(await persistedOwner(page,later,true), 'fresh password uses its own session, receipt and owner');
+        await reloadAccepted(page,later);
+        check(await legacyIntact(), 'password publication and reload leave legacy storage byte-identical');
+      } else if (scenario === 'password-signup') {
         let sheet = await accountTab(await openLogin(page),page,true);
         const submit = async () => {
           await sheet.getByLabel('Email',{exact:true}).fill(who.user.email);
@@ -341,8 +390,8 @@ try {
         await passwordLogin(sheet,who);
         const terms = page.getByRole('dialog',{name:'Accept Cova terms'}); await terms.waitFor();
         await button(terms,'Sign out').click(); await waitUntil(() => calls.logoutOwned !== undefined);
-        check(calls.logoutOwned && !calls.policyWrites && await exactSession(sibling,previous), 'restricted sign-out revokes only the pending session');
-        await reloadAccepted(sibling,previous);
+        check(calls.logoutOwned && !calls.policyWrites && await exactSession(sibling,previous,'legacy'), 'restricted sign-out revokes only the pending session');
+        await reloadAccepted(sibling,previous,'legacy');
       } else if (scenario === 'delayed-logout' || scenario === 'logout-response-error') {
         // Cover both an earlier disconnect and the actual revocation response.
         await page.goto(entry);
@@ -354,7 +403,7 @@ try {
         try {
           const sheet = await openLogin(page); await passwordLogin(sheet, later);
           await page.locator('.workspace-shell').waitFor();
-          check(await exactSession(page,later), 'successor accepted before releasing original disconnect');
+          check(await exactSession(page,later,'customer'), 'successor accepted before releasing original disconnect');
         } finally { calls[held](); }
         if (scenario === 'logout-response-error') {
           await actor.getByText('Signed out locally. Remote session or connector cleanup could not be fully confirmed.',{exact:true}).waitFor();
@@ -370,19 +419,20 @@ try {
         await passwordLogin(sheet, who); await waitUntil(() => calls.releasePassword);
         try {
           await page.keyboard.press('Escape'); await sheet.waitFor({state:'hidden'});
-          check(await exactSession(accepted,previous), 'closing pending credentials preserves the accepted sibling');
-          await reloadAccepted(accepted,previous);
+          check(await exactSession(accepted,previous,'legacy'), 'closing pending credentials preserves the accepted sibling');
+          await reloadAccepted(accepted,previous,'legacy');
           await passwordLogin(otherSheet, later); await other.locator('.workspace-shell').waitFor();
-          check(await exactSession(other,later), 'second tab accepted while abandoned password response is held');
+          check(await exactSession(other,later,'customer'), 'second tab accepted while abandoned password response is held');
         } finally { calls.releasePassword(); }
         await button(page,'Sign in').filter({visible:true}).first().click();
         await sheet.locator('form button[type=submit]:enabled').waitFor();
-        check(await exactSession(other,later) && await page.evaluate(() => !window.__seenWorkspace), 'abandoned response cannot replace or delete accepted login');
+        check(await exactSession(other,later,'customer') && await page.evaluate(() => !window.__seenWorkspace), 'abandoned response cannot replace or delete accepted login');
         await reloadAccepted(other,later);
         await page.reload(); await page.locator('header').first().waitFor();
         check(await page.evaluate(() => !window.__seenWorkspace), 'abandoned tab remains signed out after reload');
       } else {
         const other = await page.context().newPage(), otherSheet = await openLogin(other);
+        const legacyIntact = scenario === 'recovery-complete' ? await unchangedLegacy(await previouslySignedIn(other,previous)) : null;
         await page.goto(app + '/#' + who.fragment);
         const reset = page.getByRole('dialog', { name:'Reset Cova password' }); await reset.waitFor();
         if (scenario === 'recovery-replaced') {
@@ -395,7 +445,7 @@ try {
           finally { calls.releaseRecoveryCheck(); }
           stage = 'originating recovery tab rejects replacement without changing shared session';
           await reset.waitFor({state:'hidden'});
-          check(!calls.passwordUpdates && !calls.policyReads && await exactSession(other,later), 'old recovery never adopts a new session even for the same user');
+          check(!calls.passwordUpdates && !calls.policyReads && await exactSession(other,later,'customer'), 'old recovery never adopts a new session even for the same user');
           await reloadAccepted(other,later); await page.reload(); await page.locator('header').first().waitFor();
           check(await page.evaluate(() => !window.__seenWorkspace) && !await reset.isVisible(), 'old recovery tab stays closed after reload');
         } else {
@@ -405,6 +455,7 @@ try {
           await button(reset,'Update password').click(); await page.locator('.workspace-shell').waitFor();
           check(calls.passwordUpdates === 1 && calls.policyReads > 0, 'original recovery updates once then checks policy');
           await reloadAccepted(page,who);
+          check(await persistedOwner(page,who,true) && await legacyIntact(), 'recovery publication retains the independent legacy installation');
         }
       }
     }); console.log('PASS ' + scenario); } catch { console.error('FAIL ' + scenario + ': ' + stage + ': false'); process.exitCode = 1; }
@@ -422,13 +473,15 @@ try {
     check(await button(reset, 'Update password').isVisible() && !await googleButton(reset).isVisible() && calls.userValidated && !calls.policyReads && await workspaceLocked(page), 'recovery callback remains restricted');
   });
   console.log('PASS recovery: existing reset callback cannot enter workspace or start Google');
-  await fixture(browser,on,desktop,'email-link',async (page,calls,who) => {
+  await fixture(browser,off,desktop,'email-link',async (page,calls,who,previous) => {
     stage = 'genuine typed email link survives Google cancellation latch';
+    await page.goto(app+'/?read-policy=terms');
+    const legacyIntact = await unchangedLegacy(await previouslySignedIn(page,previous));
     calls.approved = true;
     await page.addInitScript(() => { if (window === window.top && location.origin === 'https://cova.test') sessionStorage.setItem('cova-google-require-sign-in-v1','1'); });
     who.fragment.set('type','magiclink');
     await page.goto(app + '/#' + who.fragment); await page.locator('.workspace-shell').waitFor();
-    check(calls.userValidated && calls.policyReads > 0 && !calls.exchanges && !calls.policyWrites && await persistedOwner(page,who), 'email callback uses its own proof and existing policy');
+    check(calls.userValidated && calls.policyReads > 0 && !calls.exchanges && !calls.policyWrites && await persistedOwner(page,who,true) && await legacyIntact(), 'email callback uses its own proof and policy without changing legacy storage');
   }); console.log('PASS typed email-link login after cancellation');
   try { await fixture(browser, on, desktop, 'policy-superseded', async (page, calls, who, previous, later) => {
     const sheet = await openLogin(page), other = await page.context().newPage(), otherSheet = await openLogin(other);
@@ -450,12 +503,12 @@ try {
     await otherSheet.getByLabel('Email',{exact:true}).fill(later.user.email);
     await otherSheet.getByLabel('Password',{exact:true}).fill(randomUUID());
     await button(otherSheet.locator('form'), 'Sign in').click(); await other.locator('.workspace-shell').waitFor();
-    check(await persistedOwner(other,later), 'new deliberate login completed before earlier policy response');
+    check(await persistedOwner(other,later,true), 'new deliberate login completed before earlier policy response');
     await page.evaluate(() => window.finishConsent()); await page.waitForFunction(() => window.consentReleased);
     await page.evaluate(() => new Promise(resolve => setTimeout(resolve,0)));
-    check(await persistedOwner(other,later) && await page.evaluate(() => !window.__seenWorkspace) && calls.policyWrites === 1, 'older accepted policy response cannot publish over a newer login');
+    check(await persistedOwner(other,later,true) && await page.evaluate(() => !window.__seenWorkspace) && calls.policyWrites === 1, 'older accepted policy response cannot publish over a newer login');
     await page.reload(); await page.locator('header').first().waitFor();
-    check(await page.evaluate(() => !window.__seenWorkspace) && await persistedOwner(page,later), 'superseded tab stays signed out on reload without deleting the new account');
+    check(await page.evaluate(() => !window.__seenWorkspace) && await persistedOwner(page,later,true), 'superseded tab stays signed out on reload without deleting the new account');
   }); console.log('PASS later password login supersedes an in-flight policy receipt'); } catch { console.error('FAIL policy-superseded: ' + stage + ': false'); process.exitCode = 1; }
   for (const scenario of ['previous-owner', 'local-cancel']) {
     try { await fixture(browser, on, desktop, scenario, async (page, calls, who, previous, later) => {
@@ -499,9 +552,9 @@ try {
         await page.evaluate(() => window.releaseValidation());
         await page.waitForFunction(() => window.validationReleased);
         await page.evaluate(() => new Promise(resolve => setTimeout(resolve, 0)));
-        check(!calls.policyReads && !calls.policyWrites && await persistedOwner(page,later), 'late Google validation cannot overwrite or log out the newer login');
+        check(!calls.policyReads && !calls.policyWrites && await persistedOwner(page,later,true), 'late Google validation cannot overwrite or log out the newer login');
         await page.reload(); await page.locator('.workspace-shell').waitFor();
-        check(await persistedOwner(page,later), 'new login survives reload after stale completion');
+        check(await persistedOwner(page,later,true), 'new login survives reload after stale completion');
       } else {
         stage = 'previous owner remains while Google policy is pending';
         const terms = page.getByRole('dialog', { name:'Accept Cova terms' }); await terms.waitFor();

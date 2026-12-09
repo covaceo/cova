@@ -1,4 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
+import type { SessionSlot } from './storageScope';
 
 // Main slot remains a JSON Session so accepted pre-coordinator sessions can be read.
 // Generation and revision commit atomically with credentials in one setItem. Only
@@ -7,13 +8,28 @@ export type Stamp = { generation: string; identity: string; revision: number };
 export type Change = 'SIGNED_IN' | 'TOKEN_REFRESHED' | 'SIGNED_OUT';
 type Outcome = {session: Session | null; terminal: boolean};
 type Options = {store: Storage; key: string; isolatedKey?: string; identity: (s: Session | null) => string;
-  lock: <T>(fn: () => T) => Promise<T>; exchange: (refresh: string, beforeDispatch?: () => void) => Promise<Outcome>; notify: (e: Change) => void};
+  lock: <T>(fn: () => T) => Promise<T>; exchange: (refresh: string, beforeDispatch?: () => void) => Promise<Outcome>; notify: (e: Change) => void; legacyRetired?: () => void};
 type Claim = {stamp: Stamp; id: string; until: number; retry?: boolean};
 const sameLogin = (a: Stamp, b: Stamp) => a.generation === b.generation && a.identity === b.identity;
 const sameRevision = (a: Stamp, b: Stamp) => sameLogin(a,b) && a.revision === b.revision;
 const result = (session: Session | null, error: Error | null = null) => ({data:{session}, error});
 const sameCredentials = (a: Session | null, b: Session | null) => a?.access_token === b?.access_token && a?.refresh_token === b?.refresh_token;
 const unavailable = () => new Error('Session refresh temporarily unavailable.');
+
+// sessionIdentity writes user.id + ':' + session_id. Only attribute stored
+// metadata when the two nonempty components have an unambiguous boundary.
+function metadataBelongsTo(owner: string, generation: unknown, identity: unknown) {
+  if (typeof generation !== 'string' || !generation) return false;
+  if (generation.startsWith('legacy:')) {
+    const legacy = generation.slice('legacy:'.length);
+    if (identity !== '' && identity !== undefined && identity !== legacy) return false;
+    identity = legacy; // Explicit legacy retirement stored only the generation.
+  }
+  if (typeof identity !== 'string' || !owner) return false;
+  const [userId, sessionId, extra] = identity.split(':', 3);
+  return userId === owner && !!sessionId && extra === undefined;
+}
+const deletedRetirement = () => ({generation:crypto.randomUUID()});
 
 export class SessionCoordinator {
   private stamps = new WeakMap<Session, Stamp>();
@@ -87,17 +103,57 @@ export class SessionCoordinator {
     } else this.save(session,stamp,key);
     this.options.notify('SIGNED_IN');
   }
-  private retireLocked(stamp: Stamp, natural: boolean, key = this.key) {
-    this.store.setItem(key+'-retired', JSON.stringify({generation:stamp.generation,natural:natural ? stamp.identity : ''}));
+  private retireLocked(stamp: Stamp, reason: 'natural' | 'explicit' | 'deleted', key = this.key) {
+    const end = reason === 'deleted' ? deletedRetirement()
+      : {generation:stamp.generation, natural:reason === 'natural' ? stamp.identity : ''};
+    this.store.setItem(key+'-retired', JSON.stringify(end));
     // An empty isolated slot is a tombstone: an old tab may still own the
     // legacy email login. It must never become this build's login on logout.
     if (key === this.options.isolatedKey) this.store.setItem(key, 'null');
-    else { this.store.removeItem(key); this.store.removeItem(key+'-login'); }
+    else {
+      this.store.removeItem(key);
+      // Deletion checks the marker's own identity: an older build may have
+      // replaced the row without replacing a different member's marker.
+      if (reason !== 'deleted') this.store.removeItem(key+'-login');
+      this.options.legacyRetired?.();
+    }
     if (this.key === key) this.options.notify('SIGNED_OUT');
+  }
+  // Confirmed deletion can retire another installation of the same owner,
+  // not a successor with the same user id. Never fall back between slots.
+  private deletionSlot(owner: string, slot: SessionSlot) {
+    const key = slot === 'legacy' ? this.options.key : this.options.isolatedKey;
+    if (!key) return null;
+    const raw = this.store.getItem(key);
+    if (raw === null || raw === 'null') return {key, member:null};
+    const {session, stamp} = this.snapshotAt(key);
+    return {key, member:session?.user.id === owner ? {stamp, login:this.loginOf(session)} : null};
+  }
+  deletionLogin(owner: string, slot: SessionSlot) {return this.deletionSlot(owner, slot)?.member?.login || '';}
+  private deletionMetadata(key: string) {
+    const raw = this.store.getItem(key);
+    if (raw === null) return null;
+    try {return JSON.parse(raw);} catch {return null;} // Unrecognizable: leave it alone.
+  }
+  removeDeletedLoginLocked(owner: string, slot: SessionSlot, expectedLogin: string) {
+    const found = this.deletionSlot(owner,slot);
+    if (!owner || !found || (found.member?.login || '') !== expectedLogin) return false;
+    const {key, member} = found;
+    if (member) this.retireLocked(member.stamp,'deleted',key);
+    else {
+      const end = this.deletionMetadata(key+'-retired');
+      if (metadataBelongsTo(owner,end?.generation,end?.natural)) this.store.setItem(key+'-retired',JSON.stringify(deletedRetirement()));
+    }
+    const ownedStamp = (stamp?: Stamp) => stamp && (
+      (member && sameLogin(member.stamp,stamp)) || metadataBelongsTo(owner,stamp.generation,stamp.identity)
+    );
+    if (key === this.options.key && ownedStamp(this.deletionMetadata(key+'-login'))) this.store.removeItem(key+'-login');
+    if (ownedStamp(this.deletionMetadata(key+'-refresh')?.stamp)) this.store.removeItem(key+'-refresh');
+    return true;
   }
   removeLocked(session: Session) {
     if (!this.owns(session)) return false;
-    this.retireLocked(this.capture(),false);
+    this.retireLocked(this.capture(),'explicit');
     return true;
   }
   // A claim spans I/O; the short publication lock never does. Its nonce fences
@@ -164,7 +220,7 @@ export class SessionCoordinator {
         if (outcome.session && this.options.identity(outcome.session) === stamp.identity && outcome.session.refresh_token && (outcome.session.expires_at || 0)*1000 > Date.now()) {
           this.save(outcome.session,{...stamp,revision:stamp.revision+1},key);
           if (this.key === key) this.options.notify('TOKEN_REFRESHED');
-        } else if (outcome.terminal) this.retireLocked(stamp,true,key);
+        } else if (outcome.terminal) this.retireLocked(stamp,'natural',key);
         else {
           this.store.setItem(key+'-refresh',JSON.stringify({stamp,id:attempt,until:Date.now()+5000,retry:true}));
           return fallback(this.key === key ? now.session : null);

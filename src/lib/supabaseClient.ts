@@ -141,11 +141,20 @@ function notify(event: Change) {
   try {eventsChannel()?.postMessage({event,owner:getSessionOwner().peek()?.user.id || null});} catch { /* storage events still deliver */ }
   queueMicrotask(() => { reconcile(); for (const fn of passiveObservers) fn(); });
 }
+// Only patched apps listen here. Never post an SDK auth event or make an
+// extra storage write: old builds have unrelated catch-all storage listeners.
+function announceLegacyRetirement(store: Storage) {
+  try {
+    if (typeof window === 'undefined' || store !== window.localStorage || !window.BroadcastChannel) return;
+    const hint = new BroadcastChannel('cova.legacy-retirement.v1');
+    try { hint.postMessage('check'); } finally { hint.close(); }
+  } catch { /* Native legacy-slot removal also wakes compatible recipients. */ }
+}
 export function announceAcceptedResume() { notify('SIGNED_IN'); }
 export function getSessionOwner(store = localStorage) {
   let owner = owners.get(store);
   if (!owner) {
-    owner = new SessionCoordinator({store, key:COVA_SUPABASE_STORAGE_KEY, isolatedKey:CUSTOMER_SESSION_KEY, identity:sessionIdentity, lock:withSessionStore, notify,
+    owner = new SessionCoordinator({store, key:COVA_SUPABASE_STORAGE_KEY, isolatedKey:CUSTOMER_SESSION_KEY, identity:sessionIdentity, lock:withSessionStore, notify, legacyRetired:() => announceLegacyRetirement(store),
       exchange: async (refresh, beforeDispatch) => {
         const deadline = AbortSignal.timeout(20_000);
         const auth = privateEmailAuth(false, (input, init) => {

@@ -1,11 +1,12 @@
-import { sessionStorageKey } from './storageScope';
+import { LOGIN_POLICY_PREFIX, sessionStorageKey } from './storageScope';
 import { requiresFreshSignIn } from './googleAuth';
 import { getSessionOwner, getSupabaseAuthSessionId } from './supabaseClient';
 import { CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION } from './legal';
 
 // A receipt belongs to one installed login. No tokens, tab-local readiness,
 // or old unversioned app receipt can authorize a protected reader.
-export const loginPolicyKey = (login: string) => 'cova-login-policy-v1:' + login;
+// No literal colon: even an older workspace cannot mistake this for a :owner data edit.
+export const loginPolicyKey = (login: string) => LOGIN_POLICY_PREFIX + encodeURIComponent(login);
 const version = JSON.stringify([CURRENT_TERMS_VERSION, CURRENT_PRIVACY_VERSION]);
 export function currentPolicyAcceptance(p: {accepted?: unknown; termsVersion?: unknown; privacyVersion?: unknown}) {
   return p.accepted === true && p.termsVersion === CURRENT_TERMS_VERSION && p.privacyVersion === CURRENT_PRIVACY_VERSION;

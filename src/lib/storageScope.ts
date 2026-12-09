@@ -1,9 +1,13 @@
-// The accepted Google publication is the switch. Never duplicate a legacy email
+// A fresh accepted provider login is the switch. Never duplicate a legacy email
 // refresh credential. A signed-out customer slot contains "null" (not absence).
 export const LEGACY_SESSION_KEY = "cova-supabase-auth-v1";
 export const CUSTOMER_SESSION_KEY = LEGACY_SESSION_KEY + "-customer";
+export type SessionSlot = 'legacy' | 'customer';
+export function slotStorageKey(legacy: string, slot: SessionSlot) {
+  return slot === 'customer' ? legacy + "-customer" : legacy;
+}
 export function sessionStorageKey(legacy: string, isolate = false, store = localStorage) {
-  return isolate || store.getItem(CUSTOMER_SESSION_KEY) !== null ? legacy + "-customer" : legacy;
+  return slotStorageKey(legacy, isolate || store.getItem(CUSTOMER_SESSION_KEY) !== null ? 'customer' : 'legacy');
 }
 export function isSessionSlot(key: string | null) {
   return key === LEGACY_SESSION_KEY || key === CUSTOMER_SESSION_KEY;
@@ -15,19 +19,22 @@ function normalizeIdentity(identity: string) {
   return encodeURIComponent(identity.trim().toLowerCase());
 }
 
-export function setActiveStorageIdentity(identity: string) {
+export function setActiveStorageIdentity(identity: string, isolate = false) {
   const normalized = normalizeIdentity(identity);
   if (normalized) {
-    localStorage.setItem(sessionStorageKey(ACTIVE_STORAGE_IDENTITY_KEY), normalized);
+    localStorage.setItem(sessionStorageKey(ACTIVE_STORAGE_IDENTITY_KEY, isolate), normalized);
   }
 }
 
-export function getActiveStorageIdentity() {
-  return localStorage.getItem(sessionStorageKey(ACTIVE_STORAGE_IDENTITY_KEY)) || "";
+function activeIdentityKey(slot?: SessionSlot) {
+  return slot ? slotStorageKey(ACTIVE_STORAGE_IDENTITY_KEY, slot) : sessionStorageKey(ACTIVE_STORAGE_IDENTITY_KEY);
+}
+export function getActiveStorageIdentity(slot?: SessionSlot) {
+  return localStorage.getItem(activeIdentityKey(slot)) || "";
 }
 
-export function clearActiveStorageIdentity() {
-  localStorage.removeItem(sessionStorageKey(ACTIVE_STORAGE_IDENTITY_KEY));
+export function clearActiveStorageIdentity(slot?: SessionSlot) {
+  localStorage.removeItem(activeIdentityKey(slot));
 }
 
 export function scopedStorageKey(baseKey: string) {
@@ -58,11 +65,16 @@ export function removeDeletedOwnerStorage(owner: string) {
   if (!owner.trim()) throw new Error('Deleted owner missing.');
   removeNamespace(normalizeIdentity(owner));
 }
+export const LOGIN_POLICY_PREFIX = 'cova.policy.v1/';
 function removeNamespace(identity: string) {
   const suffix = `:${identity}`;
+  const policySuffix = encodeURIComponent(suffix); // loginOf ends in ':' + normalized owner.
   for (const storage of [localStorage, sessionStorage]) {
     const keys = Array.from({ length: storage.length }, (_value, index) => storage.key(index))
-      .filter((key): key is string => Boolean(key?.startsWith("cova-") && key.endsWith(suffix)));
+      .filter((key): key is string => key !== null && (
+        (key.startsWith("cova-") && key.endsWith(suffix)) ||
+        (key.startsWith(LOGIN_POLICY_PREFIX) && key.endsWith(policySuffix))
+      ));
     keys.forEach((key) => storage.removeItem(key));
   }
 }

@@ -570,14 +570,18 @@ async function desktopInteractions() {
   await sleep(800);
   await capture(process.env.COVA_DASHBOARD_DESKTOP_SCREENSHOT);
 
-  await evaluate("window.__covaConfirmMessage = ''; window.confirm = (message) => { window.__covaConfirmMessage = message; return false; }; true");
+  if (await evaluate("Boolean(document.querySelector('button[aria-label=\"Open workspace menu\"]')?.checkVisibility())")) await clickSelector('button[aria-label="Open workspace menu"]');
   await clickSelector(".cova-profile-trigger");
   await clickSelector(".cova-profile-popup button", "Settings");
   await clickSelector("dialog [role=tab]", "Account");
   await clickSelector(".cova-settings-danger summary", "Delete account");
   await waitFor("Boolean(document.querySelector('dialog[open] .cova-profile-delete'))");
   await clickSelector(".cova-profile-delete", "Delete account");
-  assert.match(await evaluate("window.__covaConfirmMessage"), /Permanently delete your Cova account/, "Delete account must reach the destructive confirmation boundary");
+  await waitFor("Boolean(document.querySelector('dialog[role=alertdialog]:modal'))");
+  assert.match(await evaluate("document.querySelector('dialog[role=alertdialog]:modal').innerText"), /cannot be undone/i);
+  await clickSelector('dialog[role=alertdialog] button', 'Keep account');
+  await waitFor("!document.querySelector('dialog[role=alertdialog]:modal') && Boolean(document.querySelector('.cova-settings-dialog:modal'))");
+  await clickSelector('.cova-settings-dialog button[aria-label="Close settings"]');
   assert.ok(await evaluate("localStorage.getItem('cova-auth-session-v1')"), "Cancelled deletion must preserve the session");
 
   await clickSelector(".cova-profile-trigger");
