@@ -71,7 +71,9 @@ function identity(recovery = false, id = randomUUID()) {
 }
 async function fixture(browser, files, device, scenario, run) {
   const ctx = await browser.newContext({ ...device, reducedMotion: 'reduce', acceptDownloads: false });
-  const who = identity(['recovery','email-link','recovery-replaced','recovery-complete'].includes(scenario)), previous = identity(true);
+  const previous = identity(true);
+  // Three distinct provider logins of one member for the retirement matrix.
+  const who = scenario === 'legacy-retirement' ? identity(true,previous.user.id) : identity(['recovery','email-link','recovery-replaced','recovery-complete'].includes(scenario));
   const later = identity(true, ['delayed-logout','legacy-retirement'].includes(scenario) ? previous.user.id : scenario === 'recovery-replaced' ? who.user.id : undefined);
   const calls = { authorizations: 0, clean: false, provider: false, pkce: false, approved: false, providerVisits: 0,
     userValidated: false, exchanges: 0, exchanged: false, policyReads: 0, policyWrites: 0, unexpected: false, jsFault: false };
@@ -312,9 +314,7 @@ try {
   const compat = process.argv.includes('--compat-only'), policyOnly = process.argv.includes('--policy-workspace-only');
   if (compat || policyOnly || process.argv.includes('--mixed-only')) {
     const {mixedBuild,withMixedReference} = await import('./google-sign-in-mixed-browser.mjs');
-    const compatRoot = compat ? process.env.COVA_GOOGLE_COMPAT_ROOT : undefined;
-    check(!compat || !!compatRoot,'supply the actual patched #180 worktree for --compat-only');
-    await withMixedReference(root,compatRoot,async before=>{
+    await withMixedReference(root,compat,async before=>{
       if (!compat) {
         stage = 'check shipped saved workspace against candidate policy writes';
         const {policyWorkspace} = await import('./google-policy-workspace-browser.mjs');

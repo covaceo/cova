@@ -5,20 +5,18 @@ import { mkdtemp, readFile, rm, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 
-// The ordinary regression always builds the unmodified release from Git, not
-// the compatibility worktree or a machine-specific neighboring checkout.
-const shipped = 'c01e0743991a849e3884e898542694ce31faad52';
-export async function withMixedReference(root, compatRoot, run) {
-  if (compatRoot) {
-    const before = resolve(compatRoot);
-    if (before === root || execFileSync('git',['rev-parse','HEAD'],{cwd:before,encoding:'utf8'}).trim() !== shipped) throw Error('Use the separate #180 compatibility worktree');
-    return run(before);
-  }
-  const dir = await mkdtemp(resolve(process.env.TMPDIR || tmpdir(), 'cova-180-'));
+// Archive the unpatched #180 control or shipped #181 receiver. Never build a
+// nearby working tree, whose dirty bytes may not match its HEAD.
+const original180 = 'c01e0743991a849e3884e898542694ce31faad52';
+const receiver181 = 'ab58ad4560554573cd8b83436441f04fbecb4188';
+export async function withMixedReference(root, compat, run) {
+  const reference = compat ? receiver181 : original180;
+  console.log(`Building ${compat ? '#181 receiver' : '#180 original control'} from ${reference}`);
+  const dir = await mkdtemp(resolve(process.env.TMPDIR || tmpdir(), 'cova-mixed-'));
   const modules = resolve(dir,'node_modules');
   let linked = false;
   try {
-    execFileSync('git',['archive','--format=tar','--output='+resolve(dir,'reference.tar'),shipped,'--','src','public','assets','api','index.html','package.json','package-lock.json','vite.config.ts','tsconfig.app.json','tsconfig.node.json','tsconfig.json','postcss.config.js','tailwind.config.ts'],{cwd:root});
+    execFileSync('git',['archive','--format=tar','--output='+resolve(dir,'reference.tar'),reference,'--','src','public','assets','api','index.html','package.json','package-lock.json','vite.config.ts','tsconfig.app.json','tsconfig.node.json','tsconfig.json','postcss.config.js','tailwind.config.ts'],{cwd:root});
     execFileSync('tar',['-xf','reference.tar'],{cwd:dir});
     const lock = async path => (await readFile(resolve(path,'package-lock.json'),'utf8')).replaceAll('\r\n','\n');
     if (await lock(dir) !== await lock(root)) throw Error('The shipped build requires its own locked dependencies');
@@ -179,7 +177,7 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
     console.log('PASS mixed: new-build sign-out persists and the old email member can still reload');
   });
     step='retire the resumed legacy login';
-    await fixture(browser,on,desktop,'legacy-retirement',async(page,calls,_google,member,successor)=>{
+    await fixture(browser,on,desktop,'legacy-retirement',async(page,calls,peerSuccessor,member,successor)=>{
       const legacy=await page.context().newPage();
       await legacy.route(app+'/**',route=>{
         const u=new URL(route.request().url());
@@ -194,6 +192,17 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
       await passwordLogin(await openLogin(legacy),member); await settingsOwner(legacy,member);
       await page.goto(app+'/#dashboard'); await settingsOwner(page,member);
       await observeLegacyLogout(legacy);
+      const peer = compat ? await page.context().newPage() : null;
+      if (peer) {
+        await peer.goto(app+'/#dashboard'); await settingsOwner(peer,member);
+        await monitorReceiverWrites(peer);
+        await peer.evaluate(()=>{
+          const observer = new BroadcastChannel('cova-session-changes-v1');
+          observer.onmessage = ({data}) => {
+            if (data?.event === 'SIGNED_OUT' && data.owner === null) window.qaRepeatNotice = () => observer.postMessage(data);
+          };
+        });
+      }
       for(const url of [supabase+'/auth/v1/logout**',app+'/api/connectors/disconnect']) await page.route(url,route=>{
         check(route.request().headers().authorization==='Bearer '+member.access,'resumed logout uses the verified member');
         return json(route,{});
@@ -218,13 +227,15 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
       step='compat receiver dismisses only its retired workspace';
       await legacy.waitForFunction(()=>!document.querySelector('.workspace-shell'),null,{timeout:8000});
       check(await legacy.evaluate(()=>window.qaReceiverWrites===0),'receiver must not mutate shared storage when dismissing its workspace');
+      await peer.waitForFunction(()=>!document.querySelector('.workspace-shell') && typeof window.qaRepeatNotice === 'function');
+      check(await peer.evaluate(()=>window.qaReceiverWrites===0),'the later sender as a receiver also dismisses without shared writes');
       // Stay in this very same document. A delayed duplicate from the earlier
       // ordinary logout cannot dismiss a new login, even for the same user.
       await button(legacy,'Sign in').filter({visible:true}).first().click();
       await passwordLogin(legacy.getByRole('dialog',{name:'Sign in to Cova',exact:true}),successor);
       await settingsOwner(legacy,successor);
       check(member.user.id===successor.user.id && member.access!==successor.access && loginCount===2 && await exactSession(legacy,successor,'legacy'),'same user, distinct provider login installed');
-      const reread = await legacy.evaluate(async slot=>{
+      const delayedHintRereads = (tab,key) => tab.evaluate(async slot=>{
         window.qaReceiverWrites=0;
         const get=Storage.prototype.getItem;
         let finish;
@@ -236,10 +247,32 @@ export async function mixedBuild({browser,on,old,before,asset,app,supabase,fixtu
           await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
           return observed;
         } finally {clearTimeout(timeout);Storage.prototype.getItem=get;}
-      },slot);
-      check(reread,'delivery of the app-owned hint rereads the installed legacy login');
+      },key);
+      check(await delayedHintRereads(legacy,slot),'delivery of the app-owned hint rereads the installed legacy login');
       check(await legacy.evaluate(()=>window.qaReceiverWrites===0 && !!document.querySelector('.workspace-shell')) && await persistedOwner(legacy,successor) && await exactSession(legacy,successor,'legacy'),'late hint preserves mounted successor and all shared records');
-      console.log('PASS #180+compat: mounted retired view dismissed without shared writes; same-user successor survives delayed hint without shared writes.');
+      console.log('PASS shipped #181 receiver: mounted retired view dismissed without shared writes; same-user successor survives delayed hint without shared writes.');
+      step='later sender as receiver: same-user successor survives its own delayed coordinator hint';
+      check(peerSuccessor.user.id===member.user.id && new Set([member.access,successor.access,peerSuccessor.access]).size===3,'three distinct logins belong to the same synthetic member');
+      calls.approved=true;
+      await peer.route(supabase+'/auth/v1/token?grant_type=password',route=>{
+        check(route.request().method()==='POST' && route.request().postDataJSON().email===peerSuccessor.user.email,'explicit later sender password login');
+        return json(route,peerSuccessor.session);
+      });
+      await button(peer,'Sign in').filter({visible:true}).first().click();
+      await passwordLogin(peer.getByRole('dialog',{name:'Sign in to Cova',exact:true}),peerSuccessor);
+      await settingsOwner(peer,peerSuccessor);
+      check(await delayedHintRereads(peer,slot+'-customer'),'later sender rereads the selected customer slot');
+      check(await peer.evaluate(()=>window.qaReceiverWrites===0 && !!document.querySelector('.workspace-shell')) && await persistedOwner(peer,peerSuccessor,true) && await exactSession(peer,peerSuccessor,'customer'),'coordinator hint leaves the successor and its records intact');
+      step='later sender restored with no preceding storage or channel notification';
+      // Same-document fixture write emits no local storage event. Isolate the
+      // pageshow fallback; this does not claim a native BFCache traversal.
+      await peer.evaluate(key=>{
+        localStorage.setItem(key,'null'); window.qaReceiverWrites=0;
+        window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}));
+      },slot+'-customer');
+      await peer.locator('.workspace-shell').waitFor({state:'detached',timeout:2000});
+      check(await peer.evaluate(()=>window.qaReceiverWrites===0) && await exactSession(legacy,successor,'legacy'),'restored sender dismisses only its view, not the independent legacy login');
+      console.log('PASS later sender receiver: real retirement dismissed without shared writes; delayed coordinator notice preserved same-user successor; persisted-pageshow signal dismissed a retired selected slot without shared writes.');
     });
   } catch { console.error('FAIL mixed: '+step); throw new Error('Mixed-build fixture failed'); }
 }

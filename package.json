@@ -66,7 +66,7 @@
     "test:dashboard-oa": "npm run build && npm run test:dashboard-palette && node scripts/dashboard-oa-interaction-regression.mjs",
     "test:native-cursor": "node scripts/native-cursor-regression.mjs",
     "test:legal": "node scripts/legal-trust-regression.mjs",
-    "test:auth": "node --test scripts/auth-regression.mjs",
+    "test:auth": "node --test scripts/auth-regression.mjs scripts/legacy-retirement-regression.mjs",
     "test:classic-auth": "node --test scripts/classic-auth-regression.mjs",
     "test:recovery-callback-browser": "node scripts/recovery-callback-browser-regression.mjs && node scripts/recovery-callback-browser-regression.mjs --reload && node scripts/recovery-callback-browser-regression.mjs --mismatched && node scripts/recovery-callback-browser-regression.mjs --forged-marker && node scripts/recovery-callback-browser-regression.mjs --ordinary-reload",
     "test:api-security": "node scripts/api-security-regression.mjs && node scripts/tradovate-history-diagnostic-regression.mjs && node scripts/tradovate-report-regression.mjs",

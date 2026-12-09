@@ -182,8 +182,12 @@ function subscribe(fn: Listener) {
   const poll = () => {if (active && document.visibilityState !== 'hidden') void owner.read().then(reconcile).catch(()=>undefined);};
   const changed = (e: StorageEvent) => {if(e.storageArea === localStorage && (!e.key || isSessionSlot(e.key))) reconcile();};
   const timer = window.setInterval(poll,30_000);
+  // A restored document may have missed every storage/channel notification.
+  // Reconcile the selected slot without starting a refresh on the restore hint.
+  const restored = (event: PageTransitionEvent) => { if (active && event.persisted && document.visibilityState !== 'hidden') reconcile(); };
+  window.addEventListener('pageshow',restored);
   window.addEventListener('storage',changed); document.addEventListener('visibilitychange',poll);
-  return {data:{subscription:{unsubscribe(){active=false; subscribers.delete(fn); window.clearInterval(timer); window.removeEventListener('storage',changed); document.removeEventListener('visibilitychange',poll);}}}};
+  return {data:{subscription:{unsubscribe(){active=false; subscribers.delete(fn); window.clearInterval(timer); window.removeEventListener('pageshow',restored); window.removeEventListener('storage',changed); document.removeEventListener('visibilitychange',poll);}}}};
 }
 function createAppClient(url: string, anonKey: string) {
   const owner = getSessionOwner();
