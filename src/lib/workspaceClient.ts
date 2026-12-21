@@ -34,15 +34,16 @@ export type WorkspaceSnapshot = {
     contentHash: string;
   };
 };
-export function createWorkspaceClient(owner: string) {
+export function createWorkspaceClient(owner: string, pin?: { token: string; current: () => boolean }) {
   async function request(body?: unknown, cursor?: SnapshotCursor) {
-    if (!workspaceOwnerCurrent(owner))
+    if (!workspaceOwnerCurrent(owner) || (pin && !pin.current()))
       throw new WorkspaceError("Your active account changed.", 401);
     const client = getSupabaseClient(),
       session = client ? await client.auth.getSession() : null;
     if (
       !workspaceOwnerCurrent(owner) ||
-      session?.data.session?.user.id !== owner
+      session?.data.session?.user.id !== owner ||
+      (pin && (!pin.current() || session.data.session.access_token !== pin.token))
     )
       throw new WorkspaceError("Sign in to this account again.", 401);
     let response: Response;
@@ -65,17 +66,17 @@ export function createWorkspaceClient(owner: string) {
       );
     }
     const data = await response.json();
-    if (!workspaceOwnerCurrent(owner))
+    if (!workspaceOwnerCurrent(owner) || (pin && !pin.current()))
       throw new WorkspaceError("Your active account changed.", 401);
     if (!response.ok)
       throw new WorkspaceError(
         data.error || "Account storage unavailable.",
         response.status,
-        !!body && (body as any).action === "apply" &&
-          response.status === (data.rejectionCode === "trade_cap_exceeded" ? 422 : 409) &&
+        !!body && ["apply","remove_trading_account"].includes((body as any).action) &&
+          response.status === (data.rejectionCode === "removal_unavailable" ? 403 : data.rejectionCode === "trade_cap_exceeded" ? 422 : 409) &&
           data.rejectedOperationId === (body as any).operationId &&
           ["revision_conflict", "deleted_record", "trade_account_changed",
-            "missing_delete_target", "trade_cap_exceeded"].includes(data.rejectionCode),
+            "missing_delete_target", "trade_cap_exceeded", "removal_unavailable"].includes(data.rejectionCode),
       );
     if (data.owner !== owner)
       throw new WorkspaceError("Account response did not match.", 403);
@@ -83,6 +84,19 @@ export function createWorkspaceClient(owner: string) {
   }
   return {
     load: (): Promise<WorkspaceSnapshot> => readCompleteWorkspace(owner, cursor => request(undefined,cursor)),
+    removalReceipt: async (account: string, revision: number, operationId: string) => {
+      if (!pin) throw new WorkspaceError('Reopen account removal.');
+      const data = await request({owner,action:'resolve_trading_account_removal',account,revision,operationId});
+      if (data.operationId!==operationId || data.account!==account || data.revision!==revision || typeof data.removed!=='boolean')
+        throw new WorkspaceError('Removal receipt did not match.');
+      return data.removed;
+    },
+    removeTradingAccount: async (account: string, revision: number, operationId: string) => {
+      if (!pin) throw new WorkspaceError("Reopen account removal.");
+      const r = await request({ owner, action:"remove_trading_account", account, revision, operationId });
+      if (r.operationId !== operationId || r.removedTradingAccount !== account || r.expectedRevision !== revision)
+        throw new WorkspaceError("Account removal could not be verified.");
+    },
     consent: () =>
       request({ owner, action: "consent", disclosure: WORKSPACE_DISCLOSURE }),
     apply: async (

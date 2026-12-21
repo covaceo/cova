@@ -1,0 +1,45 @@
+/* Six contiguous 44px targets. The open picker uses the existing inbox
+   header as its anchor, never shifting the exchange or the dock. */
+.ask-cova[data-ask-cova] .ask-icon.covee-paint {width:44px;min-width:44px;padding:0;position:relative;}
+.ask-cova .covee-paint[data-status='save-error']::after {content:'';width:6px;height:6px;position:absolute;inset:8px 7px auto auto;border-radius:50%;background:#ff9c72;}
+.ask-cova .covee-colors {position:absolute;z-index:8;top:100%;right:0;box-sizing:border-box;width:284px;max-width:100%;padding:12px 9px 6px;max-height:min(180px,53dvh);overflow:auto;overscroll-behavior:contain;border:1px solid #3a3a3e;background:#222225;box-shadow:0 12px 32px #0004;border-radius:18px;color:var(--ask-ink);font:500 13px/1.45 var(--ask-text);}
+@supports (backdrop-filter:blur(1px)) {
+  @media (prefers-reduced-transparency:no-preference) and (forced-colors:none){
+    .ask-cova .covee-colors {background:rgba(34,34,37,.87);backdrop-filter:blur(16px);}
+  }
+}
+.ask-cova .covee-colors-head,.ask-cova .covee-colors-retry {display:flex;align-items:center;justify-content:space-between;gap:4px;padding:0 10px;}
+.ask-cova .covee-colors-head strong {font:600 14px/1.45 var(--ask-text);color:var(--ask-ink);}
+.ask-cova .covee-colors-head span {color:#c0c1c6;font:500 13px/1.45 var(--ask-text);}
+.ask-cova .covee-swatches {display:flex;flex-wrap:wrap;justify-content:center;margin-top:3px;}
+.ask-cova[data-ask-cova] .covee-colors button {display:grid;place-items:center;flex:0 0 44px;margin:0;padding:0;border:0;background:transparent;box-shadow:none;width:44px;height:44px;min-height:44px;min-width:44px;border-radius:50%;color:inherit;cursor:pointer;touch-action:manipulation;font:600 13px/1 var(--ask-text);}
+.ask-cova[data-ask-cova] .covee-swatches button[aria-disabled='true'] {cursor:progress;}
+.ask-cova .covee-swatches button span {display:grid;place-items:center;border-radius:50%;width:26px;height:26px;transition:transform .14s ease-out;color:#060f1c;}
+.ask-cova .covee-swatches button[aria-pressed=true] span {outline:1px solid #e7e7e9;outline-offset:3px;}
+.ask-cova .covee-swatches button svg {width:16px;height:16px;stroke:currentColor;stroke-width:2.6;}
+.ask-cova .covee-colors p[role=alert] {margin:0;padding:2px 10px 8px;font:500 13px/1.45 var(--ask-text);color:#ffcdc0;}
+.ask-cova[data-ask-cova] .covee-colors-retry button {border-radius:12px;text-decoration:underline;text-underline-offset:3px;}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .ask-cova .covee-swatches button[aria-disabled=false]:hover span {transform:scale(1.1);}
+}
+/* A short screen doesn't have room for a dropdown above the resting face.
+   Float the same swatches at the bottom so choosing never displaces the
+   composer or puts a color over the eyes. Docked chats keep the top anchor. */
+@media (max-height:795px) {
+  @container ask-inbox (max-width:680px) {
+    .ask-cova[data-thread-active=false][data-orb-arriving=false] .ask-inbox-bar:has(.covee-colors) {position:static;}
+    .ask-cova[data-thread-active=false][data-orb-arriving=false] .covee-colors {top:auto;bottom:8px;right:6px;}
+  }
+}
+@media (forced-colors:active){
+  .ask-cova[data-ask-cova] .ask-icon.covee-paint {background:ButtonFace;color:ButtonText;transition:none;}
+  .ask-cova[data-ask-cova] .ask-icon.covee-paint[aria-expanded=true] {outline:1px solid ButtonText;outline-offset:-3px;}
+  .ask-cova .covee-colors {background:Canvas;color:CanvasText;box-shadow:none;border:1px solid CanvasText;}
+  .ask-cova .covee-swatches button span {forced-color-adjust:none;outline:1px solid CanvasText;outline-offset:2px;}
+  .ask-cova .covee-swatches button[aria-pressed=true] span {outline:2px solid Highlight;}
+}
+@container ask-inbox (max-width: 365px) {
+  .ask-cova .ask-inbox-bar {gap:5px;}
+  .ask-cova .ask-thread-head h2 {padding-left:6px;}
+  .ask-cova .covee-colors {padding-inline:5px;width:276px;}
+}

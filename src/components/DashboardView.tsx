@@ -1,5 +1,5 @@
 import type { ConfirmManualNet } from '../lib/manualTrades';
-import { ArrowUpRight, ChevronDown, FileUp, MessageCircle } from "lucide-react";
+import { ArrowUpRight, FileUp, Plus, Upload, Info } from "lucide-react";
 import '../styles/askCovaPanel.css';
 import { useReviewRange } from '../lib/useReviewRange';
 import type { Section } from '../lib/appRoutes';
@@ -16,14 +16,16 @@ import { DashboardStats, DashboardTradeSummary } from './DashboardTradeSummary';
 import '../styles/riskDeskOverview.css';
 import { deskTradeMoney } from './deskTradeMoney';
 import { AstraEquityCurve } from "./AstraEquityCurve";
-import { DashboardReviewRange } from "./DashboardReviewRange";
+import { DashboardReviewRange, PeriodButton } from "./DashboardReviewRange";
 import { accountEquityPnlCents } from "../lib/equityCurveState";
-import { DashboardTradeDialog } from "./DashboardTradeDialog";
+import { tradeAccountKey } from '../lib/tradovateHistory';
+import { findDashboardTrade } from '../lib/dashboardTradeNotes';
+import { DashboardTradeDialog, type SaveTradeNote } from "./DashboardTradeDialog";
 import { RecentTradesLedger } from "./RecentTradesLedger";
 import { TradeHistoryDialog } from "./TradeHistoryDialog";
 
 import { OaDisciplineReview } from "./OaDisciplineReview";
-import { WorkspaceMenuButton } from "./WorkspaceShell";
+import { DeskStorageSlot, WorkspaceMenuButton } from "./WorkspaceShell";
 import { MiniJournal, type JournalActions } from "./MiniJournal";
 import { ManualTradeDialog, type AddManualTrade } from "./ManualTradeDialog";
 import { TradingCalendar } from "./TradingCalendar";
@@ -37,7 +39,7 @@ type TimeRange = "today" | "week" | "all";
 type Analysis = ReturnType<typeof analyze>;
 
 
-export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange, analysis, rules, go, rithmicSyncAvailable = false, onSaveTradeNote, journalReview = journalReviewEnabled(), accountControl, journalActions, onConfirmManualNet, onAddManualTrade, onDeleteManualTrade, manualAccounts = ["local"], selectedAccount = "local" }: {
+export function Dashboard({ noteDraftOwner, reviewRange, analysis, rules, go, rithmicSyncAvailable = false, onSaveTradeNote, journalReview = journalReviewEnabled(), accountControl, journalActions, onConfirmManualNet, onAddManualTrade, onDeleteManualTrade, manualAccounts = ["local"], selectedAccount = "local" }: {
   askCovaEnabled?: boolean;
   reviewRange?: ReturnType<typeof useReviewRange>;
   noteDraftOwner?: string;
@@ -50,18 +52,18 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange,
   journalReview?: boolean;
   accountControl?: ReactNode;
   analysis: Analysis; rules: RiskRule[]; go: (section: Section) => void; rithmicSyncAvailable?: boolean;
-  onSaveTradeNote?: (id: string, notes: string) => boolean;
+  onSaveTradeNote?: SaveTradeNote;
 }) {
   const fallbackRange = useReviewRange();
   const {value: range, change: setRange} = reviewRange || fallbackRange;
-  const [selectedTradeId, setSelectedTradeId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{id: string; account: string} | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [attachedTradeId, setAttachedTradeId] = useState<string | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const noteSaveRef = useRef(onSaveTradeNote);
-  function openTrade(id: string) {
+  function openTrade(row: Trade) {
     noteSaveRef.current = onSaveTradeNote;
-    setSelectedTradeId(id);
+    setSelected({id: row.id, account: tradeAccountKey(row)});
   }
   const scopedTrades = useMemo(() => filterTradesByRange(analysis.trades, range), [analysis.trades, range]);
   const scopedAnalysis = useMemo(() => analyze(scopedTrades, rules), [scopedTrades, rules]);
@@ -78,7 +80,7 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange,
   const sourceLabel = getTradeSourceLabel(scopedAnalysis.trades);
   const hasTradeHistory = analysis.trades.length > 0;
 
-  const selectedTrade = analysis.trades.find(trade => trade.id === selectedTradeId) ?? null;
+  const selectedTrade = selected && findDashboardTrade(analysis.trades,selected.id,selected.account);
 
   function manageSource() {
     if (hasRithmicSource) {
@@ -88,34 +90,17 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange,
     go("import");
   }
 
+  const [exportSlot,setExportSlot]=useState<HTMLDivElement|null>(null);
   return <section className="dashboard-workspace astra-dashboard" data-oa-dashboard="dark" data-astra-dashboard="integrated" data-dashboard-visual="reference">
     <header className="dashboard-workspace-header astra-title astra-reference-header">
       <div className="astra-header-title"><h1>Risk Desk</h1><WorkspaceMenuButton /></div>
       <div className="astra-header-controls">
         {accountControl}
-        {askCovaEnabled && <button className="astra-button ask-cova-launcher" type="button" onClick={() => go("ask-cova")}><MessageCircle aria-hidden="true" />Ask Cova</button>}
-
-        {hasTradeHistory && <SessionRecapAction trades={analysis.trades} selectedAccount={selectedAccount} onConfirmManualNet={onConfirmManualNet} />}
-
+        {hasTradeHistory && <PeriodButton trades={analysis.trades} range={range} onChange={setRange} cash={netCash} />}
         <div className="astra-trade-actions">
-          {onAddManualTrade && <button className="astra-button astra-add-trade" type="button" onClick={() => setManualOpen(true)}>Add trade</button>}
-          <button className="astra-button astra-import-action" onClick={manageSource} type="button"><FileUp aria-hidden="true" />{hasRithmicSource ? "Update trades" : "Import trades"}</button>
+          {onAddManualTrade && <button className="astra-button astra-add-trade" type="button" onClick={() => setManualOpen(true)}><Plus aria-hidden="true"/>Add trade</button>}
+          <button className="astra-button astra-import-action" aria-label={hasRithmicSource ? "Update trades" : "Import trades"} onClick={manageSource} type="button"><Upload aria-hidden="true" /><span>{hasRithmicSource ? "Update trades" : "Import trades"}</span></button>
         </div>
-      </div>
-      <div className="astra-header-meta">
-
-        <details className="astra-data-details"><summary>Data details <ChevronDown aria-hidden="true" /></summary>
-          <div className="astra-data-content">
-            <p>{netCash ? `Cash report ${shortDate(netCash.startDate)} – ${shortDate(netCash.endDate)} · UTC · End exclusive` : hasTradeHistory ? "Your selected trade history" : "Import trades to see your results."}</p>
-            <span className="astra-source-label" aria-label={`Review source: ${sourceLabel}`} title={`Review source: ${sourceLabel}`}>{sourceLabel} / {countLabel}</span>
-            {tradovateOnly && <p data-cash-coverage>{netCash ? `Broker cash movements · ${netCash.startDate} to ${netCash.endDate} exclusive, UTC · Synced ${new Date(netCash.asOf).toLocaleString()}. Funding excluded. Fees are not allocated to individual trades; win rate, trade statistics and discipline remain before fees.` : cash.status === 'unavailable' ? cash.reason : 'Trade results are before fees.'}</p>}
-            {hasTradeHistory && !journalReview && <DashboardStats analysis={scopedAnalysis} cash={cash} tradovateOnly={tradovateOnly} money={money} detailsOnly />}
-            {hasTradeHistory && !journalReview && <TradeAverageStats trades={analysis.trades} selectedTrades={scopedTrades} detailsOnly />}
-            {analysis.trades.some(trade=>trade.manual) && <p>Manual entries are self-reported gross USD results, not broker-verified records. Combined results do not include reconciled account fees. Remove a manual copy if that trade imports later.</p>}
-            {hasTradeHistory && (netCash || money.status === 'available') && <p>Red is below $0 P&amp;L; green is above. Colors follow the selected range and its gross, reported or daily-net basis, not earlier profits or drawdown.</p>}
-            {hasTradeHistory && <p>{netCash ? "Daily cumulative · USD · UTC" : money.status === 'unavailable' ? money.reason : "Cumulative gross / reported P&L from the selected trade history."}</p>}
-          </div>
-        </details>
       </div>
     </header>
     <div className="dashboard-ask-layout">
@@ -134,7 +119,22 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange,
         <section id="equity-curve" className="astra-panel astra-chart-panel" aria-labelledby="astra-equity-title">
           <div className="astra-panel-heading">
             <h2 id="astra-equity-title">{netCash ? "Net P&L curve" : "Equity curve"}</h2>
+<div className="cm-meta">
+
+        <details className="cm-data" onKeyDown={e=>{if(e.key==='Escape'){e.currentTarget.open=false;e.currentTarget.querySelector('summary')?.focus()}}} onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}><summary aria-label="Data details" title="Data details"><Info aria-hidden="true"/></summary>
+          <div className="cm-data-content" tabIndex={0}>
           <div className="astra-chart-note"><span>{netCash ? "Daily · USD" : tradovateOnly ? "Gross P&L" : "Reported P&L"}</span><span data-dashboard-trade-count={journalReview ? scopedTrades.length : scopedAnalysis.tradeCount}>{countLabel}{journalReview ? ` · ${journal.money.status === 'available' ? moneyText(journal.money.totalCents) : 'Unavailable'}` : ''}</span></div>
+            <p>{netCash ? `Cash report ${shortDate(netCash.startDate)} – ${shortDate(netCash.endDate)} · UTC · End exclusive` : hasTradeHistory ? "Your selected trade history" : "Import trades to see your results."}</p>
+            <span className="astra-source-label" aria-label={`Review source: ${sourceLabel}`} title={`Review source: ${sourceLabel}`}>{sourceLabel} / {countLabel}</span>
+            {tradovateOnly && <p data-cash-coverage>{netCash ? `Broker cash movements · ${netCash.startDate} to ${netCash.endDate} exclusive, UTC · Synced ${new Date(netCash.asOf).toLocaleString()}. Funding excluded. Fees are not allocated to individual trades; win rate, trade statistics and discipline remain before fees.` : cash.status === 'unavailable' ? cash.reason : 'Trade results are before fees.'}</p>}
+            {hasTradeHistory && !journalReview && <DashboardStats analysis={scopedAnalysis} cash={cash} tradovateOnly={tradovateOnly} money={money} detailsOnly />}
+            {hasTradeHistory && !journalReview && <TradeAverageStats trades={analysis.trades} selectedTrades={scopedTrades} detailsOnly />}
+            {analysis.trades.some(trade=>trade.manual) && <p>Manual entries are self-reported gross USD results, not broker-verified records. Combined results do not include reconciled account fees. Remove a manual copy if that trade imports later.</p>}
+            {hasTradeHistory && (netCash || money.status === 'available') && <p>Red is below $0 P&amp;L; green is above. Colors follow the selected range and its gross, reported or daily-net basis, not earlier profits or drawdown.</p>}
+            {hasTradeHistory && <p>{netCash ? "Daily cumulative · USD · UTC" : money.status === 'unavailable' ? money.reason : "Cumulative gross / reported P&L from the selected trade history."}</p>}
+          </div>
+        </details>
+      </div>
           </div>
           <DashboardReviewRange trades={analysis.trades} range={range} onChange={setRange} cash={netCash} />
           {!netCash && money.status === 'unavailable' ? <div className="desk-unavailable-chart"><p className="desk-curve-empty" role="status">{money.reason}</p><div className="desk-legend">Curve unavailable</div></div> : <AstraEquityCurve key={JSON.stringify([noteDraftOwner,selectedAccount,range])} compact desk rows={netCash ? undefined : journal.rows} grouped={grouped} verifiedRows={journal.money.status==='available'} matchedRows={journalReview} accountPnlCents={accountEquityPnlCents(analysis.trades, netCash ? allCash : { status: "unavailable", reason: "Reported trade basis" })} basis={netCash ? "daily-net" : "trades"} points={netCash ? netCash.points : money.status === 'available' ? money.points : []} />}
@@ -143,26 +143,27 @@ export function Dashboard({ noteDraftOwner, askCovaEnabled = false, reviewRange,
       {hasRithmicSource && <div className="dashboard-attribution-row"><RithmicAttribution compact /></div>}
       <div className="astra-desk-grid">
         <div className="astra-desk-column astra-desk-main">
-        <RecentTradesLedger key={JSON.stringify([noteDraftOwner,selectedAccount,range])} trades={scopedAnalysis.trades} range={range} money={journal.money}
+        <RecentTradesLedger exportSlot={exportSlot} key={JSON.stringify([noteDraftOwner,selectedAccount,range])} trades={scopedAnalysis.trades} range={range} money={journal.money}
           countRows={journalReview || scopedAnalysis.tradeCount !== scopedAnalysis.trades.length} onView={openTrade}
           onHistory={() => { setAttachedTradeId(null); setHistoryOpen(true); }} onAdd={onAddManualTrade ? () => setManualOpen(true) : undefined}
           onImport={manageSource} importLabel={hasRithmicSource ? 'Update trades' : 'Import trades'} />
         </div>
         <div className="astra-desk-column astra-desk-side">
         {journalReview ? <JournalDisciplineReview journal={journal} rules={rules} onRules={() => go('rules')} /> : <DisciplineReview analysis={analysis} go={go} />}
-        <MiniJournal seamless initialDate={scopedAnalysis.trades[scopedAnalysis.trades.length - 1]?.date || new Date().toLocaleDateString("en-CA")} actions={journalActions} trades={analysis.trades} onOpenTrade={id => { setAttachedTradeId(id); setHistoryOpen(true); }} />
+        <MiniJournal onOpenJournal={() => go("journal")} seamless initialDate={scopedAnalysis.trades[scopedAnalysis.trades.length - 1]?.date || new Date().toLocaleDateString("en-CA")} actions={journalActions} trades={analysis.trades} onOpenTrade={id => { setAttachedTradeId(id); setHistoryOpen(true); }} />
         </div>
       </div>
 
     </>}
+    <div className="cm-bottom-actions"><div className="qd-local"><DeskStorageSlot/></div>{hasTradeHistory&&<SessionRecapAction trades={analysis.trades} selectedAccount={selectedAccount} onConfirmManualNet={onConfirmManualNet} />}<div className="qd-exports" ref={setExportSlot}/></div>
     <TradingCalendar key={selectedAccount} trades={analysis.trades} />
-    {!hasTradeHistory && <MiniJournal initialDate={new Date().toLocaleDateString("en-CA")} actions={journalActions} trades={analysis.trades} onOpenTrade={id => { setAttachedTradeId(id); setHistoryOpen(true); }} />}
+    {!hasTradeHistory && <MiniJournal onOpenJournal={() => go("journal")} initialDate={new Date().toLocaleDateString("en-CA")} actions={journalActions} trades={analysis.trades} onOpenTrade={id => { setAttachedTradeId(id); setHistoryOpen(true); }} />}
     </div>
     </div>
 
     {manualOpen && onAddManualTrade && <ManualTradeDialog owner={noteDraftOwner} accounts={manualAccounts} selected={selectedAccount} onSave={onAddManualTrade} onClose={() => setManualOpen(false)} />}
     {historyOpen && <TradeHistoryDialog attachedTradeId={attachedTradeId} trades={analysis.trades} journalReview={journalReview} onClose={() => setHistoryOpen(false)} />}
-    <DashboardTradeDialog accountStorage={journalActions?.accountStorage} draftOwner={noteDraftOwner} journalReview={journalReview} trade={selectedTrade} onClose={() => setSelectedTradeId(null)} onSave={noteSaveRef.current} onDelete={onDeleteManualTrade} />
+    <DashboardTradeDialog accountStorage={journalActions?.accountStorage} draftOwner={noteDraftOwner} journalReview={journalReview} trade={selectedTrade} onClose={() => setSelected(null)} onSave={noteSaveRef.current} onDelete={onDeleteManualTrade} />
   </section>;
 }
 

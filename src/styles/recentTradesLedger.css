@@ -1,6 +1,6 @@
 /* Scoped to the signed-in ledger: the workspace has legacy !important control resets. */
 #recent-trades.ledger-frame {
-  --ledger-line:#2d2d31; --ledger-muted:#b2b2ba; --ledger-ink:#f2f2f4;
+  --ledger-line:var(--desk-divider); --ledger-muted:#b2b2ba; --ledger-ink:#f2f2f4;
   box-sizing:border-box;width:100%;max-width:100%;min-width:0;align-self:start;
   padding:12px!important;border:1px solid #303034!important;border-radius:18px!important;background:#050505!important;overflow:visible!important;scroll-margin-top:74px;
   & *,& *::before,& *::after {box-sizing:border-box;}
@@ -17,10 +17,10 @@
   & .ledger-summary strong {font-weight:550;color:#e9e9ec;}
   & .ledger-summary > span {border-left:1px solid #424248;padding-left:10px;}
   & .ledger-actions {gap:7px;}
-  & .ledger-actions button {height:36px!important;padding:0 12px!important;border:1px solid #424248!important;background:#18181b!important;border-radius:7px!important;font-size:13px!important;font-weight:550!important;}
-  & .ledger-actions .ledger-primary {background:#345ce7!important;border-color:#567aee!important;color:white!important;}
+  & .ledger-actions button {height:var(--desk-action-height)!important;padding:0 12px!important;border:1px solid var(--desk-outline)!important;background:var(--desk-secondary)!important;border-radius:var(--desk-action-radius)!important;font:var(--desk-action-font)!important;color:#edeff4!important;gap:7px!important;}
+  & .ledger-actions .ledger-primary {background:var(--desk-primary)!important;border-color:transparent!important;color:white!important;}
   & .ledger-actions button:enabled:hover,& .ledger-more:hover,& .ledger-more[aria-expanded=true],& nav button:enabled:hover,& .ledger-menu button:hover {background:#2c2c31!important;}
-  & .ledger-actions .ledger-primary:hover {background:#416aef!important;}
+  & .ledger-actions .ledger-primary:hover {background:var(--desk-primary-hover)!important;}
   & .ledger-scroll {max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#55555a #19191c;}
   & .ledger-scroll:focus-visible {outline-offset:-2px!important;}
   & table {display:table;border-collapse:separate;border-spacing:0;table-layout:auto;min-width:900px;width:100%;text-align:left;}
@@ -46,9 +46,6 @@
   & .ledger-market small {font:400 11px Inter,Arial,sans-serif;color:var(--ledger-muted);}
   & .ledger-market strong {font-weight:600;}
   & .ledger-market:hover strong,& .ledger-history:hover {text-decoration:underline!important;text-underline-offset:3px;}
-  & .ledger-side {display:inline-flex;align-items:center;min-height:22px;padding:2px 8px;border-radius:6px;font-size:12px;font-weight:550;}
-  & [data-side=Long] {color:#a0ecc2;background:#173b28;}
-  & [data-side=Short] {color:#ffc0ca;background:#41212a;}
   & td[data-sign=positive] {color:#a0ecc2;}
   & td[data-sign=negative] {color:#ffc0ca;}
   & .ledger-more,& nav button {position:relative;width:36px;height:36px!important;}

@@ -8,10 +8,11 @@ function storage() {
   return { get length() { return values.size; }, key: n => [...values.keys()][n] ?? null,
     getItem: k => values.get(k) ?? null, setItem: (k,v) => values.set(k,String(v)), removeItem: k => values.delete(k) };
 }
-for (const kind of ['daily', 'trade']) test(`${kind}: another tab's overwrite/save cannot erase a retained draft`, () => {
+for (const kind of ['daily', 'trade', 'legacy-trade']) test(`${kind}: another tab's overwrite/save cannot erase a retained draft`, () => {
   globalThis.localStorage = storage();
   const first = storage(), second = storage();
-  const scope = JSON.stringify(kind === 'daily' ? [kind, JSON.stringify(['owner-a','local']), '2026-10-01'] : [kind,'owner-a','trade-1']);
+  const scope = kind === 'trade' ? drafts.tradeNoteDraftScope('owner-a','local','trade-1') :
+    JSON.stringify(kind === 'daily' ? [kind, JSON.stringify(['owner-a','local']), '2026-10-01'] : ['trade','owner-a','trade-1']);
   const stale = kind === 'daily' ? {note:'unsaved stale',tradeId:null} : 'unsaved stale';
   const newer = kind === 'daily' ? {note:'new saved',tradeId:null} : 'new saved';
   globalThis.sessionStorage = first;
@@ -53,6 +54,45 @@ test('legacy recovery adopts into a tab; owner/account/date scopes and owner pur
   storageScope.setActiveStorageIdentity('owner-a'); storageScope.removeCurrentIdentityStorage();
   assert.equal(drafts.readJournalDraft(a),null);
   assert.equal(drafts.readJournalDraft(b).note,'other owner');
+});
+
+test('unassigned preview fails closed on stale, discarded, malformed or unavailable storage without adopting the shared copy', () => {
+  globalThis.localStorage=storage(); globalThis.sessionStorage=storage();
+  const owner='synthetic+desk@example.invalid', suffix=encodeURIComponent(owner);
+  const row={id:'tradovate-9:1:2',date:'2026-11-01',market:'ES',side:'Long',contracts:1,entry:5000,exit:5001,pnl:50,risk:0,setup:'',notes:'saved',source:{provider:'Tradovate',accountId:'9'}};
+  storageScope.setActiveStorageIdentity(owner);
+  const ledger='cova-react-risk-os-v2:'+suffix, key='cova-journal-draft-v1:'+encodeURIComponent(JSON.stringify(['trade',owner,row.id]))+':'+suffix;
+  const peek=()=>drafts.readUnassignedTradeDraft(owner,row);
+  localStorage.setItem(key,JSON.stringify(' older text '));
+  assert.equal(peek(),null);
+  localStorage.setItem(ledger,JSON.stringify({trades:[row]}));
+  assert.equal(peek(),' older text ');assert.equal(sessionStorage.length,0);
+  assert.equal(drafts.readUnassignedTradeDraft(owner,{...row,market:'NQ'}),null);
+  for(const bad of ['null','false','{}','[]','""','"  "','not json']){
+    sessionStorage.setItem(key,bad);assert.equal(peek(),null);assert.equal(sessionStorage.getItem(key),bad);
+  }
+  sessionStorage.removeItem(key);
+  for(const prefix of ['cova-journal-cleanup-v1:','cova-account-removal-recovery-v1:','cova-journal-draft-epochs-v1:']){
+    localStorage.setItem(prefix+suffix,'invalid');assert.equal(peek(),null);localStorage.removeItem(prefix+suffix);
+  }
+  assert.equal(peek(),' older text ');
+  sessionStorage.getItem=()=>{throw Error('private storage denied')};assert.equal(peek(),null);
+  assert.equal(localStorage.getItem(key),JSON.stringify(' older text '));
+});
+
+test('a current unique ID is not an attribution when another account already used that ID', () => {
+  globalThis.localStorage=storage(); globalThis.sessionStorage=storage();
+  const owner='member-a', row={id:'manual-1',date:'2026-11-01',market:'ES',side:'Long',contracts:1,entry:5000,exit:5001,pnl:50,risk:0,setup:'',notes:'',manual:{accountKey:'local',currency:'USD',pnlBasis:'reported_net'}};
+  const legacy=JSON.stringify(['trade',owner,row.id]);
+  storageScope.setActiveStorageIdentity(owner);
+  localStorage.setItem('cova-react-risk-os-v2:'+owner,JSON.stringify({trades:[row],rules:[],tradeAccount:'all'}));
+  drafts.saveJournalDraft(legacy,'unassigned trade text');
+  assert.equal(drafts.readUnassignedTradeDraft(owner,row),'unassigned trade text');
+  const sibling = drafts.tradeNoteDraftScope(owner,'Manual:01234567-8888-4999-8444-123456789abc',row.id);
+  drafts.saveJournalDraft(sibling,'another account');
+  assert.equal(drafts.readUnassignedTradeDraft(owner,row),null,'another account used the ID');
+  assert.equal(drafts.readJournalDraft(sibling),'another account');
+  assert.equal(drafts.readJournalDraft(legacy),'unassigned trade text');
 });
 
 test('session quota failure reports failure without overwriting another tab recovery', () => {

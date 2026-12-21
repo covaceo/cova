@@ -109,7 +109,7 @@ const server = await createServer({
         if (id.endsWith("/src/lib/supabaseClient.ts"))
           return readFileSync("src/lib/supabaseClient.ts","utf8").replace("export function getSupabaseClient() {","function unusedRealSupabaseClient() {").replace("export function getSupabaseAuthSessionId(accessToken: string)","function unusedRealSessionId(accessToken: string)") + `
 export const getSupabaseAuthSessionId=(accessToken)=>window.__qaSessionIds?.[accessToken]||"qa-session";
-export const getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:window.__qaSession||{user:{id:window.__owner},access_token:'qa-'+window.__owner}}}),onAuthStateChange:(callback)=>{window.__qaAuthEvent=callback;return {data:{subscription:{unsubscribe(){delete window.__qaAuthEvent;}}}}},signOut:async()=>({error:null})}});`;
+export const getSupabaseClient=()=>({auth:{getSession:async()=>({data:{session:window.__qaInstalledLogin ? getSessionOwner().peek() : window.__qaSession||{user:{id:window.__owner},access_token:'qa-'+window.__owner}}}),onAuthStateChange:(callback)=>{window.__qaAuthEvent=callback;return {data:{subscription:{unsubscribe(){delete window.__qaAuthEvent;}}}}},signOut:async()=>({error:null})}});`;
       },
       configureServer(s) {
         s.middlewares.use(async (req, res, next) => {

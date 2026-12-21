@@ -4,7 +4,7 @@ import { accountDisplayName, type AccountNames } from '../lib/accountNames';
 import { isManualAccountKey } from '../lib/manualAccountKeys';
 import type { AccountRemovalPreview } from '../lib/accountRemoval';
 import '../styles/manualAccounts.css';
-type Props = { accounts: string[]; names: AccountNames; onCreate: (name: string) => string | null; onRename: (key: string, name: string) => string | null; onOpen: (key: string) => void; onPrepareRemove: (key: string) => AccountRemovalPreview | null; onRemove: (preview: AccountRemovalPreview) => string | null };
+type Props = { accounts: string[]; names: AccountNames; onCreate: (name: string) => string | null; onRename: (key: string, name: string) => string | null; onOpen: (key: string) => void; onPrepareRemove: (key: string) => AccountRemovalPreview | null; onRemove: (preview: AccountRemovalPreview) => Promise<string | null> };
 export function ManualAccountManager({ accounts, names, onCreate, onRename, onOpen, onPrepareRemove, onRemove }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ preview: AccountRemovalPreview; name: string } | null>(null);
@@ -27,16 +27,22 @@ export function ManualAccountManager({ accounts, names, onCreate, onRename, onOp
     {removing && <AccountRemovalDialog name={removing.name} preview={removing.preview} onRemove={onRemove} onClose={() => setRemoving(null)} />}
   </section>;
 }
-function AccountRemovalDialog({ name, preview, onRemove, onClose }: { name: string; preview: AccountRemovalPreview; onRemove: (preview: AccountRemovalPreview) => string | null; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+function AccountRemovalDialog({ name, preview, onRemove, onClose }: { name: string; preview: AccountRemovalPreview; onRemove: (preview: AccountRemovalPreview) => Promise<string | null>; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null), pending = useRef(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => { const opener = document.activeElement as HTMLElement | null; const d = dialog.current!; d.showModal(); return () => { d.close(); if (opener?.isConnected) opener.focus(); else document.getElementById('manual-accounts-title')?.focus(); }; }, []);
-  return <dialog ref={dialog} className="utility-dialog manual-account-dialog account-removal-dialog" aria-labelledby="account-removal-title" aria-describedby="account-removal-description" onCancel={e => { e.preventDefault(); onClose(); }}>
-    <div className="utility-dialog-heading"><h2 id="account-removal-title">Remove account</h2><button type="button" aria-label="Close account removal" onClick={onClose}><X aria-hidden="true" /></button></div>
-    <p id="account-removal-description">Remove <strong>{name}</strong> and its {preview.tradeCount} {preview.tradeCount === 1 ? 'trade' : 'trades'} and {preview.noteCount} {preview.noteCount === 1 ? 'journal entry' : 'journal entries'} from Cova?</p>
-    <p>Other accounts and your broker account stay unchanged. Notes in All accounts are kept, with links to removed trades cleared. This cannot be undone.</p>
+  return <dialog ref={dialog} className="utility-dialog manual-account-dialog account-removal-dialog" aria-labelledby="account-removal-title" aria-describedby="account-removal-description" onCancel={e => { e.preventDefault(); if (!pending.current) onClose(); }}>
+    <div className="utility-dialog-heading"><h2 id="account-removal-title">Remove account</h2><button type="button" aria-label="Close account removal" disabled={saving} onClick={onClose}><X aria-hidden="true" /></button></div>
+    <p id="account-removal-description">Remove <strong>{name}</strong> and its {preview.tradeCount} {preview.tradeCount === 1 ? 'trade' : 'trades'} and {preview.noteCount} {preview.noteCount === 1 ? 'journal entry' : 'journal entries'} {preview.cloud ? 'from your saved workspace and this device' : 'from this device only'}?</p>
+    <p>{preview.cloud ? 'Its saved setups and trade reviews will also be removed.' : 'Its setups and trade reviews on this device will also be removed. Your saved workspace won’t change.'} Other accounts and your broker account stay unchanged. Notes in All accounts are kept, with links to removed trades cleared. This cannot be undone.</p>
     {error && <p role="alert">{error}</p>}
-    <div className="account-removal-actions"><button type="button" className="accounts-button" autoFocus onClick={onClose}>Cancel</button><button type="button" className="accounts-button account-remove-confirm" onClick={() => { const result = onRemove(preview); if (result) setError(result); else onClose(); }}>Remove account</button></div>
+    <div className="account-removal-actions"><button type="button" className="accounts-button" autoFocus disabled={saving} onClick={onClose}>Cancel</button><button type="button" className="accounts-button account-remove-confirm" disabled={saving} onClick={async () => {
+      if (pending.current) return; pending.current = true; setSaving(true);
+      try { const result = await onRemove(preview); if (result) setError(result); else onClose(); }
+      catch { setError('Could not confirm account removal. Reload account storage before trying again.'); }
+      finally { pending.current = false; setSaving(false); }
+    }}>Remove account</button></div>
   </dialog>;
 }
 function AccountNameEditor({ title, initial, submitLabel, onSave, onClose }: {title:string; initial:string; submitLabel:string; onSave:(name:string)=>string|null; onClose:()=>void}) {

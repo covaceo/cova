@@ -1,0 +1,127 @@
+@import '../styles/deskActions.css';
+.mini-journal > .tj-open-journal {
+  justify-self: end;
+  align-self: center;
+  grid-column: 1/-1;
+  order: 21;
+}
+/* Journal action roles only; leave other workspace controls untouched. */
+@layer journalActions {
+  button[data-tj-action] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    box-sizing: border-box !important;
+    width: auto !important;
+    min-width: 0 !important;
+    flex-shrink: 0;
+    gap: 7px !important;
+    padding: 0 4px !important;
+    min-height: 36px !important;
+    height: 36px !important;
+    background: transparent !important;
+    color: #e4e5e9 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background-image: none !important;
+    cursor: pointer;
+    font:
+      500 13px/18px Inter,
+      Arial,
+      sans-serif !important;
+    text-decoration: none !important;
+    letter-spacing: 0 !important;
+  }
+  button[data-tj-action]::before,
+  button[data-tj-action]::after {
+    content: none !important;
+  }
+  button[data-tj-action='go'] {
+    gap: 6px !important;
+    padding-inline: 0 5px !important;
+  }
+  [data-tj-action='go'] svg {
+    width: 14px;
+    height: 14px;
+    stroke-width: 1.65;
+    flex: none;
+  }
+  .tj-task-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    flex: none;
+    border: 1px solid #4a4c51;
+    border-radius: 50%;
+    background: #282a2e;
+    color: #ecedf1;
+  }
+  .tj-task-icon svg {
+    display: block;
+    width: 14px !important;
+    height: 14px !important;
+    stroke-width: 1.7;
+  }
+  button[data-tj-action='task'] {
+    padding-inline: 0 3px !important;
+    gap: 8px !important;
+  }
+  button[data-tj-action='commit'] {
+    border: 1px solid transparent !important;
+    border-radius: var(--desk-action-radius) !important;
+    background: var(--desk-primary) !important;
+    color: #fff !important;
+    padding-inline: 16px !important;
+    height: var(--desk-action-height) !important;
+    min-height: var(--desk-action-height) !important;
+    font: var(--desk-action-font) !important;
+  }
+  button[data-tj-action='quiet'] {
+    color: #b9bbc4 !important;
+    padding-inline: 6px !important;
+  }
+  button[data-tj-action]:disabled {
+    color: #a7aab2 !important;
+    cursor: not-allowed !important;
+  }
+  button[data-tj-action='commit']:disabled {
+    background: #2a2c31 !important;
+    color: #b6b8c0 !important;
+  }
+  button[data-tj-action]:focus-visible {
+    outline: 2px solid #d3d5dc !important;
+    outline-offset: 1px !important;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    button:is([data-tj-action='go'], [data-tj-action='quiet']):enabled:hover {
+      text-decoration: underline !important;
+      text-underline-offset: 3px;
+      color: white !important;
+    }
+    [data-tj-action='task']:enabled:hover .tj-task-icon {
+      background: #36383d;
+      border-color: #696b72;
+    }
+    button[data-tj-action='commit']:enabled:hover {
+      background: var(--desk-primary-hover) !important;
+    }
+  }
+  @media (max-width: 650px) {
+    button[data-tj-action] {
+      min-height: 44px !important;
+      height: 44px !important;
+      min-width: 44px !important;
+    }
+  }
+  @media (forced-colors: active) {
+    button[data-tj-action='commit'],
+    .tj-task-icon {
+      border: 1px solid ButtonText !important;
+    }
+    button[data-tj-action]:focus-visible {
+      outline-color: Highlight !important;
+    }
+  }
+}

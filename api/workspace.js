@@ -5036,6 +5036,7 @@ async function workspaceRest(path, options = {}) {
 	const data = await response.json();
 	if (!response.ok) {
 		const message = String(data?.message || "");
+		if (path === "rpc/cova_remove_trading_account" && data.code === "42501") throw new WorkspaceOperationRejection(403, "Account removal was not allowed.", options.body.p_operation, "removal_unavailable");
 		if ([
 			"revision_conflict",
 			"deleted_record",
@@ -5185,6 +5186,66 @@ function createWorkspaceHandler({ auth = requirePolicyAcceptedUser, rest = works
 					environment: environment(),
 					rest: rest === workspaceRest ? void 0 : rest
 				}, res);
+			}
+			if (body?.action === "remove_trading_account") {
+				if (!account(body.account) || body.account === "all" || !uuid(body.operationId) || !Number.isSafeInteger(body.revision) || body.revision < 0 || Object.keys(body).some((k) => ![
+					"action",
+					"owner",
+					"account",
+					"revision",
+					"operationId"
+				].includes(k))) throw new ApiError(400, "Invalid account removal.");
+				const receipt = await rest("rpc/cova_remove_trading_account", { body: {
+					p_owner: user.id,
+					p_account: body.account,
+					p_revision: body.revision,
+					p_operation: body.operationId
+				} });
+				if (receipt?.removedTradingAccount !== body.account || receipt.expectedRevision !== body.revision || receipt.operationId !== body.operationId) throw Error("Unexpected account removal receipt");
+				return res.status(200).json({
+					owner: user.id,
+					...receipt
+				});
+			}
+			if (body?.action === "resolve_trading_account_removal") {
+				const { account: account$1, revision, operationId } = body;
+				if (!uuid(operationId) || !account(account$1) || account$1 === "all" || !Number.isSafeInteger(revision) || revision < 0 || Object.keys(body).some((k) => ![
+					"action",
+					"owner",
+					"account",
+					"revision",
+					"operationId"
+				].includes(k))) throw new ApiError(400, "Invalid removal receipt.");
+				const cancelled = {
+					operationId,
+					expectedRevision: revision,
+					cancelledTradingAccount: account$1
+				};
+				await rest("workspace_operations", {
+					body: {
+						owner_id: user.id,
+						operation_id: operationId,
+						content_hash: createHash("sha256").update(JSON.stringify(cancelled)).digest("hex"),
+						receipt: cancelled
+					},
+					query: { on_conflict: "owner_id,operation_id" },
+					prefer: "resolution=ignore-duplicates,return=representation"
+				});
+				const rows = await rest("workspace_operations", { query: {
+					owner_id: "eq." + user.id,
+					operation_id: "eq." + operationId,
+					select: "receipt",
+					limit: "1"
+				} });
+				const r = Array.isArray(rows) && rows.length === 1 && rows[0].receipt;
+				if (!r || r.operationId !== operationId || r.expectedRevision !== revision || r.removedTradingAccount !== account$1 && r.cancelledTradingAccount !== account$1) throw Error("Invalid removal receipt");
+				return res.status(200).json({
+					owner: user.id,
+					operationId,
+					account: account$1,
+					revision,
+					removed: r.removedTradingAccount === account$1
+				});
 			}
 			const settings = async () => {
 				const rows = await rest("workspace_settings", { query: {

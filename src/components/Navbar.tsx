@@ -14,10 +14,11 @@ type AuthSession = { email: string } | null;
 
 const appNav = [
   { id: "dashboard", label: "Risk Desk" },
+  { id: "journal", label: "Journal" },
 
   { id: "coach", label: "Insights" },
   { id: "rules", label: "Limits" },
-  { id: "ask-cova", label: "Ask Cova" },
+  { id: "ask-cova", label: "Covee" },
 ] satisfies { id: Section; label: string }[];
 
 const marketingNav = [

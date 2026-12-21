@@ -1,17 +1,17 @@
 /* Reference cards adapted to the production questions, disclosures and rules.
    No third workspace route, navigation, modal or shared button is targeted. */
 #root .oa-dashboard-shell[data-workspace-section] .li-page:is(.insights-preview,.limits-preview) {
-  --ip-surface:#151515; --ip-ink:#eeeef1; --ip-line:#303034; --ip-muted:#adb0b8;
+  --ip-surface:var(--desk-panel); --ip-ink:#eeeef1; --ip-line:var(--desk-divider); --ip-muted:#adb0b8;
   --ip-selected:#222328; --ip-raised:#1b1b1e; --li-muted:#adb0b8;
   & :is(.limits-main,.ip-workbench) { gap:20px; }
   & :is(.limits-core,.limits-advanced,.ip-workbench > article) {
-    min-width:0; background:#151515!important;border:1px solid #313136!important;border-radius:10px!important;
+    min-width:0; background:var(--desk-panel)!important;border:1px solid var(--desk-divider)!important;border-radius:var(--desk-panel-radius)!important;
     padding:14px 18px 8px!important;box-shadow:none!important;
   }
-  & :is(.limits-panel-heading,.ip-panel-heading) { padding-bottom:12px;border-bottom:1px solid #303034; }
+  & :is(.limits-panel-heading,.ip-panel-heading) { padding-bottom:12px;border-bottom:1px solid var(--desk-divider); }
   & :is(h2,.limits-advanced > summary strong) { font:600 17px/1.25 Inter,Arial,sans-serif!important;letter-spacing:-.025em!important; }
   & .limits-advanced > summary { padding-bottom:6px; }
-  & .limits-rule { border-color:#303034;padding-top:16px; }
+  & .limits-rule { border-color:var(--desk-divider);padding-top:16px; }
   & .limits-rules { grid-template-columns:minmax(0,1fr); }
   & .limits-rule-copy h3 { font-size:14px;font-weight:550; }
   & .limits-rule-controls { gap:8px; }
@@ -25,10 +25,10 @@
   & .limits-toggle[aria-checked=true] .limits-toggle-track { background:#1b1e24;border-color:#51535a; }
   & .limits-toggle[aria-checked=true] .limits-toggle-track::after { content:'On'; }
   & .limits-toggle:disabled .limits-toggle-track { color:#aab4bd; }
-  & .ip-questions { gap:18px;margin-bottom:20px;border-color:#303034; }
+  & .ip-questions { gap:18px;margin-bottom:20px;border-color:var(--desk-divider); }
   & .ip-question { font-size:14px;color:#adb0b8; }
   & .ip-question[aria-pressed=true] { color:#f4f4f7;border-bottom-color:#6f96ff; }
-  & :is(.ip-trade,.ip-setup-choice) { border:0;border-bottom:1px solid #303034;border-radius:0; }
+  & :is(.ip-trade,.ip-setup-choice) { border:0;border-bottom:1px solid var(--desk-divider);border-radius:0; }
   & :is(.ip-trade,.ip-setup-choice)[aria-pressed=true] { background:#222328; }
   @media(hover:hover) and (pointer:fine) { & :is(.ip-trade,.ip-setup-choice):hover { background:#25262a; } }
   @media(min-width:901px) {

@@ -34,7 +34,7 @@ function Spark({values, title, unit = false}: {values: (number|null)[]; title: s
 }
 
 function MetricVisual({id,analysis,cash,money}: Pick<StatsProps,'analysis'|'cash'|'money'> & {id:string}) {
-  const {entryGroups,trades,tradeCount,winningTradeCount}=analysis;
+  const {entryGroups,tradeCount,winningTradeCount}=analysis;
   const entries=entryGroups.some(g=>g.entryIdentified);
   const unit=entries?'entry':'trade', plural=entries?'entries':'trades';
   let caption, graphic;
@@ -45,19 +45,23 @@ function MetricVisual({id,analysis,cash,money}: Pick<StatsProps,'analysis'|'cash
     caption=net?'Daily cash result':tradeCount===1?`This ${unit}`:`Across ${tradeCount} ${plural}`;
     graphic=<Spark title={net?'Cumulative daily net P&L':'Cumulative reported P&L, in trade order'} values={(net?cash.points:money.status==='available'?money.points:[]).map(p=>p.value)}/>;
   } else if(id==='win-rate') {
-    let wins=0; const rates=entryGroups.map((g,i)=>(wins+=Number(g.pnl>0))/(i+1));
-    caption=`${winningTradeCount} of ${tradeCount} ${tradeCount===1?unit:plural} won`;
-    graphic=<Spark title={`Running ${unit} win rate from 0% to 100%`} values={rates} unit/>;
+    const lost=entryGroups.filter(g=>g.pnl<0).length, flat=tradeCount-winningTradeCount-lost;
+    caption=<><b className="cm-up">{winningTradeCount}W</b> / <b className="cm-down">{lost}L</b>{flat>0&&` / ${flat} flat`}{entries&&' · entries'}</>;
+    graphic=tradeCount?<svg className="cm-ring" viewBox="0 0 72 72" role="img" aria-label={`${winningTradeCount} of ${tradeCount} ${plural} won`}>
+      <circle cx="36" cy="36" r="30" fill="none" stroke="#373b42" strokeWidth="9"/>
+      {[winningTradeCount,lost].map((count,i)=>{ const amount=count/tradeCount*100, gap=count===tradeCount?0:Math.min(1.65,amount*.16);return count>0&&<circle key={i} cx="36" cy="36" r="30" pathLength="100" fill="none" strokeWidth="9" transform="rotate(-90 36 36)" stroke={i?'#fa7c89':'#54dfb2'} strokeDasharray={`${amount-gap} ${100-amount+gap}`} strokeDashoffset={-(i?winningTradeCount/tradeCount*100:0)-gap/2}/>})}
+    </svg>:null;
   } else if(id==='profit-factor') {
-    let gain=0,loss=0; const factors=money.status==='available'?money.points.slice(1).map(({deltaCents})=>{gain+=Math.max(0,deltaCents);loss+=Math.max(0,-deltaCents);return loss?gain/loss:null}):[];
-    caption=loss?`$${(gain/loss).toFixed(2)} won per $1 lost`:'No losing trades';
-    graphic=<Spark title="Running profit factor; not plotted before the first loss" values={factors}/>;
+    const values=money.status==='available'?money.points.slice(1).map(v=>v.deltaCents):[];
+    const last=values.slice(-12), max=last.reduce((a,b)=>Math.max(a,Math.abs(b)),1);
+    caption=money.status==='available'&&money.lossCents?`$${(Number(money.profitCents)/Number(money.lossCents)).toFixed(2)} won per $1 lost`:'No losing trades';
+    graphic=<svg viewBox="0 0 112 60" role="img" aria-label={`Last ${last.length} closed results`}>
+      {last.map((v,i)=>{const h=Math.max(1,Math.abs(v)/max*26);return <rect key={i} x={i*112/last.length+1} y={v>0?28-h:32} width={Math.min(9,70/last.length)} height={h} rx="1.65" fill={v>0?'#54d7ad':v<0?'#fc8190':'#999da6'}/>})}
+    </svg>;
   } else {
-    const atPeak = money.status==='available' ? money.atPeak : 0;
-    const below=trades.length-atPeak;
-    caption='Biggest drop from a high';graphic=<div className="desk-distribution" title="Trade closes at or below the running P&L peak, starting at zero">
-      <div>{[[atPeak,'At peak'],[below,'Below']].map(([value,label])=><span key={label}><b>{value}</b>{label}</span>)}</div>
-      <div aria-hidden="true" className="desk-peak-track">{atPeak>0&&<i style={{flexGrow:atPeak}}/>}{below>0&&<i className="below" style={{flexGrow:below}}/>}</div></div>;
+    let peak=0;
+    const dips=money.status==='available'?money.points.map(({cumulativeCents:v})=>{peak=Math.max(peak,v);return v-peak}):[];
+    caption='Peak to trough';graphic=<Spark title="Distance from running P&L high" values={dips}/>;
   }
   return <><span className="desk-stat-caption">{caption}</span><div className="desk-mini">{graphic}</div></>;
 }
@@ -76,8 +80,8 @@ export function DashboardStats({ analysis, cash, tradovateOnly, money, detailsOn
   ];
   return detailsOnly ? <dl className="astra-metric-explanations">{cells.map(cell => <div data-metric={cell.id} key={cell.id}><dt>{cell.label}</dt><dd className="astra-stat-detail">{cell.detail}</dd></div>)}</dl> : <div className="astra-stat-strip">
 
-    {cells.map(cell => <div className="astra-stat-cell" data-astra-stat={cell.id} key={cell.id}>
-      <div className="astra-stat-label">{cell.label}{cell.id === 'pnl' && net && <span className="astra-net-basis">Fees included</span>}</div>
+    {cells.map(cell => <div className="astra-stat-cell cm-stat" data-length={cell.value.length>9?"long":undefined} data-flat={cell.id==="pnl"&&(net?net.netCents===0:verified&&money.totalCents===0n)} data-astra-stat={cell.id} key={cell.id}>
+      <div className="astra-stat-label">{cell.label}<button type="button" aria-label={`${cell.label} details`} className="cm-info" onClick={e=>{const d=e.currentTarget.closest('.astra-stats-panel')?.querySelector('details');if(d){d.open=!d.open;if(d.open)d.querySelector('summary')?.focus({preventScroll:true})}}}><Info size={13}/></button>{cell.id === 'pnl' && net && <span className="astra-net-basis">Fees included</span>}</div>
       <div className={`astra-stat-value ${cell.negative ? "astra-negative" : ""}`}>{cell.value==='Unavailable'?<small>{cell.value}</small>:cell.value}</div>
       <MetricVisual id={cell.id} analysis={analysis} cash={cash} money={money}/>
     </div>)}
@@ -89,7 +93,7 @@ export function DashboardTradeSummary({analysis,cash,tradovateOnly,trades,range,
   const grouped = analysis.entryGroups.some(group=>group.rows.length>1);
   const noun = journal?'matched row':grouped?'close':'trade';
   return <section className="astra-stats-panel" aria-labelledby="desk-summary-title">
-    <header className="desk-summary-head"><h2 id="desk-summary-title">Trade summary</h2><span>{ranges[range]}</span></header>
+    <header className="desk-summary-head sr-only"><h2 id="desk-summary-title">Trade summary</h2><span>{ranges[range]}</span></header>
     {journal ? <div className="desk-journal-summary"><p className="astra-mini-note">Data checks · Beta · Your saved history is unchanged.</p><JournalHeadlineStats journal={journal}/></div> : <DashboardStats analysis={analysis} cash={cash} tradovateOnly={tradovateOnly} money={money}/>}
     <footer className="desk-summary-foot"><div className="desk-recent"><span>{last.length===1?`Last ${noun}`:`Last ${last.length} ${noun}s`}{!journal && cash.status==='available'?' · gross':''}</span>
       <ol aria-label={journal?"Matched-row results, oldest first":"Trade results, oldest first"}>{last.map((t,i)=><li key={i} data-sign={t.pnl>0?'gain':t.pnl<0?'loss':'flat'}>{money.status==='available'?`${t.pnl>0?'+':''}${rowMoneyText(t,t.pnl)}`.replace(/\.00$/,''):rowMoneyText(t,t.pnl)}</li>)}</ol></div>

@@ -1,4 +1,5 @@
 import './styles/askCovaWorkspace.css';
+import { createAccountCoveeColors } from './lib/coveeAccountColors';
 import { useReviewRange } from './lib/useReviewRange';
 import { accountDisplayName } from './lib/accountNames';
 import { useAccountNames } from './lib/useAccountNames';
@@ -69,15 +70,11 @@ import { AuthGate, AuthSheet } from "./components/AuthPanels";
 import { AccountDeleteConfirmation } from './components/AccountDeleteConfirmation';
 import { CommunityPage, FeaturesPage, PricingPage, ResourcesPage } from "./components/MarketingPages";
 import { PrivacyPage, SecurityPage, TermsPage } from "./components/LegalPages";
-
-import { LimitsEditor as RulesEngine } from "./components/LimitsEditor";
-import { InsightsView as Coach } from "./components/InsightsView";
 import { Dashboard } from "./components/DashboardView";
-import { ImportDesk } from "./components/ImportDesk";
 import { Navbar } from "./components/Navbar";
 import { OAuthConnectPage } from "./components/OAuthConnectPage";
 import { Toast } from "./components/Toast";
-import { WorkspaceShell, WorkspaceMenuButton } from "./components/WorkspaceShell";
+import { CompactStatus, WorkspaceShell, WorkspaceMenuButton } from "./components/WorkspaceShell";
 import type { WorkspaceSearchHandle } from "./components/WorkspaceSearch";
 import { BillingProvider, openBilling } from "./components/Billing";
 import { UserProfileProvider } from "./components/UserProfile";
@@ -90,7 +87,13 @@ import { saveDashboardTradeNote } from "./lib/dashboardTradeNotes";
 import { persistManualNetConfirmation } from "./lib/manualNetConfirmation";
 import { appendManualTrade, confirmManualNet, removeManualTrade, type ManualTradeDraft } from "./lib/manualTrades";
 import { ManualTradeAuth } from "./lib/manualTradeAuth";
-import { readDailyJournal, readDailyJournalEntry, saveDailyJournal, canAttachJournalTrade } from "./lib/dailyJournal";
+import { readDailyJournal, readDailyJournalEntry, saveDailyJournal, canSaveJournalTrade, replacementJournalChange } from "./lib/dailyJournal";
+import { WORKSPACE_LOCAL_EVENT } from './lib/workspaceAux';
+import { createTradeReviewAccess, deleteLocalTradeReviews, reviewTradeAccount, type TradeReviewAccess } from './lib/tradeReviewStore';
+import {pendingCleanup,cleanupKey,earlierLogin,changedDeviceData,adoptCleanup,stageAccount,stageReplacement,advanceCleanup,forgetCleanup,finishCleanup,recoverCleanup,cleanupFailed} from './lib/removalLifecycle';
+import { deleteLocalTradeSetups } from './lib/tradeSetupLibrary';
+import { assignTradeSetup } from './lib/tradeSetupAssignment';
+import { readWorkspaceCache } from './lib/workspaceClient';
 import { listDailyJournalEntries } from "./lib/journalNavigation";
 import { BROKER_STATUS_KEY, brokerMessageForStatus, clearBrokerStatus, readBrokerStatus, writeBrokerStatus, type BrokerStatus } from "./lib/brokerStatus";
 
@@ -101,8 +104,24 @@ import { isSessionSlot, sessionStorageKey, slotStorageKey, getActiveStorageIdent
 import { getAccountSourceLabel } from "./lib/tradeSourceLabel";
 import { filterTradeAccount, HistorySelectionEpoch, tradeAccountKey } from "./lib/tradovateHistory";
 
+const RulesEngine = lazy(() => import("./components/LimitsEditor").then(module => ({default: module.LimitsEditor})));
+const Coach = lazy(() => import("./components/InsightsView").then(module => ({default: module.InsightsView})));
+const ImportDesk = lazy(() => import("./components/ImportDesk").then(module => ({default: module.ImportDesk})));
+const JournalPage = lazy(() => import("./components/JournalPage").then(module => ({default: module.JournalPage})));
 const AskCova = lazy(() => import("./components/AskCova").then(module => ({default: module.AskCova})));
 
+// Libraries are shared by trades in the same account. Remove them only when
+// clearing a whole owner or account, never when removing an individual trade.
+async function deleteDeviceJournalData(owner: string, account?: string) {
+  await Promise.all([deleteLocalTradeReviews(owner, account), deleteLocalTradeSetups(owner, account)]);
+}
+
+async function withCleanupLock<T>(owner:string, work:()=>Promise<T>) {
+  if(!navigator.locks)throw Error('This browser cannot safely coordinate cleanup.');
+  return navigator.locks.request('cova-workspace:'+owner,{mode:'exclusive',ifAvailable:true},lock=>{
+    if(!lock) throw Error('Another tab is saving. Reload after it finishes.');return work();
+  });
+}
 const STORAGE_KEY = "cova-react-risk-os-v2";
 const AUTH_SESSION_KEY = "cova-auth-session-v1";
 const AUTH_INTENT_KEY = "cova-auth-intent-v1";
@@ -200,7 +219,13 @@ function AuthEntry() {
   useLayoutEffect(() => {
     // Run before normal hash listeners can render an intermediate workspace
     // section and mount account/persistence effects during this transition.
-    const navigate = () => {
+    const navigate = (event: Event) => {
+      // Give the open review a chance to restore its route before either the
+      // read-only switch below or the normal hash router unmounts the editor.
+      if (!window.dispatchEvent(new Event('cova:history-navigation', {cancelable:true}))) {
+        event.stopImmediatePropagation();
+        return;
+      }
       const next = window.location.hash === "#stop-history";
       if (next) {
         if (initialGoogleReturn) cancelGoogleReturn();
@@ -280,6 +305,11 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   const passwordRecoveryUserIdRef = useRef<string | null>(null);
   const passwordRecoverySessionIdRef = useRef<string | null>(null);
   const providerSessionRef = useRef<SupabaseSession | null>(null);
+  const accountCoveeColors = useMemo(() => createAccountCoveeColors((owner, token) => {
+    const installed = providerSessionRef.current;
+    return installed?.user.id === owner && installed.access_token === token
+      && getSessionOwner().currentRevision(installed);
+  }), []);
   // A private email ceremony may publish only over the session it started with.
   const emailAttempt = useRef<{ recovery: boolean; typed?: boolean; previous: ReturnType<ReturnType<typeof getSessionOwner>["capture"]>; session: SupabaseSession | null } | null>(null);
   const recoveryInit = useRef<Promise<SupabaseSession | null> | null>(null);
@@ -288,17 +318,25 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   const authCeremonyActiveRef = useRef(false);
   const providerAuthAttemptIdRef = useRef(0);
   const validatedAccessTokenRef = useRef("");
+  // A replacement session can belong to the same member. Publish its generation
+  // to Covee only on acceptance, never through a render during policy validation.
+  // The auth subscriber lives across renders. A matching login ID alone does
+  // not prove its current generation has passed policy validation.
+  const acceptedAskGenerationRef = useRef(-1);
+  const acceptedAskGeneration = acceptedAskGenerationRef.current;
   const { enabled: askCovaEnabled, revoke: revokeAskCovaAccess } = useAskCovaAccess(
     (import.meta as ImportMeta & { env?: Record<string, string> }).env?.VITE_ASK_COVA_ENABLED === 'true',
     authSession?.source === 'supabase' ? authSession.userId : undefined,
-    authGenerationRef.current,
-    activeProviderUserIdRef.current === authSession?.userId ? providerSessionRef.current?.access_token : undefined,
+    acceptedAskGeneration,
+    acceptedAskGeneration === authGenerationRef.current && activeProviderUserIdRef.current === authSession?.userId
+      ? providerSessionRef.current?.access_token : undefined,
     authority => !providerSessionsBlockedRef.current && !authCeremonyActiveRef.current
       && !pendingPolicyUserIdRef.current && !passwordRecoveryUserIdRef.current
       && activeProviderUserIdRef.current === authority.owner
       && authGenerationRef.current === authority.generation
       && providerSessionRef.current?.user.id === authority.owner
-      && providerSessionRef.current?.access_token === authority.token,
+      && providerSessionRef.current?.access_token === authority.token
+      && getSessionOwner().currentRevision(providerSessionRef.current),
   );
   const isSignedIn = Boolean(authSession);
   const entitlements = planEntitlements[authSession?.plan ?? "free"];
@@ -331,14 +369,78 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     tradesRef.current = nextTrades;
     setTrades(nextTrades);
     setRules(nextRules);
-  });
+  }, cleanupAccess);
+
+  function cleanupAccess() {
+    const key=ledgerKeyNow(), provider=providerSessionRef.current, member=authSession?.source==='supabase';
+    const login=member && provider ? getSessionOwner().loginOf(provider) : authSession?.signedInAt;
+    if(!key || !login || !workspaceIdentityCurrent()) return null;
+    const current=()=>ledgerKeyNow()===key && workspaceIdentityCurrent() && (!member || !!provider && getSessionOwner().currentRevision(provider));
+    return {key,login,token:member?provider?.access_token:undefined,current};
+  }
+  const cleanupOwner=dashboardPrincipal?.identity;
+  const [cleanupWarning,setCleanupWarning]=useState<{owner:string;message:string}|null>(null);
+  async function reviewUnfinishedCleanup(){
+    const o=cleanupOwner, grant=cleanupAccess();if(!o || !grant?.current())return;
+    try{
+      const p=pendingCleanup(o);if(!p || p.login===grant.login)return;
+      const cloud=p.kind==='account' && p.revision!==null;
+      const sameMode=()=>cloud ? workspaceSync.enabled && localStorage.getItem('cova-workspace-mode-v2:'+encodeURIComponent(o))!=='local' : deviceCleanupMode(o);
+      if(!sameMode())throw Error('Open the original storage mode to review this cleanup.');
+      const subject=p.kind==='account'?accountDisplayName(p.account,accountNames):'the replaced trades';
+      if(!window.confirm(`Finish the earlier device cleanup for ${subject}? ${cloud?'Cova will check the saved removal receipt without removing the account again.':'Only data from the original change on this device will be removed.'}`))return;
+      await withCleanupLock(o,async()=>{if(!grant.current() || !sameMode())throw Error('Your session changed.');adoptCleanup(o,p.id,grant.login);});
+      if(grant.current())location.reload();
+    }catch(err){if(grant.current())setCleanupWarning({owner:o,message:err instanceof Error?err.message:cleanupFailed});}
+  }
+  async function keepChangedBrowserData(){
+    const owner=cleanupOwner,grant=cleanupAccess();if(!owner || !grant?.current() || workspaceSync.error!==changedDeviceData)return;
+    const pending=pendingCleanup(owner);if(!pending || pending.kind!=='account' || pending.revision===null || pending.phase!=='received' || pending.login!==grant.login)return;
+    if(!window.confirm('Keep your newer browser changes? Old device reviews and setups will still be cleaned up. Cova won’t remove the saved account again.'))return;
+    try{await withCleanupLock(owner,async()=>{
+      if(!grant.current() || !workspaceSync.enabled || localStorage.getItem('cova-workspace-mode-v2:'+encodeURIComponent(owner))==='local')throw Error('Your account or storage mode changed.');
+      advanceCleanup(pending,'preserved');
+    });if(grant.current())location.reload();}catch(err){if(grant.current())setCleanupWarning({owner,message:err instanceof Error?err.message:cleanupFailed});}
+  }
+  function deviceCleanupMode(owner:string){
+    const browserOnly=localStorage.getItem('cova-workspace-mode-v2:'+encodeURIComponent(owner))==='local';
+    return workspaceSync.enabled ? workspaceSync.phase==='local' && browserOnly : authSession?.source!=='supabase' || browserOnly || !readWorkspaceCache(owner);
+  }
+  const hasPending=(o:string)=>localStorage.getItem(cleanupKey(o))!==null;
+  const recoveryKeyFor=(owner:string)=>'cova-account-removal-recovery-v1:'+encodeURIComponent(owner.trim().toLowerCase());
+  useEffect(()=>{
+    const o=cleanupOwner;
+    if(!o || !ledgerKeyNow() || !hasPending(o) || workspaceSync.enabled && workspaceSync.phase!=='local')return;
+    const grant=cleanupAccess();if(!grant)return;
+    let active=true;
+    void withCleanupLock(o,async()=>{
+      const pending=pendingCleanup(o);if(!pending || !active)return;
+      if(pending.kind==='account' && pending.revision!==null)throw Error('This browser has an unfinished saved-account removal. Reopen account storage to check its receipt.');
+      const rollback=localStorage.getItem(recoveryKeyFor(o))!==null;
+      const recovered=await recoverCleanup(pending,grant.login,grant.key,()=>active && grant.current() && deviceCleanupMode(o));
+      if(active && grant.current()){
+        // Both interrupted removals and replacements may roll back and return
+        // null. Don't let the next edit replay the partial snapshot from mount.
+        const l=recovered ?? (rollback ? loadState(authSession,grant.key) : null);
+        if(l){tradesRef.current=l.trades;setTrades(l.trades);setRules(l.rules);setTradeAccount(l.tradeAccount ?? 'all');}
+        setCleanupWarning(null);
+      }
+    }).catch(err=>{if(active && grant.current())setCleanupWarning({owner:o,message:err instanceof Error?err.message:cleanupFailed});});
+    return ()=>{active=false;};
+  },[cleanupOwner,renderedLedger,workspaceSync.enabled,workspaceSync.phase]);
 
   const currentLedgerFields = useRef({ rules, tradeAccount });
   currentLedgerFields.current = { rules, tradeAccount };
+  const assignedLedger = useRef<{ key: string; trades: Trade[]; rules: RiskRule[]; tradeAccount: string } | null>(null);
 
   useEffect(() => {
     const key = ledgerKeyNow();
-    if (key && isSignedIn && workspaceSync.allowEdit && workspaceSync.canEditNow()) {
+    if (assignedLedger.current && (assignedLedger.current.key !== key || assignedLedger.current.trades !== trades)) assignedLedger.current = null;
+    if (key && isSignedIn && cleanupOwner && !hasPending(cleanupOwner) && workspaceSync.allowEdit && workspaceSync.canEditNow()) {
+      // Assignment already committed this exact snapshot under the workspace lock.
+      // Replaying it on render (or on sync acknowledgement) could undo another tab's edit.
+      const assigned = assignedLedger.current;
+      if (assigned?.key === key && assigned.trades === trades && assigned.rules === rules && assigned.tradeAccount === tradeAccount) return;
       if (!persistTradingLedger(key, JSON.stringify({ trades, rules, tradeAccount }), () => ledgerKeyNow() === key)) {
         setStatus("Browser storage is full or unavailable. Recent changes could not be saved. Export your trades before leaving.");
       }
@@ -460,13 +562,18 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       const sameKnownUser = (activeProviderUserIdRef.current === session.user.id || pendingPolicyUserIdRef.current === session.user.id)
         && Boolean(knownSessionId) && knownSessionId === getSupabaseAuthSessionId(session.access_token)
         && !!providerSessionRef.current && getSessionOwner().owns(providerSessionRef.current);
-      if ((event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "SIGNED_IN") && sameKnownUser) {
+      if ((event === "TOKEN_REFRESHED" || event === "USER_UPDATED" || event === "SIGNED_IN") && sameKnownUser
+          && acceptedAskGenerationRef.current === authGenerationRef.current
+          && getSessionOwner().currentRevision(session)) {
         adoptSupabaseSession(session);
         return;
       }
       if (rejectUnprovenSupabaseSession(session)) {
         return;
       }
+      // A replacement login can have the same member ID. Retire the old
+      // conversation before yielding to deferred session validation.
+      revokeAskCovaAccess();
       prepareSupabaseIdentity(session);
       window.setTimeout(() => {
         if (mounted && !emailAttempt.current && hasOrdinarySupabaseAuthAuthority(session)) {
@@ -723,6 +830,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     pendingPolicyUserIdRef.current = null;
     passwordRecoveryUserIdRef.current = null;
     passwordRecoverySessionIdRef.current = null;
+    acceptedAskGenerationRef.current = source === "supabase" ? authGenerationRef.current : -1;
     setAuthSession(session);
     setPendingSupabaseSession(null);
     setPasswordRecoverySession(null);
@@ -802,6 +910,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       setPendingSupabaseSession(session);
     }
     if (activeProviderUserIdRef.current === session.user.id && session.user.email) {
+      acceptedAskGenerationRef.current = authGenerationRef.current;
       setAuthSession((current) => current?.source === "supabase" && current.userId === session.user.id
         ? { ...current, email: session.user.email || current.email, plan: normalizePlan(getSupabaseUserPlan(session.user)) }
         : current);
@@ -1136,12 +1245,14 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       if (staged && googleProof.current) closeStagedGoogle(); else abandonAuthSheet();
       lockedLocally = true;
     };
+    let journalDataRemoved: Promise<boolean> | undefined;
     const cleaned = await withSessionStore(() => {
       const owner = session.user.id, slots = deletedOwnerSlots(owner);
       if (!deleteMounted.current || !current()) return null;
       revokeLocal();
       let complete = true;
       try { removeDeletedOwnerStorage(session.user.id); } catch { complete = false; }
+      journalDataRemoved = deleteDeviceJournalData(owner).then(() => true, () => false);
       // The continuity check above pins all matching installations, including
       // the one not selected by this build. A private ceremony installs nothing.
       for (const {slot, login, receiptId, active} of slots) {
@@ -1163,7 +1274,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     if (cleaned === null) {
       announce('Account deleted. The browser identity changed, so its local data was left untouched.', 'warning');
     } else {
-      announce(cleaned ? 'Your Cova account and connector records were deleted.' : 'Account deleted. Browser storage cleanup could not be fully confirmed.', cleaned ? 'success' : 'warning');
+      const complete = cleaned && await journalDataRemoved;
+      announce(complete ? 'Your Cova account and connector records were deleted.' : 'Account deleted. Browser storage cleanup could not be fully confirmed.', complete ? 'success' : 'warning');
     }
   }
 
@@ -1363,17 +1475,20 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     if (!current()) { warn('The browser account changed. Reload before trying again.'); return failure; }
     await withDeleteConfirmation(demo, current, async () => {
       if (authSession.source === "local-preview") {
+        let journalDataRemoved: Promise<boolean> | undefined;
         const deviceCleanupConfirmed = await withSessionStore(() => {
           if (!current()) return null;
           abandonAuthSheet();
           const cleaned = tryPurgeCurrentAccountDeviceData();
+          journalDataRemoved = deleteDeviceJournalData(toImportPrincipalIdentity(authSession)).then(() => true, () => false);
           localStorage.removeItem(sessionStorageKey(AUTH_SESSION_KEY));
           localStorage.removeItem(sessionStorageKey(OAUTH_FIRM_KEY));
           clearActiveStorageIdentity();
           return cleaned;
         }).catch(() => false);
         if (deviceCleanupConfirmed === null) return;
-        announce(deviceCleanupConfirmed ? "Demo account data was removed from this device." : "Demo account closed. Browser storage cleanup could not be fully confirmed.", deviceCleanupConfirmed ? "success" : "warning");
+        const complete = deviceCleanupConfirmed && await journalDataRemoved;
+        announce(complete ? "Demo account data was removed from this device." : "Demo account closed. Browser storage cleanup could not be fully confirmed.", complete ? "success" : "warning");
         return;
       }
 
@@ -1555,7 +1670,11 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   }
 
   function getCurrentImportPrincipal(): ImportPrincipal | null {
-    if (!ledgerKeyNow() || !workspaceSync.canEditNow()) return null;
+    return workspaceSync.canEditNow() ? boundLedgerPrincipal() : null;
+  }
+
+  function boundLedgerPrincipal(): ImportPrincipal | null {
+    if (!ledgerKeyNow()) return null;
     const session = authSessionRef.current;
     const identity = toImportPrincipalIdentity(session);
     if (!identity || identity !== toImportPrincipalIdentity(authSession)) return null;
@@ -1566,28 +1685,30 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     };
   }
 
+  function workspaceIdentityCurrent() {
+    if (!dashboardPrincipal || searchLedgerOwnerRef.current !== dashboardPrincipal.identity
+      || !isImportPrincipalCurrent(dashboardPrincipal, boundLedgerPrincipal())
+      || providerSessionsBlockedRef.current || authCeremonyActiveRef.current
+      || pendingPolicyUserIdRef.current || passwordRecoveryUserIdRef.current) return false;
+    if (authSessionRef.current?.source !== 'supabase') return true;
+    try {
+      const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || 'null');
+      return activeProviderUserIdRef.current === dashboardPrincipal.identity
+        && providerSessionRef.current?.user.id === dashboardPrincipal.identity
+        && !!validatedAccessTokenRef.current
+        && validatedAccessTokenRef.current === providerSessionRef.current?.access_token
+        && saved?.userId === dashboardPrincipal.identity
+        && saved?.providerSessionId === getSupabaseAuthSessionId(providerSessionRef.current?.access_token || '');
+    } catch { return false; }
+  }
+
   const workspaceSearchSource = {
     askCovaEnabled,
     owner: searchLedgerOwnerRef.current,
     scopeKey: JSON.stringify(dashboardPrincipal),
     trades,
     names: accountNames,
-    isCurrent: () => {
-      if (!dashboardPrincipal || searchLedgerOwnerRef.current !== dashboardPrincipal.identity
-        || !isImportPrincipalCurrent(dashboardPrincipal, getCurrentImportPrincipal())
-        || providerSessionsBlockedRef.current || authCeremonyActiveRef.current
-        || pendingPolicyUserIdRef.current || passwordRecoveryUserIdRef.current) return false;
-      if (authSessionRef.current?.source !== 'supabase') return true;
-      try {
-        const saved = JSON.parse(localStorage.getItem(sessionStorageKey(AUTH_SESSION_KEY)) || 'null');
-        return activeProviderUserIdRef.current === dashboardPrincipal.identity
-          && providerSessionRef.current?.user.id === dashboardPrincipal.identity
-          && !!validatedAccessTokenRef.current
-          && validatedAccessTokenRef.current === providerSessionRef.current?.access_token
-          && saved?.userId === dashboardPrincipal.identity
-          && saved?.providerSessionId === getSupabaseAuthSessionId(providerSessionRef.current?.access_token || '');
-      } catch { return false; }
-    },
+    isCurrent: () => workspaceSync.canEditNow() && workspaceIdentityCurrent(),
   };
   const dashboardSelectionCurrent = historySelection.current.capture();
   const askScopeCurrent = () => window.location.hash === '#ask-cova' && dashboardSelectionCurrent() && reviewRange.current();
@@ -1597,13 +1718,121 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     return savedCurrent && askScopeCurrent() ? () => askScopeCurrent() && savedCurrent() : null;
   }
   const manualTradePrincipal = manualTradeAuth.current.capture(dashboardPrincipal);
+  // Distinguish a new visit to the same storage phase from the original grant.
+  const reviewEpoch = useMemo(() => ({}), [dashboardPrincipal?.identity, dashboardPrincipal?.authGeneration,
+    dashboardPrincipal?.identityGeneration, tradeAccount, workspaceSync.phase, workspaceSync.enabled, section]);
+  const liveReviewEpoch = useRef(reviewEpoch);
+  liveReviewEpoch.current = reviewEpoch;
+  const pickedReview = useRef<{id:string; epoch:object; editor?: TradeReviewAccess; paused?: (displayScopeCurrent?: () => boolean) => TradeReviewAccess | null} | null>(null);
+  const onReviewPage = section === 'dashboard' || section === 'journal';
+  if (!dashboardPrincipal || !onReviewPage) pickedReview.current = null;
+  function reviewFor(id: string, keepEditor = false): TradeReviewAccess | null {
+    if (!dashboardPrincipal || !onReviewPage || !workspaceSync.hasWorkspace ||
+        liveReviewEpoch.current !== reviewEpoch || !dashboardSelectionCurrent()) return null;
+    // Even an unavailable new pick retires callbacks for the previous trade.
+    if (pickedReview.current && pickedReview.current.id !== id) pickedReview.current = null;
+    if (!workspaceSync.allowEdit || !workspaceSync.canEditNow()) {
+      // Keep only an already-open, still owner/row-bound editor during background
+      // sync. Its write methods remain blocked by the live phase/epoch checks.
+      const picked = pickedReview.current;
+      return workspaceSync.enabled && ['saved','saving','error','review'].includes(workspaceSync.phase) && picked?.id === id
+        ? picked.paused?.(keepEditor && picked.editor?.mode === 'cloud' ? workspaceIdentityCurrent : undefined) ?? null : null;
+    }
+    const owner = dashboardPrincipal.identity;
+    const mode = workspaceSync.enabled ? (workspaceSync.phase === 'saved' ? 'cloud' : workspaceSync.phase === 'local' ? 'local' : null)
+      : workspaceSync.phase === 'disabled' ? 'local' : null;
+    const account = reviewTradeAccount(tradesRef.current, id, tradeAccountKey);
+    if (!mode || !account || (tradeAccount !== 'all' && tradeAccount !== account)) return null;
+    const provider = providerSessionRef.current;
+    const member = authSession?.source === 'supabase';
+    if (mode === 'cloud' && (!member || workspaceSync.owner !== owner || !provider)) return null;
+    if (!pickedReview.current || pickedReview.current.epoch !== reviewEpoch) pickedReview.current = {id,epoch:reviewEpoch};
+    const picked = pickedReview.current;
+    let previousLedger: string | null = null, storedAccount: string | null = null;
+    const attached = () => {
+      try {
+        if (window.location.hash !== `#${section}` || pickedReview.current !== picked || !dashboardSelectionCurrent() ||
+          identitySwitchGenerationRef.current !== dashboardPrincipal.identityGeneration ||
+          currentLedgerFields.current.tradeAccount !== tradeAccount || reviewTradeAccount(tradesRef.current,id,tradeAccountKey)!==account) return false;
+        const key = ledgerKeyNow();
+        if (!key) return false;
+        // Even before another tab's storage event, a removed row has no authority.
+        const raw = localStorage.getItem(key); if (!raw) return false;
+        if (raw !== previousLedger) {
+          const saved = JSON.parse(raw); storedAccount = reviewTradeAccount<Trade>(saved.trades,id,tradeAccountKey); previousLedger = raw;
+        }
+        if (storedAccount !== account) return false;
+        const browserOnly = localStorage.getItem('cova-workspace-mode-v2:'+encodeURIComponent(owner)) === 'local';
+        if (workspaceSync.enabled) return (mode === 'local') === browserOnly;
+        // A disabled cloud build must not silently redirect a known account copy.
+        return !member || browserOnly || !localStorage.getItem('cova-workspace-cache-v2:'+encodeURIComponent(owner));
+      } catch { return false; }
+    };
+    const providerCurrent = (displayOnly: boolean) => {
+      if (!member) return true;
+      try { return !!provider && (displayOnly ? getSessionOwner().owns(provider) : getSessionOwner().currentRevision(provider)); }
+      catch { return false; }
+    };
+    const grantAttached = () => workspaceIdentityCurrent() && providerCurrent(false) && attached();
+    const current = () => liveReviewEpoch.current === reviewEpoch && workspaceSync.canEditNow() && grantAttached();
+    // An open editor can remain visible without authorizing an operation.
+    const displayAttached = (scopeCurrent: () => boolean) => scopeCurrent() && providerCurrent(true) && attached();
+    const binding = JSON.stringify([dashboardPrincipal.authGeneration,dashboardPrincipal.identityGeneration,tradeAccount]);
+    const key = ledgerKeyNow();
+    if (!key) return null;
+    // Only the in-memory editor follows an installed login across token revisions.
+    // The capability key, epoch and synchronous write checks still rotate.
+    const login = member && provider ? getSessionOwner().loginOf(provider) : authSession?.signedInAt;
+    if (!login) return null;
+    const editorKey = JSON.stringify([mode, owner, login, dashboardPrincipal.identityGeneration, tradeAccount, account, id]);
+    if (!current()) {
+      // Publication precedes the auth subscriber. An unrelated render in between
+      // may retain only the same open editor, never issue a new action grant.
+      return keepEditor && member && picked.editor?.editorKey === editorKey && displayAttached(workspaceIdentityCurrent) ? picked.editor : null;
+    }
+    const withAssignment = (access: TradeReviewAccess): TradeReviewAccess => ({ ...access, editorKey,
+      assignSetup: (expected, name) => assignTradeSetup({ owner, key, account, id,
+        current: () => {
+          if (!current() || ledgerKeyNow() !== key) return false;
+          if (mode === 'local') return true;
+          // Do not queue an edit against a deleted, moved or unacknowledged trade.
+          const saved = readWorkspaceCache(owner)?.find(r => r.kind === 'trade' && r.recordId === id);
+          return !!saved && !saved.deletedAt && saved.accountId === account && saved.payload.id === id && saved.payload.setup === expected;
+        },
+        ledger: () => ({ trades: tradesRef.current, ...currentLedgerFields.current }),
+        publish: next => {
+          assignedLedger.current = { key, trades: next, ...currentLedgerFields.current };
+          tradesRef.current = next;
+          setTrades(next);
+        },
+      }, expected, name),
+    });
+    if (mode === 'local') {
+      const access = withAssignment(createTradeReviewAccess({owner,account,trade:id,mode,current,binding}));
+      if (keepEditor) picked.editor = access;
+      return access;
+    }
+    const row = readWorkspaceCache(owner)?.find(r=>r.kind==='trade' && r.recordId===id && !r.deletedAt);
+    if (!row || row.accountId!==account || row.payload.id!==id) return null;
+    const sessionId = getSupabaseAuthSessionId(provider!.access_token);
+    if (!sessionId) return null;
+    const access = withAssignment(createTradeReviewAccess({owner,account:row.accountId,trade:row.recordId,mode,current,binding,
+      cloud:{sessionId, verifiedToken:()=>providerSessionRef.current===provider && validatedAccessTokenRef.current===provider!.access_token ? provider!.access_token : null}}));
+    if (keepEditor) picked.editor = access;
+    picked.paused = scopeCurrent => (scopeCurrent ? displayAttached(scopeCurrent) : grantAttached()) ? access : null;
+    return access;
+  }
   const journalActions = {
+    reviewFor,
     accountStorage: workspaceSync.enabled && workspaceSync.phase !== "local",
     draftKey: dashboardPrincipal ? JSON.stringify([dashboardPrincipal.identity, tradeAccount]) : undefined,
     read: (date: string) => dashboardPrincipal && dashboardSelectionCurrent() && isImportPrincipalCurrent(dashboardPrincipal,getCurrentImportPrincipal()) ? readDailyJournal(dashboardPrincipal.identity,tradeAccount,date) : "",
     readEntry: (date: string) => dashboardPrincipal && dashboardSelectionCurrent() && isImportPrincipalCurrent(dashboardPrincipal,getCurrentImportPrincipal()) ? readDailyJournalEntry(dashboardPrincipal.identity,tradeAccount,date) : {note:"",tradeId:null},
     list: () => dashboardPrincipal && dashboardSelectionCurrent() && isImportPrincipalCurrent(dashboardPrincipal,getCurrentImportPrincipal()) ? listDailyJournalEntries(dashboardPrincipal.identity,tradeAccount) : [],
-    save: (date: string, note: string, tradeId?: string | null) => Boolean(dashboardPrincipal && dashboardSelectionCurrent() && isImportPrincipalCurrent(dashboardPrincipal,getCurrentImportPrincipal()) && canAttachJournalTrade(tradesRef.current,tradeAccount,tradeId) && saveDailyJournal(dashboardPrincipal.identity,tradeAccount,date,note,tradeId)),
+    save: (date: string, note: string, tradeId?: string | null, pickedAccount?: string) => Boolean(
+      dashboardPrincipal && dashboardSelectionCurrent() && isImportPrincipalCurrent(dashboardPrincipal,getCurrentImportPrincipal()) &&
+      canSaveJournalTrade(tradesRef.current,tradeAccount,ledgerKeyNow(),tradeId,pickedAccount) &&
+      saveDailyJournal(dashboardPrincipal.identity,tradeAccount,date,note,tradeId)),
   };
   function createManualAccount(name: string) {
     const principal = getCurrentImportPrincipal();
@@ -1623,18 +1852,54 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     const principal = getCurrentImportPrincipal();
     if (!isImportPrincipalCurrent(dashboardPrincipal, principal)) return null;
     const preview = prepareAccountRemoval(principal!.identity, key, tradesRef.current, [...new Set([...tradeAccounts, "local"])]);
-    return preview ? { ...preview, principal: principal! } : null;
+    if (!preview || !cleanupAccess() || hasPending(principal!.identity)) return null;
+    if (workspaceSync.enabled && workspaceSync.phase !== 'local') {
+      const revision = workspaceSync.removalRevision(), provider = providerSessionRef.current;
+      const sessionId = provider && getSupabaseAuthSessionId(provider.access_token);
+      if (revision === null || !sessionId || !workspaceIdentityCurrent() || !getSessionOwner().currentRevision(provider)) return null;
+      return { ...preview, principal: principal!, cloud: {revision,sessionId,
+        current: () => providerSessionRef.current === provider && getSessionOwner().currentRevision(provider)} };
+    }
+    if (authSessionRef.current?.source === 'supabase' && localStorage.getItem('cova-workspace-mode-v2:'+encodeURIComponent(principal!.identity)) !== 'local' && readWorkspaceCache(principal!.identity)) return null;
+    return { ...preview, principal: principal! };
   }
-  function removeTradingAccount(preview: AccountRemovalPreview) {
+  async function removeTradingAccount(preview: AccountRemovalPreview) {
     const principal = getCurrentImportPrincipal();
     if (!isImportPrincipalCurrent(preview.principal || null, principal)) return "Your account changed or storage is busy. Reopen Accounts after saving finishes.";
     if (!window.dispatchEvent(new Event('cova:before-account-change', { cancelable: true }))) return "Keep or discard your open draft first.";
-    const result = commitAccountRemoval(principal!.identity, preview, tradesRef.current, rules, tradeAccount);
-    if (result.error) return result.error;
-    historySelection.current.change();
-    window.dispatchEvent(new Event('cova:history-selection'));
-    tradesRef.current = result.trades; setTrades(result.trades); setTradeAccount(result.selection);
-    announce("Account history removed from Cova.", "success");
+    const owner = principal!.identity;
+    const commitLocal = () => {
+      const result = commitAccountRemoval(owner, preview, tradesRef.current, currentLedgerFields.current.rules, currentLedgerFields.current.tradeAccount);
+      if (result.error) return result.error;
+      historySelection.current.change(); window.dispatchEvent(new Event('cova:history-selection'));
+      tradesRef.current = result.trades; setTrades(result.trades); setTradeAccount(result.selection);
+
+      return null;
+    };
+    if (Boolean(preview.cloud) !== (workspaceSync.enabled && workspaceSync.phase !== 'local')) return 'Account storage changed. Reopen Accounts.';
+    if (preview.cloud) {
+      const {revision,sessionId,current: previewSessionCurrent} = preview.cloud, provider = providerSessionRef.current;
+      if (!provider) return 'Your session changed. Reopen Accounts.';
+      const current = () => previewSessionCurrent() && isImportPrincipalCurrent(preview.principal || null,boundLedgerPrincipal()) && workspaceIdentityCurrent() &&
+        providerSessionRef.current === provider && validatedAccessTokenRef.current === provider.access_token &&
+        getSupabaseAuthSessionId(provider.access_token) === sessionId && getSessionOwner().currentRevision(provider);
+      const unchanged = () => prepareAccountRemoval(owner,preview.account,tradesRef.current,[preview.account])?.fingerprint === preview.fingerprint;
+      const error = await workspaceSync.removeCloudAccount(owner,preview,revision,provider.access_token,current,unchanged,commitLocal);
+      if (error) return error;
+    } else {
+      const grant=cleanupAccess();if(!grant)return 'Your session changed. Reopen Accounts.';
+      const current=()=>grant.current() && workspaceSync.canEditNow() && deviceCleanupMode(owner);
+      try {
+        await withCleanupLock(owner,async()=>{
+          const p=await stageAccount(preview,grant.login,grant.key,current);
+          if(!current()){forgetCleanup(p);throw Error('Your storage mode changed.');}
+          const error=commitLocal();if(error){if(!localStorage.getItem('cova-account-removal-recovery-v1:'+encodeURIComponent(owner)))forgetCleanup(p);throw Error(error);}
+          advanceCleanup(p,'committed');await finishCleanup(p,current);
+        });
+      } catch(err){const message=err instanceof Error?err.message:cleanupFailed;if(grant.current())setCleanupWarning({owner,message});return message;}
+    }
+    setCleanupWarning(null);
+    announce(preview.cloud ? "Account history removed from your saved workspace and this device." : "Account history removed from this device only.", "success");
     return null;
   }
   function addManualTrade(draft: ManualTradeDraft, account: string) {
@@ -1661,24 +1926,43 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     if (!next) return false;
     const key = ledgerKeyNow(); if (!key) return false;
     try { localStorage.setItem(key,JSON.stringify({trades:next,rules,tradeAccount})); } catch { return false; }
-    tradesRef.current=next;setTrades(next);announce("Manual entry removed.","success");return true;
+    const deleted = tradesRef.current.find(t=>t.id===id);
+    tradesRef.current=next;setTrades(next);
+    if (deleted && dashboardPrincipal) void deleteLocalTradeReviews(dashboardPrincipal.identity,tradeAccountKey(deleted),id).catch(() => {
+      if (ledgerKeyNow()) announce('Trade removed, but device review cleanup failed. Clear this site’s storage to remove remaining device copies.', 'warning');
+    });
+    announce("Manual entry removed.","success");return true;
   }
 
-  function saveTradeNote(id: string, notes: string) {
-    const nextTrades = saveDashboardTradeNote(tradesRef.current, id, notes, dashboardPrincipal, getCurrentImportPrincipal());
-    if (!nextTrades) return false;
-    const key = ledgerKeyNow(); if (!key) return false;
-    const ledger = JSON.stringify({ trades: nextTrades, ...currentLedgerFields.current });
-    let persisted = false;
-    try { persisted = persistTradingLedger(key, ledger, () => ledgerKeyNow() === key) && localStorage.getItem(key) === ledger; } catch { /* Draft remains recoverable. */ }
-    if (!persisted) {
-      announce("Trade note not saved. Keep the draft and free browser storage.", "warning");
-      return false;
-    }
-    tradesRef.current = nextTrades;
-    setTrades(nextTrades);
-    announce("Trade note saved to this account on this browser.", "success");
-    return true;
+  // The dashboard captures this callback when the trade opens. Compare its
+  // complete ledger with storage under the same lock used for workspace changes.
+  async function saveTradeNote(id: string, notes: string, account: string, editorCurrent: () => boolean) {
+    const owner = dashboardPrincipal?.identity, key = ledgerKeyNow();
+    if (!owner || !key) return false;
+    try {
+      return await withCleanupLock(owner, async () => {
+        const current = () => editorCurrent() && ledgerKeyNow() === key && workspaceIdentityCurrent() &&
+          workspaceSync.canEditNow() && dashboardSelectionCurrent() && tradesRef.current === trades &&
+          currentLedgerFields.current.rules === rules && currentLedgerFields.current.tradeAccount === tradeAccount &&
+          !hasPending(owner) && localStorage.getItem(recoveryKeyFor(owner)) === null;
+        if (!current()) return false;
+        const raw = localStorage.getItem(key);
+        if (!raw) return false;
+        const saved = JSON.parse(raw);
+        if (JSON.stringify(saved.trades) !== JSON.stringify(trades) || JSON.stringify(saved.rules) !== JSON.stringify(rules) ||
+            saved.tradeAccount !== tradeAccount) return false;
+        const nextTrades = saveDashboardTradeNote(trades, id, notes, dashboardPrincipal, getCurrentImportPrincipal(), account);
+        if (!nextTrades) return false;
+        const ledger = JSON.stringify({ ...saved, trades: nextTrades });
+        if (!persistTradingLedger(key, ledger, () => current() && localStorage.getItem(key) === raw) ||
+            !current() || localStorage.getItem(key) !== ledger) return false;
+        assignedLedger.current = { key, trades: nextTrades, rules, tradeAccount };
+        tradesRef.current = nextTrades;
+        setTrades(nextTrades);
+        announce("Trade note saved to this account on this browser.", "success");
+        return true;
+      });
+    } catch { return false; } // Busy, unavailable or unreadable storage: keep the draft open.
   }
 
   function prepareImportCsv() {
@@ -1712,6 +1996,73 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     };
   }
 
+  async function replaceHistory(key:string,next:Trade[],nextRules:RiskRule[],account:string,publish:()=>void) {
+    const grant=cleanupAccess(), owner=dashboardPrincipal?.identity;
+    if(!owner || !grant)return false;
+    const browserMode=()=>localStorage.getItem('cova-workspace-mode-v2:'+encodeURIComponent(owner))==='local';
+    const saved=workspaceSync.enabled && workspaceSync.phase==='saved';
+    const current=()=>grant.current() && workspaceSync.canEditNow() && (workspaceSync.enabled
+      ? workspaceSync.owner===owner && (saved ? !browserMode() : workspaceSync.phase==='local' && browserMode())
+      : authSession?.source!=='supabase' || browserMode() || !readWorkspaceCache(owner));
+    try {
+      await withCleanupLock(owner,async()=>{
+        const recoveryKey=recoveryKeyFor(owner);
+        if(!current() || hasPending(owner) || localStorage.getItem(recoveryKey)!==null)throw Error('Reload to review the previous change before replacing history.');
+        const raw=localStorage.getItem(key), before:Trade[]=raw===null?tradesRef.current:JSON.parse(raw).trades;
+        if(!Array.isArray(before))throw Error('Could not verify the current trade history.');
+        const unchanged=()=>current() && localStorage.getItem(key)===raw;
+        const p=saved?null:await stageReplacement(owner,grant.login,before,next,unchanged);
+        const value=JSON.stringify({trades:next,rules:nextRules,tradeAccount:account,...(p && {cleanupCommit:p.id})});
+        let change: ReturnType<typeof replacementJournalChange> = null, undo: string | null = null;
+        try {
+          change=replacementJournalChange(owner,before,next);
+          // Reuse account removal's verified undo record and reload recovery.
+          // Never expose a replacement ledger with an old ID-only link.
+          if(change){
+            // Recovery runs in entry order: restore the ledger before its link.
+            const record=JSON.stringify({owner,entries:[{key,before:raw,after:value},change]});
+            if(!unchanged() || localStorage.getItem(change.key)!==change.before)throw Error();
+            localStorage.setItem(recoveryKey,record);
+            undo=record;
+            if(localStorage.getItem(recoveryKey)!==record || !unchanged() || localStorage.getItem(change.key)!==change.before)throw Error();
+            localStorage.setItem(change.key,change.after);
+          }
+          const journalReady=()=>!change || (localStorage.getItem(change.key)===change.after && localStorage.getItem(recoveryKey)===undo);
+          if(!persistTradingLedger(key,value,()=>unchanged() && journalReady()) || localStorage.getItem(key)!==value || !journalReady())throw Error();
+          if(change){
+            localStorage.removeItem(recoveryKey);
+            if(localStorage.getItem(recoveryKey)!==null)throw Error();
+          }
+        } catch {
+          if(undo && change && localStorage.getItem(recoveryKey)===undo){
+            // A denied key can stay unwritable. Don't rewrite it to roll back a
+            // write that never happened; only restore our own detached link.
+            if(unchanged()){
+              if(localStorage.getItem(change.key)===change.after)localStorage.setItem(change.key,change.before);
+              if(localStorage.getItem(change.key)===change.before)localStorage.removeItem(recoveryKey);
+            } else recoverAccountRemoval(owner);
+          }
+          if(p && localStorage.getItem(recoveryKey)===null)forgetCleanup(p);
+          throw Error('Trade history was not saved. Existing history is unchanged.');
+        }
+        if(p)advanceCleanup(p,'committed');
+        publish();
+        if(undo)window.dispatchEvent(new Event(WORKSPACE_LOCAL_EVENT));
+        if(p)await finishCleanup(p,current);
+      });
+      if(!grant.current())return false;
+      setCleanupWarning(null);return true;
+    } catch(err){
+      if(grant.current()){
+        const message=err instanceof Error?err.message:'Trade history was not saved.';
+        setStatus(message);announce(message,'warning');if(hasPending(owner))setCleanupWarning({owner,message});
+      }
+      return false;
+    }
+  }
+  type CsvReceipt={added:number;corrected:number;unchanged:number};
+  function importCsv(text:string,mode?:'merge'|'append',origin?:'csv'|'broker'):CsvReceipt|null;
+  function importCsv(text:string,mode?:ImportMode,origin?:'csv'|'broker'):CsvReceipt|null|Promise<CsvReceipt|null>;
   function importCsv(text: string, mode: ImportMode = "append", origin: "csv" | "broker" = "csv") {
     if (!isSignedIn) {
       openAuth("login");
@@ -1744,13 +2095,15 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     // Commit the ledger before optional provenance or any in-memory success state.
     const key = ledgerKeyNow();
     if (!key || !workspaceSync.canEditNow()) return null;
+    const publish=()=>{tradesRef.current=nextTrades;setTrades(nextTrades);};
+    if(mode==='replace')return replaceHistory(key,nextTrades,rules,nextAccount,publish).then(ok=>ok?completeImport():null);
     if (!persistTradingLedger(key, JSON.stringify({ trades: nextTrades, rules, tradeAccount: nextAccount }), () => ledgerKeyNow() === key)) {
       setStatus("Import was not saved: browser storage is full or unavailable. Existing trade history is unchanged.");
       announce("Import could not be saved. Free browser storage and try again.", "warning");
       return null;
     }
-    tradesRef.current = nextTrades;
-    setTrades(nextTrades);
+    publish();return completeImport();
+    function completeImport(){
     recordRecapIngestion(toImportPrincipalIdentity(authSessionRef.current), acceptedTrades, origin);
     selectTradeAccount(nextAccount);
     if (mode === "replace" && brokerStatus?.mode === "ephemeral") {
@@ -1767,6 +2120,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     announce(limited ? `Free preview imported ${acceptedTrades.length}/${imported.length} rows.` : mode === "merge" ? `History sync: ${resultLabel}.` : `${mode === "replace" ? "Trade history replaced" : "Trades imported"}: ${acceptedTrades.length} row${acceptedTrades.length === 1 ? "" : "s"}.`, limited ? "warning" : "success");
     go("dashboard");
     return receipt;
+    }
   }
 
 
@@ -1820,15 +2174,32 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
         {isProtectedSection(section) ? (
           isSignedIn ? (
             <WorkspaceShell setMobileMenuHost={setMobileMenuHost} closeMobileMenu={() => setMobileOpen(false)} searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
-              <WorkspaceSyncPanel sync={workspaceSync} />
+              <WorkspaceSyncPanel sync={workspaceSync} CompactStatus={CompactStatus} />
+              {cleanupOwner && cleanupWarning?.owner===cleanupOwner && <p role="alert" className="workspace-sync-panel">{cleanupWarning.message} <button type="button" className="button quiet" onClick={()=>location.reload()}>Reload this page</button></p>}
+              {cleanupOwner && (workspaceSync.error===earlierLogin || cleanupWarning?.owner===cleanupOwner && cleanupWarning.message===earlierLogin) &&
+                <button type="button" className="button quiet" onClick={()=>void reviewUnfinishedCleanup()}>Review unfinished cleanup</button>}
+              {cleanupOwner && workspaceSync.error===changedDeviceData && <button type="button" className="button quiet" onClick={()=>void keepChangedBrowserData()}>Keep changed browser data</button>}
               {workspaceSync.hasWorkspace && <div {...(!workspaceSync.allowEdit ? { inert: '' } as any : {})} aria-busy={!workspaceSync.allowEdit}>
               {section === "dashboard" && <Dashboard reviewRange={reviewRange} askCovaEnabled={askCovaEnabled} noteDraftOwner={dashboardPrincipal?.identity} key={`${authSession?.userId || authSession?.email}:${tradeAccount}`} analysis={analysis} rules={rules} go={go} accountControl={ <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} onSaveTradeNote={saveTradeNote} journalActions={journalActions} onConfirmManualNet={confirmManualNetRows} onAddManualTrade={addManualTrade} onDeleteManualTrade={deleteManualTrade} manualAccounts={[...new Set([...tradeAccounts,"local"])]} selectedAccount={tradeAccount} rithmicSyncAvailable={brokerStatus?.provider === "Rithmic" && brokerStatus.status === "imported"} />}
-              {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={() => { if (!ledgerKeyNow()) return; if (workspaceSync.enabled) { announce("Keep sample trades separate from your saved account workspace.", "info"); return; } const demoTrades = entitlements.plan === "free" ? sampleTrades.slice(0, entitlements.maxStoredTrades) : sampleTrades; tradesRef.current = demoTrades; setTrades(demoTrades); selectTradeAccount("local"); setRules(defaultRules); clearBrokerStatus(); window.dispatchEvent(new CustomEvent("cova:broker-status")); setStatus("Demo trades restored."); announce("Demo trades restored.", "success"); }} upgradeToPro={upgradeToPro} />}
+              <Suspense key={section} fallback={<p role="status">Opening workspace…</p>}>
+              {section === "journal" && <JournalPage key={journalActions.draftKey} trades={analysis.trades} actions={journalActions} accountControl={<div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} />}
+              {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={async () => {
+                const key = ledgerKeyNow(); if (!key) return;
+                if (workspaceSync.enabled) { announce("Keep sample trades separate from your saved account workspace.", "info"); return; }
+                const demoTrades = entitlements.plan === "free" ? sampleTrades.slice(0, entitlements.maxStoredTrades) : sampleTrades;
+                const complete=await replaceHistory(key,demoTrades,defaultRules,'local',()=>{
+                  tradesRef.current=demoTrades;setTrades(demoTrades);selectTradeAccount('local');setRules(defaultRules);
+                });
+                if(!complete)return;
+                clearBrokerStatus(); window.dispatchEvent(new CustomEvent("cova:broker-status"));
+                setStatus("Demo trades restored."); announce("Demo trades restored.", "success");
+              }} upgradeToPro={upgradeToPro} />}
               {section === "oauth" && <OAuthConnectPage firmId={oauthFirmId} onApprove={completeFirmOAuth} onCancel={cancelFirmOAuth} />}
               {section === "rules" && <RulesEngine analysis={analysis} entitlements={entitlements} rules={rules} setRules={next => { if (ledgerKeyNow() && workspaceSync.canEditNow()) setRules(next); }} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
               {section === "coach" && <Coach analysis={analysis} entitlements={entitlements} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
+              </Suspense>
               {section === "ask-cova" && (askCovaEnabled && authSession?.userId ? (
-                <section className="ask-cova-workspace" aria-label="Ask Cova workspace">
+                <section className="ask-cova-workspace" aria-label="Covee workspace">
                   <header className="workspace-page-title ask-cova-workspace-header">
                     <WorkspaceMenuButton />
                     <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>
@@ -1837,8 +2208,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
                       if (value === 'today' || value === 'week' || value === 'all') reviewRange.change(value);
                     }}><option value="today">Latest session</option><option value="week">Last 7 days</option><option value="all">All trades</option></select></label>
                   </header>
-                  <Suspense fallback={<p role="status">Loading Ask Cova…</p>}>
-                    <AskCova ownerId={authSession.userId} account={tradeAccount} accountLabel={accountDisplayName(tradeAccount, accountNames)}
+                  <Suspense fallback={<p role="status">Loading Covee…</p>}>
+                    <AskCova ownerId={authSession.userId} colorRepository={accountCoveeColors} account={tradeAccount} accountLabel={accountDisplayName(tradeAccount, accountNames)}
                       range={reviewRange.value} trades={analysis.trades} ready={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit}
                       authorityKey={workspaceSync.askCovaAuthorityKey} captureAuthority={captureAskScope}
                       interactionCurrent={askScopeCurrent} />
@@ -2045,7 +2416,7 @@ function ledgerAccessFor(session: AuthSession | null, installed: SupabaseSession
 function loadState(session: AuthSession | null, key: string | null): { trades: Trade[]; rules: RiskRule[]; tradeAccount?: string } | null {
   try {
     if (!key || !session) return null;
-    recoverAccountRemoval(toImportPrincipalIdentity(session));
+    if(!localStorage.getItem(cleanupKey(toImportPrincipalIdentity(session)))) recoverAccountRemoval(toImportPrincipalIdentity(session));
     const parsed = JSON.parse(localStorage.getItem(key) ?? "null");
     if (parsed?.trades && parsed?.rules) {
       return {

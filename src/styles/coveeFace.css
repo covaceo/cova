@@ -1,0 +1,51 @@
+/* One face follows the original v1 home and dock. The clear border lets it
+   borrow the same space as the old renderer without enlarging the wordmark. */
+.ask-travel-upright > .covee-face {
+  display:grid;place-items:center;width:100%;height:100%;
+}
+.ask-cova .covee-face svg {
+  display:block;width:88.5%;height:auto;overflow:visible;
+}
+.ask-cova[data-thread-active=false][data-orb-arriving=false] .covee-face svg {
+  width:clamp(56px,62%,96px);
+}
+.covee-face :is(.covee-expression,.covee-lids,.covee-grin) {transform-origin:27px 25.58px;transform-box:view-box;}
+.covee-face .covee-lids rect {transform-box:fill-box;transform-origin:center;}
+.covee-face .covee-grin {opacity:0;}
+/* Aim, expression and blinking use independent groups, so looking around
+   never cancels a blink, a wink or a response to a new message. */
+@media (prefers-reduced-motion:no-preference) {
+  .covee-face .covee-lids {animation:covee-blink 10.6s linear infinite;}
+  .covee-face svg:is([data-wink],[data-thanks]) .covee-lids rect:last-child {animation:covee-wink .56s ease-in-out;}
+  .covee-face svg[data-writing] .covee-expression {animation:covee-attentive .68s ease-out both;}
+  .covee-face[data-orb-state='pending'] .covee-expression {animation:covee-focus 1.85s ease-in-out infinite;}
+  .covee-face[data-orb-state='pending'] rect:first-child {animation:covee-curious 1.85s ease-in-out infinite;}
+  .covee-face svg[data-cheer] .covee-grin {animation:covee-smile .85s ease-out;}
+  .covee-face svg[data-cheer] .covee-lids {animation:covee-squint .85s ease-out;}
+  .covee-face:is([data-orb-state='needs-input'],[data-orb-state='error']) .covee-expression {animation:covee-pause .74s ease-out both;}
+  .covee-face:is([data-orb-state='needs-input'],[data-orb-state='error']) rect:first-child {transform:translateY(-1px) scaleY(.77);}
+}
+@keyframes covee-blink {
+  0%,21%,23%,55%,57%,59%,61%,93%,95%,100% {transform:scaleY(1)}
+  22%,56%,60%,94% {transform:scaleY(.1)}
+}
+@keyframes covee-wink {
+  0%,100% {transform:scaleY(1)} 16% {transform:scaleY(1.08)}
+  37%,64% {transform:translateY(1.5px) scaleX(1.3) scaleY(.16) rotate(-5deg)}
+}
+@keyframes covee-attentive {
+  0%,100% {transform:none} 23% {transform:scale(1.04,1.21)} 61% {transform:translateY(.7px) scaleY(1.06)}
+}
+@keyframes covee-focus {
+  0%,100% {transform:none} 26%,47% {transform:scaleY(.72)} 72% {transform:translateY(-.7px) scaleY(1.08)}
+}
+@keyframes covee-curious { 0%,65%,100% {transform:none} 30%,50% {transform:translateY(-2px) scaleY(1.31)} }
+@keyframes covee-smile {0%,9%,79%,100% {opacity:0;transform:scaleY(.1)} 15%,65% {opacity:1;transform:scaleY(1)}}
+@keyframes covee-squint {0%,100% {opacity:1;transform:none} 11%,75% {opacity:0;transform:scaleY(.05)}}
+@keyframes covee-pause {0% {transform:none} 18% {transform:scaleY(1.17)} 46% {transform:scaleY(.52)} 100% {transform:rotate(-6deg) scaleY(.9)}}
+@media (forced-colors:active) {
+  .covee-face svg,.covee-face svg * {forced-color-adjust:none;}
+  .covee-face svg > path {fill:CanvasText;}
+  .covee-face rect {fill:Canvas;}
+  .covee-face .covee-grin {stroke:Canvas;}
+}

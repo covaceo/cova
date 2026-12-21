@@ -1,0 +1,7 @@
+.ask-travel-plane { position:absolute; inset:0; z-index:3; pointer-events:none; }
+.ask-travel-body { position:absolute; left:0; top:0; aspect-ratio:1; }
+.ask-travel-defs { position:absolute; width:0; height:0; pointer-events:none; }
+.ask-travel-material, .ask-travel-upright { width:100%; height:100%; }
+.ask-travel-upright { transform:rotate(var(--ask-travel-counter, 0rad)); }
+.ask-cova[data-ask-cova] .ask-travel-body .cova-glass-orb { width:100%; height:100%; margin:0; }
+.ask-travel-body .cova-glass-orb::after { content:none; }

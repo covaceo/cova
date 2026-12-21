@@ -12,8 +12,9 @@ test('Risk Desk offers a compact usable journal, Add trade and only wins/losses 
  assert.match(html, /Attach trade/);
  assert.match(html, /oa-discipline/);
  assert.doesNotMatch(html, /astra-score-ring|astra-evidence-details|astra-review-details|Manage source/);
- assert.match(html, /Review details/);
- assert.match(html, /class="astra-trade-actions"><button[^>]*astra-add-trade[^>]*>Add trade<\/button><button[^>]*astra-import-action/, 'Add trade directly precedes Import in one nonwrapping action group');
+ assert.match(html, />View report /);
+ assert.doesNotMatch(html,/Review details/);
+ assert.match(html, /class="astra-trade-actions"><button[^>]*astra-add-trade[^>]*><svg[^>]*aria-hidden="true"[^>]*>[^]*?<\/svg>Add trade<\/button><button[^>]*astra-import-action/, 'Add trade directly precedes Import in one nonwrapping action group');
 });
 
 test('Tradovate wins and losses omit the standalone before-fees label',()=>{
@@ -41,9 +42,10 @@ test('compact Cova score omits the duplicate history-import prompt but keeps rev
  const analysis=analyze([{...sampleTrades[0],id:'thin-history',pnl:100,manual:{accountKey:'local',currency:'USD',pnlBasis:'reported_net'}}],[]);
  assert.equal(getDashboardSummaryAction(analysis).target,'import','fixture exercises the retired add-more-trades prompt');
  const html=renderToStaticMarkup(React.createElement(OaDisciplineReview,{analysis,go:()=>{}}));
- assert.match(html,/<h2[^>]*>Cova score<\/h2>/);
+ assert.match(html,/<h2[^>]*>(?:<svg[^]*?<\/svg>)?Cova Score<\/h2>/);
  assert.doesNotMatch(html,/Add more trades|Add trade history|Discipline review/);
- assert.equal((html.match(/>Cova score</g)||[]).length,1,'Score label is not duplicated');
- assert.match(html,/Review details/);
+ assert.equal((html.match(/>Cova Score</g)||[]).length,1,'Score label is not duplicated');
+ assert.match(html,/>View report /);
+ assert.doesNotMatch(html,/Review details/);
  assert.match(html,new RegExp('Cova Score '+analysis.score+' out of 100'));
 });

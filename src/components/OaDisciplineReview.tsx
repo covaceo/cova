@@ -1,3 +1,5 @@
+import {ChevronLeft,ChevronRight,ShieldCheck,Sparkles,ChartPie} from 'lucide-react';
+import {covaScoreReading,covaScoreTopics} from '../lib/covaScorePresentation';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, X } from 'lucide-react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -9,12 +11,29 @@ import '../styles/scoreReview.css';
 
 type Analysis = ReturnType<typeof analyze>;
 export function OaDisciplineReview({ analysis, go }: { analysis: Analysis; go: (target: DashboardReviewTarget) => void }) {
+  const [report,setReport]=useState(false);
+  const [topic,choose]=useState(0);
+  const reading=covaScoreReading(analysis.score),topics=covaScoreTopics(analysis),order=[4,3,2,1,0,5],factor=topics[order[topic]];
   const [details, setDetails] = useState(false);
   const action = getDashboardSummaryAction(analysis);
   const warnings = getActionableReviewCount(analysis);
   return <section id="cova-score" className="astra-panel astra-discipline oa-discipline" aria-labelledby="astra-discipline-title">
+    {!report?<>
+    <div className="cm-score-head"><h2 id="astra-discipline-title"><Sparkles aria-hidden="true"/>Cova Score</h2><button type="button" onClick={()=>setReport(true)}>{warnings>0&&<span className="qd-warning">{warnings} {warnings===1?"warning":"warnings"}</span>}View report <ArrowUpRight/></button></div>
+    <div className="cm-dial" role="img" aria-label={`${reading.label}, all account history`} title="Based on all account history">
+      <svg viewBox="0 0 280 174" aria-hidden="true">
+        {Array.from({length:80},(_,i)=>{
+          const lit=analysis.score!=null&&(i+.5)*100/80<=analysis.score;
+          return <line key={i} style={{"--tick":i} as import("react").CSSProperties} x1="22" x2="52" y1="140" y2="140" transform={`rotate(${i*180/79} 140 140)`} strokeWidth="3.45" strokeLinecap="round" stroke={lit?`hsl(${221-i*.46} 99% ${57+i*.18}%)`:'#32363e'}/>})}
+        <text x="22" y="163">0</text><text x="258" y="163">100</text>
+      </svg><div><strong>{reading.value}</strong><span>{analysis.score==null?'Unavailable':'out of 100'}</span></div>
+    </div>
+    <div className="cm-factor"><span data-tone={factor.tone}><ShieldCheck/></span><div key={topic} aria-live="polite"><b>{factor.name}</b><p title={factor.detail}>{factor.detail.replace(/^Recorded size per row stayed at or below (\d+) contracts?\.$/, 'Within the $1-contract limit.')}</p></div>
+      <button type="button" aria-label="Previous factor" onClick={()=>choose((topic+order.length-1)%order.length)}><ChevronLeft/></button><button type="button" aria-label="Next factor" onClick={()=>choose((topic+1)%order.length)}><ChevronRight/></button></div>
+    </>:<><button type="button" className="cm-return" onClick={()=>setReport(false)}><ChartPie/> Back to score</button>
     <FractureScore analysis={analysis} />
     <div className="oa-discipline-actions"><span className="fx-warning-count">{warnings ? `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}` : 'No warnings'}</span>{action.target !== 'import' && <button className="dashboard-summary-primary oa-review-pill" type="button" onClick={() => go(action.target)}><small>{action.label}</small><ArrowUpRight aria-hidden="true" /></button>}<button className="oa-review-details-button" type="button" onClick={() => setDetails(true)}>Review details</button></div>
+    </>}
     {details && <DisciplineDetails analysis={analysis} onClose={() => setDetails(false)} go={go} />}
   </section>;
 }

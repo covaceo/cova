@@ -37,7 +37,7 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
   const [width, setWidth] = useState(680);
   // Keep the approved plot's type and padding proportions at its *card* width;
   // geometry stays continuous on resize, with no viewport/snapshot lookup.
-  const chart = useMemo(() => buildEquityGeometry(points, desk ? width / (width < 420 ? .9 : .875) : width, compact), [points, width, compact, desk]);
+  const chart = useMemo(() => buildEquityGeometry(points, desk ? width / (width < 420 ? .9 : .875) : width, compact, desk && compact ? Math.min(312,Math.max(203,Math.round(width*.245+42))) : undefined), [points, width, compact, desk]);
   useEffect(() => {
     if (!svgRef.current || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(entries => {
@@ -127,7 +127,19 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
   const observationName = matchedRows ? 'Row' : grouped ? 'Close' : 'Trade';
   const baseline = active?.label==='Start';
   const showObservationLabels = dailyNet && chart.points.length > 1 && (chart.width - chart.left - chart.right) / (chart.points.length - 1) >= 85;
-  const dateIndices = showObservationLabels ? chart.points.map((_, index) => index) : [...new Set(chart.points.length <= 2 ? [0, chart.points.length - 1] : [dailyNet ? 0 : 1, Math.floor((chart.points.length - 1) / 2), chart.points.length - 1])];
+  const fallbackIndices = showObservationLabels ? chart.points.map((_, index) => index) : [...new Set(chart.points.length <= 2 ? [0, chart.points.length - 1] : [dailyNet ? 0 : 1, Math.floor((chart.points.length - 1) / 2), chart.points.length - 1])];
+  const dateIndices=(()=>{
+    if(dailyNet||!desk||chart.points.length<3) return fallbackIndices;
+    const dates=chart.points.map((point,i)=>i>0&&point.label!==chart.points[i-1].label?i:-1).filter(i=>i>=0);
+    if(dates.length<2) return dates.length?dates:fallbackIndices;
+    const last=dates[dates.length-1];
+    const out=[dates[0]];let edge=chart.left+95;
+    for(const i of dates.slice(1,-1)){
+      const x=chart.points[i].x;
+      if(x>=edge&&x<chart.width-chart.right-105){out.push(i);edge=x+85}
+    }
+    return [...out,last];
+  })();
 
   function pointIndex(event: PointerEvent<SVGSVGElement> | MouseEvent<SVGSVGElement>) {
     const svg = event.currentTarget;
@@ -200,7 +212,7 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
           {historyTone === "split" ? <><stop offset="0" stopColor="#52c79a" stopOpacity=".21" /><stop offset={boundary} stopColor="#52c79a" stopOpacity=".025" /><stop offset={boundary} stopColor="#e57c89" stopOpacity=".025" /><stop offset="1" stopColor="#e57c89" stopOpacity=".21" /></> : <><stop offset="0" stopColor={historicalAccent} stopOpacity={historyTone === "loss" ? ".025" : ".21"} /><stop offset="1" stopColor={historicalAccent} stopOpacity={historyTone === "loss" ? ".21" : "0"} /></>}
         </linearGradient>
       </defs>
-      {chart.ticks.map((tick, index) => <g key={index}><line x1={chart.left} x2={chart.width - chart.right} y1={tick.y} y2={tick.y} className="astra-chart-grid" /><text x={compact ? chart.left - 12 : chart.width - chart.right + 12} textAnchor={compact ? 'end' : undefined} y={tick.y + (compact ? 5 : 3)}>{tickMoney(tick.value)}</text></g>)}
+      {chart.ticks.map((tick, index) => <g key={index}><line x1={chart.left} x2={chart.width - chart.right} y1={tick.y} y2={tick.y} className="astra-chart-grid" /><text x={compact ? chart.left - 12 : chart.width - chart.right + 12} textAnchor={compact ? 'end' : undefined} y={tick.y + (compact ? 5 : 3)}>{desk ? tickMoney(tick.value).replace(/\.00$/, '') : tickMoney(tick.value)}</text></g>)}
       {compact ? <line className="astra-chart-axis" x1={chart.left} x2={chart.left} y1={chart.top} y2={chart.height - chart.bottom} /> : [0, .25, .5, .75, 1].map(fraction => <line key={fraction} x1={chart.left + fraction * (chart.width - chart.left - chart.right)} x2={chart.left + fraction * (chart.width - chart.left - chart.right)} y1={chart.top} y2={chart.height - chart.bottom} className="astra-chart-vertical" />)}
       {chart.min < 0 && <line x1={chart.left} x2={chart.width - chart.right} y1={chart.zeroY} y2={chart.zeroY} className="astra-chart-zero" />}
       {companions.map(s=><g className={`desk-series desk-series-${s.key}`} aria-hidden="true" pointerEvents="none" key={s.key}>

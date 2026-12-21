@@ -54,18 +54,18 @@ function failureMessage(status: number, data: unknown): string | undefined {
     scope_required: [[422], 'This question needs a different saved-data range. Choose the account and range yourself, then send it again.'],
     context_changed: [[409], 'Your saved account data changed. Let it finish syncing, then ask again.'],
     request_in_progress: [[429], "The previous request hasn't cleared yet. Wait a moment, then try again."],
-    duplicate_request: [[429], 'Ask Cova has already received this request. Ask a new question to continue.'],
-    daily_limit: [[429], "You've reached Ask Cova's daily question limit. Your data is unchanged."],
-    budget_exhausted: [[429], "Ask Cova has reached its usage limit and can't answer right now. Your data is unchanged."],
+    duplicate_request: [[429], 'Covee has already received this request. Ask a new question to continue.'],
+    daily_limit: [[429], "You've reached Covee's daily question limit. Your data is unchanged."],
+    budget_exhausted: [[429], "Covee has reached its usage limit and can't answer right now. Your data is unchanged."],
     rate_limited: [[429], 'Too many questions in a short time. Wait a moment before asking Cova again.'],
-    budget_unavailable: [[503], "Ask Cova can't check its availability right now. Your data is unchanged."],
+    budget_unavailable: [[503], "Covee can't check its availability right now. Your data is unchanged."],
   };
   const match = Object.prototype.hasOwnProperty.call(messages, value.error) ? messages[value.error] : undefined;
   return match?.[0].includes(status) ? match[1] : undefined;
 }
 /** Called only by deliberate Send/retry, never mount/background effects. */
 export async function requestAskCovaQuery(input: AskCovaQueryRequest, callerSignal: AbortSignal,
-  transport: typeof fetch = authorizedTransport(input.owner, { boundedSession: true }), current: () => boolean = () => askCovaAccessCurrent(input.owner),
+  providedTransport: typeof fetch | undefined = undefined, current: () => boolean = () => askCovaAccessCurrent(input.owner),
   sharedDeadline?: number) {
   const deadline = new AbortController(), signal = AbortSignal.any([callerSignal, deadline.signal]);
   // The UI may share its post-capture deadline, never extend this client's cap.
@@ -73,11 +73,12 @@ export async function requestAskCovaQuery(input: AskCovaQueryRequest, callerSign
   const end = sharedDeadline === undefined ? start + ASK_COVA_QUERY_TIMEOUT_MS :
     Math.min(start + ASK_COVA_QUERY_TIMEOUT_MS, Number.isFinite(sharedDeadline) ? sharedDeadline : start);
   const timer = setTimeout(() => deadline.abort(), Math.max(0, end - start));
-  const check = () => {
+  const transport = providedTransport ?? authorizedTransport(input.owner, { boundedSession: true, beforeDispatch: check });
+  function check() {
     if (performance.now() >= end) deadline.abort();
     signal.throwIfAborted();
     if (!current() || !askCovaTransportCurrent(transport, input.owner)) throw Error('Authority changed');
-  };
+  }
   try {
     check();
     const conversation = parseAskCovaConversation(input.conversation);

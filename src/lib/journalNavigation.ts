@@ -1,5 +1,5 @@
 import { readWorkspaceAux } from './workspaceAux';
-import { readDailyJournalEntry } from './dailyJournal';
+import { normalizeDailyEntry } from './dailyJournal';
 import { validJournalDate } from './manualTrades';
 
 /** Read-only index of the existing owner/account journal, never a second store. */
@@ -10,7 +10,7 @@ export function listDailyJournalEntries(owner: string, account: string) {
     const notes = aux ? aux.notes[account] : JSON.parse(localStorage.getItem(`cova-daily-journal-v1:${encodeURIComponent(account)}:${encodeURIComponent(owner.trim().toLowerCase())}`) || '{}');
     if (!notes || typeof notes !== 'object' || Array.isArray(notes)) return [];
     return Object.keys(notes).filter(validJournalDate).sort().reverse()
-      .map(date => ({ date, ...readDailyJournalEntry(owner, account, date) }))
+      .map(date => ({ date, ...normalizeDailyEntry(notes[date]) }))
       .filter(entry => entry.note.trim() || entry.tradeId);
   } catch { return []; }
 }

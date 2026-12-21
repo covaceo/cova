@@ -14,16 +14,16 @@ const file = resolve(out, 'client.mjs');
 writeFileSync(file, built.output[0].code);
 const { requestAskCova, createAskCovaTransport } = await import(pathToFileURL(file));
 const input = { owner: '11111111-1111-4111-8111-111111111111', account: 'local', range: 'all', question: 'review_results', contextDigest: 'a'.repeat(64), requestId: '22222222-2222-4222-8222-222222222222' };
-const fallback429 = 'Ask Cova has reached its limit for now. Your trades are still here.';
+const fallback429 = 'Covee has reached its limit for now. Your trades are still here.';
 const fallback = "I couldn't check that answer. Your trades are unchanged. Try again when you're ready.";
 const sessionChanged = 'Your session changed. Sign in again to ask Cova.';
 const cases = [
   [429, 'rate_limited', 'Too many questions in a short time. Wait a moment before asking Cova again.'],
   [429, 'request_in_progress', "The previous request hasn't cleared yet. Wait a moment, then try again."],
-  [429, 'duplicate_request', 'Ask Cova has already received this request. Ask a new question to continue.'],
-  [429, 'daily_limit', "You've reached Ask Cova's daily question limit. Your trades are unchanged."],
-  [429, 'budget_exhausted', "Ask Cova has reached its usage limit and can't answer right now. Your trades are unchanged."],
-  [503, 'budget_unavailable', "Ask Cova can't check its availability right now. Your trades are unchanged."],
+  [429, 'duplicate_request', 'Covee has already received this request. Ask a new question to continue.'],
+  [429, 'daily_limit', "You've reached Covee's daily question limit. Your trades are unchanged."],
+  [429, 'budget_exhausted', "Covee has reached its usage limit and can't answer right now. Your trades are unchanged."],
+  [503, 'budget_unavailable', "Covee can't check its availability right now. Your trades are unchanged."],
 ];
 const body = error => JSON.stringify({ status: 'unavailable', error });
 async function request(response, { signal = new AbortController().signal, current = () => true } = {}) {
@@ -70,9 +70,9 @@ test('reason codes must match their HTTP status', async () => {
 test('auth and other HTTP messages cannot be overridden by hostile reason codes', async () => {
   const messages = [
     [401, sessionChanged],
-    [403, 'Ask Cova needs saved account storage and an active session.'],
+    [403, 'Covee needs saved account storage and an active session.'],
     [409, 'Your saved trades changed. Let them finish syncing, then ask again.'],
-    [404, 'Ask Cova is not available yet.'], [500, fallback],
+    [404, 'Covee is not available yet.'], [500, fallback],
   ];
   for (const [status, message] of messages) for (const [, reason] of cases) {
     let reads = 0, canceled = false;
