@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export const sections = ["overview", "features", "pricing", "resources", "community", "privacy", "terms", "security", "disclosures", "dashboard", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const;
-const protectedSections = ["dashboard", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const satisfies readonly Section[];
+export const sections = ["overview", "features", "pricing", "resources", "community", "privacy", "terms", "security", "disclosures", "dashboard", "journal", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const;
+const protectedSections = ["dashboard", "journal", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const satisfies readonly Section[];
 export type Section = (typeof sections)[number];
 export function isWorkspaceNavActive(section: Section, itemId: Section) {
   return section === itemId || (section === "oauth" && itemId === "import");
@@ -36,8 +36,67 @@ function readHashSection(): HashSection {
   return { section: "overview", documentAnchor: null };
 }
 
+const positionKey = "__covaRoutePosition";
+type HistoryPosition = { chain: "browser" | number; index: number };
+
+export function historyPosition(): HistoryPosition | null {
+  const index = (window as Window & { navigation?: { currentEntry?: { index: number } } }).navigation?.currentEntry?.index;
+  if (index != null && index >= 0) return { chain: "browser", index };
+  const marker = window.history.state?.[positionKey];
+  return Number.isFinite(marker?.chain) && Number.isSafeInteger(marker.index) && marker.index >= 0 ? marker : null;
+}
+
+function pushSection(next: Section) {
+  const current = historyPosition();
+  let nextState = null;
+  if (current?.chain !== "browser") {
+    // Only compare offsets within a contiguous run of router pushes. An unmarked
+    // entry (for example a direct hash change) starts a new run, not a guessed offset.
+    const position = current ?? { chain: Math.random(), index: 0 };
+    const state = window.history.state;
+    if (!current && (state == null || Object.getPrototypeOf(state) === Object.prototype)) {
+      window.history.replaceState({ ...state, [positionKey]: position }, "");
+    }
+    nextState = { [positionKey]: { chain: position.chain, index: position.index + 1 } };
+  }
+  window.history.pushState(nextState, "", `#${next}`);
+}
+
 export function useHashSection(): [Section, (section: Section) => void] {
   const [section, setSectionState] = useState<Section>(() => readHashSection().section);
+  // A daily draft and a trade dialog can coexist. Restore at most once per
+  // traversal, even when the browser sends both popstate and hashchange.
+  useLayoutEffect(() => {
+    if (section !== 'dashboard' && section !== 'journal') return;
+    const start = location.hash;
+    let state = history.state, original = historyPosition();
+    let restoring = false, leaving = false;
+    const onNavigate = (event: Event) => {
+      if (location.hash === start) {
+        state = history.state;
+        original = historyPosition();
+        restoring = false;
+        leaving = false;
+        return;
+      }
+      if (leaving) return;
+      if (restoring) { event.preventDefault(); return; }
+      if (window.dispatchEvent(new Event('cova:before-history-leave', {cancelable:true}))) {
+        leaving = true;
+        return;
+      }
+      event.preventDefault();
+      const current = historyPosition();
+      if (original && current && current.chain === original.chain && current.index !== original.index) {
+        restoring = true;
+        history.go(original.index - current.index);
+      } else {
+        history.pushState(state, '', start);
+      }
+    };
+    window.addEventListener('cova:history-navigation', onNavigate);
+    return () => window.removeEventListener('cova:history-navigation', onNavigate);
+  }, [section]);
   const scrollFrame = useRef<number | null>(null);
   const scheduleScroll = (action: () => void) => {
     if (scrollFrame.current !== null) window.cancelAnimationFrame(scrollFrame.current);
@@ -87,7 +146,7 @@ export function useHashSection(): [Section, (section: Section) => void] {
       scrollToTop();
       return;
     }
-    window.history.pushState(null, "", `#${next}`);
+    pushSection(next);
     setSectionState(next);
     scrollToTop();
   };

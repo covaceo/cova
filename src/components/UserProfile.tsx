@@ -1,3 +1,4 @@
+import { WalletCards } from "lucide-react";
 import { BillingPanel, useBilling } from "./Billing";
 import { CreditCard, ArrowUpRight, Camera, ChevronDown, Link2, LogOut, Settings, ShieldCheck, UserRound, UserRoundPen, X } from "lucide-react";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -86,7 +87,7 @@ export async function prepareProfilePhoto(file: File) {
   } finally { image.close(); }
 }
 type DeleteAccountAction = () => void | Promise<string | void>;
-export function ProfileMenu({ signOut, deleteAccount, manageAccounts, mobile = false, email = "" }: { signOut: () => void; deleteAccount: DeleteAccountAction; manageAccounts?: () => void; mobile?: boolean; email?: string }) {
+export function ProfileMenu({ top=false, signOut, deleteAccount, manageAccounts, mobile = false, email = "" }: { top?:boolean; signOut: () => void; deleteAccount: DeleteAccountAction; manageAccounts?: () => void; mobile?: boolean; email?: string }) {
   const profile = useContext(ProfileContext);
   const [open, setOpen] = useState(false);
   const [dialog, setDialog] = useState<"edit" | "settings" | null>(null);
@@ -99,16 +100,19 @@ export function ProfileMenu({ signOut, deleteAccount, manageAccounts, mobile = f
     // On mobile the popup is in flow. Closing on pointerdown would move the
     // following account actions before their click can reach the pressed button.
     const dismiss = (event: MouseEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    const escape=(event:KeyboardEvent)=>{if(top&&event.key==='Escape'){setOpen(false);trigger.current?.focus({preventScroll:true})}};
+    const blur=(e:FocusEvent)=>{if(top&&!root.current?.contains(e.target as Node))setOpen(false)};
+    document.addEventListener('keydown',escape);document.addEventListener('focusin',blur);
     const outsideEvent = mobile ? "click" : "pointerdown";
     document.addEventListener(outsideEvent, dismiss);
-    return () => document.removeEventListener(outsideEvent, dismiss);
-  }, [open, mobile]);
+    return () => {document.removeEventListener(outsideEvent, dismiss);document.removeEventListener('keydown',escape);document.removeEventListener('focusin',blur)};
+  }, [open, mobile,top]);
   const name = profile.profile ? `@${profile.profile.username}` : profile.loading ? "Loading profile…" : "Set username";
   return <div className={`cova-profile ${mobile ? "cova-profile-mobile" : ""}`} ref={root}>
     <button type="button" ref={trigger} className="cova-profile-trigger" aria-label="Profile menu" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(value => !value)} onKeyDown={event => {
       if (event.key === "Escape") setOpen(false);
       if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setOpen(true); requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()); }
-    }}><Avatar data={profile.profile?.avatar_data || null} /><span>{name}</span><ChevronDown aria-hidden="true" /></button>
+    }}>{top&&!profile.profile?.avatar_data?<span className="cm-initials" aria-hidden="true">{profile.profile?.username?.slice(0,2).toUpperCase()||'•'}</span>:<Avatar data={profile.profile?.avatar_data || null} />}{!top&&<span>{name}</span>}<ChevronDown aria-hidden="true" /></button>
     <div className="cova-profile-popup" role="menu" aria-label="Profile actions" hidden={!open} onKeyDown={event => {
       if (event.key === "Escape") { setOpen(false); trigger.current?.focus(); }
       if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
@@ -118,8 +122,10 @@ export function ProfileMenu({ signOut, deleteAccount, manageAccounts, mobile = f
         items[next]?.focus();
       }
     }}>
+      {top&&<div className="cm-menu-label">{name} · Cova</div>}
       <button type="button" role="menuitem" onClick={() => { setOpen(false); setNotice(""); setDialog("edit"); }}><UserRoundPen aria-hidden="true" />Edit profile</button>
       <button type="button" role="menuitem" onClick={() => { setOpen(false); setDialog("settings"); }}><Settings aria-hidden="true" />Settings</button>
+      {top&&manageAccounts&&<button type="button" role="menuitem" onClick={()=>{setOpen(false);manageAccounts()}}><WalletCards aria-hidden="true"/>Accounts</button>}
       <div className="cova-profile-menu-divider" role="separator" />
       <button type="button" role="menuitem" aria-label="Sign out" onClick={() => { setOpen(false); signOut(); }}><LogOut aria-hidden="true" />Sign out</button>
     </div>

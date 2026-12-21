@@ -1,0 +1,61 @@
+.ask-cova .ask-recent-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0 2px;
+}
+.ask-cova .ask-recent-open { min-width: 0; }
+.ask-cova .ask-recent-row :is(.ask-recent-delete, .ask-recent-edit) {
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+.ask-cova .ask-recent-row :is(.ask-recent-delete, .ask-recent-edit) svg {
+  width: 15px;
+  height: 15px;
+  opacity: var(--recent-icon-opacity, .74);
+  color: var(--ask-muted);
+}
+.ask-cova .ask-recent-row .ask-recent-delete svg { color: #eb9999; }
+/* Reveal only the glyph. All three hit areas keep their geometry and tab order. */
+@media (hover: hover) and (pointer: fine) {
+  .ask-inbox-history { --recent-icon-opacity: 0; }
+  .ask-inbox-history:not([data-recent-keyboard]) .ask-recent-row:hover,
+  .ask-inbox-history[data-recent-keyboard] .ask-recent-row:focus-within { --recent-icon-opacity: .74; }
+}
+.ask-cova .ask-recent-editor {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  padding: 4px 6px 8px;
+}
+.ask-cova .ask-recent-editor input {
+  width: 100%; min-width: 0; height: 36px; padding: 4px 8px;
+  font: inherit; color: var(--ask-ink); background: #17181c;
+  border: 1px solid #484c56; border-radius: 6px;
+}
+.ask-cova .ask-recent-editor input:focus-visible { outline: 2px solid #a5b8e5; outline-offset: 1px; }
+.ask-cova .ask-recent-editor button { width: auto; padding: 4px 8px; }
+.ask-cova .ask-recent-editor button[type='submit'] { color: var(--ask-link); }
+.ask-cova .ask-recent-editor [role='alert'] { flex-basis: 100%; color: #efb7b7; }
+.ask-cova .ask-recent-confirm {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 4px;
+  padding: 4px 8px 8px;
+}
+.ask-cova .ask-recent-confirm p { flex-basis: 100%; padding: 0 2px; }
+.ask-cova .ask-recent-confirm button { width: auto; padding: 4px 6px; }
+.ask-cova .ask-recent-confirm-delete, .ask-cova .ask-recent-confirm [role='alert'] { color: #efb7b7; }
+@container ask-inbox (max-width:700px) {
+  .ask-cova .ask-recent-row :is(.ask-recent-delete, .ask-recent-edit) { width: 44px; height: 44px; }
+  .ask-cova .ask-recent-editor input { height: 44px; font-size: 16px; }
+}
+@media (pointer: coarse) {
+  .ask-cova .ask-recent-row :is(.ask-recent-delete, .ask-recent-edit) { width: 44px; height: 44px; }
+}

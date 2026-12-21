@@ -12,7 +12,7 @@ type BrokerStatus = { provider: string; status: string; connected: boolean; link
 
 export function CsvUploadPanel({ dragActive, entitlements, fileName, importCsv, mode, parsed, readFile, reset, setDragActive, setMode, status, text }: {
   dragActive: boolean; entitlements: ImportEntitlements; fileName: string;
-  importCsv: (text: string, mode?: ImportMode) => TradeMergeResult["receipt"] | null;
+  importCsv: (text: string, mode?: ImportMode) => TradeMergeResult["receipt"] | null | Promise<TradeMergeResult["receipt"] | null>;
   mode: ImportMode; parsed: CsvParseResult; readFile: (file?: File) => Promise<void>; reset: () => void;
   setDragActive: (active: boolean) => void; setMode: (mode: ImportMode) => void; status: string; text: string; upgradeToPro: () => void;
 }) {

@@ -35,6 +35,8 @@ import {
   finishWorkspaceBatches,
 } from "../lib/workspaceBatches";
 import { assertValue } from "../lib/workspaceValidation";
+import {pendingCleanup,accountCleanupFailed,matchesAccountCut,stageAccount,advanceCleanup,forgetCleanup,recoverCleanup,finishCleanup} from '../lib/removalLifecycle';
+import type {AccountRemovalPreview} from '../lib/accountRemoval';
 import { accountWasRemoved, recoverAccountRemoval } from "../lib/accountRemoval";
 import { readPassportMutationAuthority } from "../lib/passportMutationAuthority";
 const localKey = (owner: string) =>
@@ -48,6 +50,7 @@ export function useWorkspaceSync(
   trades: Trade[],
   rules: RiskRule[],
   hydrate: (trades: Trade[], rules: RiskRule[]) => void,
+  cleanupAccess?: () => {login:string;key:string;token?:string;current:()=>boolean}|null,
 ) {
   const enabled = workspaceFeatureEnabled() && !!owner;
   const [phase, setPhase] = useState<Phase>(enabled ? "loading" : "disabled"),
@@ -58,16 +61,17 @@ export function useWorkspaceSync(
     > | null>(null),
     [issues, setIssues] = useState<string[]>([]),
     [deletions, setDeletions] = useState<WorkspaceWrite[]>([]);
-  const state = useRef({ owner, trades, rules, hydrate });
+  const state = useRef({ owner, trades, rules, hydrate, cleanupAccess });
   // Separate from sync's operation epoch: edits revoke Ask without cancelling saves.
   const askDataEpoch = useRef(0);
   const passportPending = useRef(false);
   if (state.current.owner !== owner) passportPending.current = false;
   if (state.current.owner !== owner || state.current.trades !== trades || state.current.rules !== rules) askDataEpoch.current++;
-  state.current = { owner, trades, rules, hydrate };
+  state.current = { owner, trades, rules, hydrate, cleanupAccess };
   const epoch = useRef(0),
     readyOwner = useRef<string>(),
     baseline = useRef<WorkspaceRecord[]>([]),
+    savedRevision = useRef<number | null>(null),
     consented = useRef(false),
     busy = useRef(false),
     applied = useRef(false);
@@ -91,7 +95,8 @@ export function useWorkspaceSync(
     for (const r of s.records) assertValue(r);
     return s;
   };
-  const apply = (o: string, records: WorkspaceRecord[]) => {
+  const apply = (o: string, records: WorkspaceRecord[], revision: number) => {
+    savedRevision.current = revision;
     const l = commitWorkspaceHydration(o, records, state.current.rules);
     localStorage.removeItem(localKey(o));
     baseline.current = records;
@@ -129,7 +134,7 @@ export function useWorkspaceSync(
     setError("");
     try {
       await lock(o, async () => {
-        recoverAccountRemoval(o);
+        if(!pendingCleanup(o))recoverAccountRemoval(o);
         const recovered = recoverWorkspaceHydration(o);
         if (recovered) {
           state.current.trades = recovered.trades;
@@ -137,6 +142,18 @@ export function useWorkspaceSync(
           state.current.hydrate(recovered.trades, recovered.rules);
         }
         const client = createWorkspaceClient(o);
+        const pending = pendingCleanup(o);
+        let recoveredRemoval = false;
+        if (pending) {
+          const access=state.current.cleanupAccess?.();
+          if (!access?.token || !access.current())throw Error('Sign-in verification changed. Reload account storage to check the pending removal.');
+          if (pending.kind!=='account' || pending.revision===null || localStorage.getItem(localKey(o))==='local')
+            throw Error('Reopen the original storage mode to finish device cleanup.');
+          const valid=()=>current(o,e) && access.current() && localStorage.getItem(localKey(o))!=='local';
+          const ledger=await recoverCleanup(pending,access.login,access.key,valid,createWorkspaceClient(o,{token:access.token,current:valid}));
+          if (!valid()) return;
+          if (ledger) { state.current.trades=ledger.trades; state.current.rules=ledger.rules; state.current.hydrate(ledger.trades,ledger.rules); recoveredRemoval=true; }
+        }
         let cloud = await client.load();
         if (!current(o, e)) return;
         const plan = readWorkspaceBatchPlan(o);
@@ -216,13 +233,14 @@ export function useWorkspaceSync(
           (clean ||
             (!compare.added.length &&
               !compare.conflicts.length &&
-              !missing.length))
+              (!missing.length || recoveredRemoval && !compare.cloudOnly)))
         )
-          apply(o, cloud.records);
+          apply(o, cloud.records, cloud.revision);
         else {
           setPreview(compare);
           setPhase("review");
         }
+        if(recoveredRemoval && pending)forgetCleanup(pending);
       });
     } catch (err) {
       if (current(o, e)) {
@@ -246,7 +264,7 @@ export function useWorkspaceSync(
       return;
     }
     if (localStorage.getItem(localKey(owner)) === "local") {
-      try { recoverAccountRemoval(owner); } catch (err) {
+      try { if(!pendingCleanup(owner)) recoverAccountRemoval(owner); } catch (err) {
         setError(err instanceof Error ? err.message : "Account removal recovery failed."); setPhase("error"); return;
       }
       epoch.current++;
@@ -267,7 +285,7 @@ export function useWorkspaceSync(
       passportPending.current = detail.pending; notify();
     };
     const other = (ev: StorageEvent) => {
-      if (ev.key?.startsWith("cova-journal-draft-v1:")) return;
+      if (ev.key?.startsWith("cova-journal-draft-v1:") || ev.key?.startsWith('cova-journal-cleanup-v1:')) return;
       if (
         owner &&
         ev.key?.endsWith(":" + encodeURIComponent(owner)) &&
@@ -313,6 +331,7 @@ export function useWorkspaceSync(
     const timer = setTimeout(
       () =>
         void (async () => {
+          if (busy.current || !current(o, e)) return;
           busy.current = true;
           try {
             const local = await snapshot(o);
@@ -370,6 +389,7 @@ export function useWorkspaceSync(
                 setPhase("review");
               } else {
                 saveWorkspaceCache(o, cloud.records);
+                savedRevision.current = cloud.revision;
                 setPhase("saved");
               }
             });
@@ -471,7 +491,7 @@ export function useWorkspaceSync(
           );
         finishWorkspaceBatches(o);
         localStorage.removeItem(localKey(o));
-        apply(o, verified.records);
+        apply(o, verified.records, verified.revision);
       });
     } catch (err) {
       if (current(o, e)) {
@@ -484,6 +504,7 @@ export function useWorkspaceSync(
   }
   const browserOnly = () => {
     if (!owner || busy.current) return;
+    if (pendingCleanup(owner)) {setError('Reload to finish the pending cleanup before changing storage mode.');return;}
     if (localRemovalStale.current) { setError("Account history was removed in another tab. Reload this page to use the updated browser copy."); return; }
     epoch.current++;
     localStorage.setItem(localKey(owner), "local");
@@ -514,7 +535,53 @@ export function useWorkspaceSync(
       return valid;
     } catch { return null; }
   }
+  // This is an explicit command, never a missing-record inference in autosave.
+  // Reserve before awaiting the browser lock. Only acknowledge a verified cloud receipt.
+  async function removeCloudAccount(o: string, preview: AccountRemovalPreview, revision: number,
+    token: string, sessionCurrent: () => boolean, previewCurrent: () => boolean, commitLocal: () => string | null) {
+    const account=preview.account, e = epoch.current, base = baseline.current;
+    const pinned = () => current(o,e) && sessionCurrent() && readyOwner.current === o && consented.current &&
+      localStorage.getItem(localKey(o)) !== 'local' && baseline.current === base && savedRevision.current === revision;
+    if (busy.current || phaseRef.current !== 'saved' || !pinned()) return 'Account storage changed. Reopen Accounts.';
+    busy.current = true; setPhase('saving');
+    let acknowledged = false;
+    try {
+      await lock(o, async () => {
+        const local = await snapshot(o);
+        const diff = workspacePreview(local.records, base.filter(r => r.kind !== 'broker_cash'));
+        if (!pinned() || !previewCurrent() || readWorkspaceBatchPlan(o) || local.issues.some(i => i.kind !== 'broker_cash') ||
+            diff.added.length || diff.conflicts.length || diff.cloudOnly) throw Error('Browser changes need to be saved before removal.');
+        let committed = false;
+        const client = createWorkspaceClient(o, {token,current:() => pinned() && (committed || previewCurrent())});
+        const grant=state.current.cleanupAccess?.();
+        if(!grant || !grant.current()) throw Error('Reopen account removal.');
+        const pending=await stageAccount(preview,grant.login,grant.key,()=>pinned() && previewCurrent());
+        if(!pinned() || !previewCurrent()) {forgetCleanup(pending);throw Error('Browser history changed.');}
+        try {await client.removeTradingAccount(account, revision,pending.id);}
+        catch(error) {if(error instanceof WorkspaceError && error.definitiveRejection) forgetCleanup(pending);throw error;}
+        acknowledged = true;
+        advanceCleanup(pending,'received');
+        if (!await matchesAccountCut(pending,preview,grant.key) || !pinned() || !previewCurrent()) throw Error('Account or browser history changed.');
+        const error = commitLocal(); if (error) throw Error(error);
+        committed = true;
+        advanceCleanup(pending,'committed');
+        await finishCleanup(pending,pinned);
+        const verified = await client.load();
+        if (!pinned() || verified.pendingWrite || !verified.consent || verified.revision <= revision)
+          throw Error('Account removal could not be verified.');
+        apply(o, verified.records, verified.revision);
+        forgetCleanup(pending);
+      });
+      return null;
+    } catch (err) {
+      const message = err instanceof Error && err.message===accountCleanupFailed ? accountCleanupFailed : err instanceof WorkspaceError && err.definitiveRejection ? 'Removal was declined. Your browser data was not removed.' : acknowledged ? 'The account history was removed from cloud storage. Reload to verify this browser’s copy.' :
+        'Account removal could not be confirmed. Reload account storage and review before trying again.';
+      if (current(o,e)) { phaseRef.current = 'error'; setError(message); setPhase('error'); }
+      return message;
+    } finally { if (current(o,e)) busy.current = false; }
+  }
   return {
+    removeCloudAccount, removalRevision: () => savedRevision.current,
     captureAskCovaAuthority,
     askCovaAuthorityKey: JSON.stringify([owner, trades, rules, tick, phase, askDataEpoch.current]),
     enabled,
@@ -593,15 +660,18 @@ function WorkspaceTransferDisclosure({ entry }: { entry: boolean }) {
     <p>Fee confirmations and CSV verification history stay on this device;
       you may need to reconfirm them elsewhere. Broker verification
       requires a fresh broker check. Custom pictures and GIFs are not
-      uploaded.</p>
+      copied when you turn on account storage.</p>
+    <p>With account storage on, saving a trade review uploads its attached screenshots to your account.</p>
   </>;
   return entry ? <details className="workspace-entry-disclosure"><summary>What moves to your account</summary>{content}</details> : content;
 }
 
 export function WorkspaceSyncPanel({
   sync,
+  CompactStatus = ({ children }) => <>{children}</>,
 }: {
   sync: ReturnType<typeof useWorkspaceSync>;
+  CompactStatus?: (props: { children: React.ReactNode }) => React.ReactNode;
 }) {
   if (!sync.enabled) return null;
   const entry = !sync.hasWorkspace;
@@ -616,12 +686,12 @@ export function WorkspaceSyncPanel({
     local: "Saved on this browser only",
   };
   if (sync.hasWorkspace && ["local", "saved", "saving"].includes(sync.phase) && !sync.error && !sync.issues.length) {
-    return <section className="workspace-sync-panel workspace-sync-compact" data-storage-phase={sync.phase} aria-label="Account storage" aria-live="polite">
+    return <CompactStatus><section className="workspace-sync-panel workspace-sync-compact" data-storage-phase={sync.phase} aria-label="Account storage" aria-live="polite">
       <details><summary><span className="workspace-storage-desktop-label">{labels[sync.phase]}</span><span className="workspace-storage-mobile-label">Data storage</span></summary>
         <p>{sync.phase === "local" ? "Your trades are saved only in this browser, not backed up to your Cova account or available on other devices." : sync.phase === "saving" ? "Saving your trading data to your Cova account." : "Your trading data is saved to your Cova account and available on your other devices."}</p>
         <button type="button" className="button quiet" onClick={() => void sync.reload()}>Reload account and review</button>
       </details>
-    </section>;
+    </section></CompactStatus>;
   }
   return (
     <section
@@ -641,7 +711,7 @@ export function WorkspaceSyncPanel({
       {!entry && <p className="workspace-sync-status">{labels[sync.phase]}</p>}
       {sync.error && (
         <p role="alert">
-          {sync.error} Your browser copy and backups are retained.
+          {sync.error}
         </p>
       )}
       {sync.issues.length > 0 && (

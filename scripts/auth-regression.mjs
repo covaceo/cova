@@ -865,6 +865,7 @@ test("same-user refresh and sign-out preserve confirmed deletion cleanup while a
   assert.ok(prepareSource);
   assert.ok(continuitySource);
 
+  const acceptedAskGenerations = [];
   const revocations = [];
   const searchRevocations = [];
   const context = {
@@ -893,6 +894,7 @@ test("same-user refresh and sign-out preserve confirmed deletion cleanup while a
     setPendingSupabaseSession: () => undefined,
     setPasswordRecoverySession: () => undefined,
     setAuthMode: () => undefined,
+    acceptedAskGenerationRef: { set current(value) { acceptedAskGenerations.push(value); } },
     setAuthSession: () => undefined,
     getSupabaseUserPlan: () => "free",
     normalizePlan: () => "free",
@@ -902,6 +904,7 @@ test("same-user refresh and sign-out preserve confirmed deletion cleanup while a
 
   context.adoptSupabaseSession({ access_token: "token-A-refreshed", user: { id: "user-A", email: "a@example.com" } });
   assert.equal(context.authGenerationRef.current, 12);
+  assert.deepEqual(acceptedAskGenerations, [12], "Covee follows the accepted refresh");
   assert.equal(context.identitySwitchGenerationRef.current, 5);
   assert.equal(context.hasDeletionIdentityContinuity("user-A", 5), true);
   assert.deepEqual(revocations, [[11, "token-A"]], "refresh revokes before incrementing or adopting the new bearer");
@@ -924,6 +927,7 @@ test("same-user refresh and sign-out preserve confirmed deletion cleanup while a
   assert.equal(context.identitySwitchGenerationRef.current, 7);
   assert.equal(context.hasDeletionIdentityContinuity("user-A", 5), false);
   assert.deepEqual(revocations, [[11, "token-A"], [12, "token-A-refreshed"], [13, "token-B"]]);
+  assert.deepEqual(acceptedAskGenerations, [12], "identity changes cannot grant Covee access");
   assert.deepEqual(searchRevocations, revocations, "search revokes under the same old identity and generation as beta access");
 
   const normalDeletion = app.match(/async function deleteAccount\(\)\s*\{([\s\S]*?)\r?\n  \}\r?\n\r?\n  function signInAsDevPreview/)?.[1] || "";

@@ -5,9 +5,9 @@ export function signedMoney(value: number, _cents = false, positiveSign = true) 
 }
 
 /** The same closed-trade ledger as risk.analyze, drawn without inventing values. */
-export function buildEquityGeometry(input: EquityPoint[], measuredWidth = 680, compact = false) {
+export function buildEquityGeometry(input: EquityPoint[], measuredWidth = 680, compact = false, plotHeight = 203) {
   const width = Number.isFinite(measuredWidth) && measuredWidth >= 240 ? measuredWidth : 680;
-  const height = compact ? 203 : width < 440 ? 210 : 290, left = compact ? 64 : 8, right = compact ? 12 : 65, top = compact ? 5 : 22, bottom = compact ? 32 : 30;
+  const height = compact ? plotHeight : width < 440 ? 210 : 290, left = compact ? 64 : 8, right = compact ? 12 : 65, top = compact ? 5 : 22, bottom = compact ? 32 : 30;
   const values = input.length ? input : [{ label: "Start", value: 0 }];
   let lowest = 0, highest = 1;
   for (const point of values) {

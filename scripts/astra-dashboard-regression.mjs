@@ -45,7 +45,34 @@ test('Astra styles load after the legacy dashboard cascade', () => {
   const imports = [...main.matchAll(/import \"([^\"]+\.css)\"/g)].map(match=>match[1]);
   const astra = imports.indexOf('./styles/astraDashboard.css');
   assert.ok(astra > imports.indexOf('./styles/dashboardOaDark.css'), 'Astra follows the legacy dashboard cascade');
-  assert.deepEqual(imports.slice(astra + 1), ['./styles/approvedDashboard.css', './styles/approvedWorkspace.css', './styles/userProfile.css', './styles/billing.css', './styles/tradeHistory.css', './styles/homeStory.css', './styles/publicPassportExample.css', './styles/siteInteractionPolish.css', './styles/deskJournal.css', './styles/workspaceUtility.css', './styles/workspaceStorage.css', './styles/passportProgress.css', './styles/tradingCalendar.css', './styles/workspaceDashboardShell.css', './styles/workspaceSidebarMotion.css', './styles/mobileWorkspace.css', './styles/dashboardRefinement.css'], 'Only scoped public/card/interaction styles follow Astra');
+  assert.deepEqual(imports.slice(astra + 1), [
+    './styles/approvedDashboard.css',
+    './styles/approvedWorkspace.css',
+    './styles/userProfile.css',
+    './styles/billing.css',
+    './styles/tradeHistory.css',
+    './styles/siteInteractionPolish.css',
+    './styles/deskJournal.css',
+    './styles/workspaceUtility.css',
+    './styles/workspaceStorage.css',
+    './styles/tradingCalendar.css',
+    './styles/workspaceDashboardShell.css',
+    './styles/workspaceSidebarMotion.css',
+    './styles/mobileWorkspace.css',
+    './styles/dashboardRefinement.css',
+    './styles/riskDeskPresentation.css',
+    './styles/riskDeskControls.css',
+    './styles/limitsInsightsShared.css',
+    './styles/limitsEditor.css',
+    './styles/insightsView.css',
+    './styles/workspaceStatusRefinement.css',
+    './styles/marketingTypography.css',
+    './styles/workspaceSeamless.css',
+    './styles/accountProfileSurfaces.css',
+    './styles/accountPolicySurface.css',
+    './styles/accountDeleteConfirmation.css',
+    './styles/deskWorkspace.css',
+  ], 'Keep the signed-in controls, shell and policy overrides in the reviewed cascade');
   const css = require('postcss').parse(readFileSync(`${root}/src/styles/mobileWorkspace.css`, 'utf8'));
   css.walkDecls(decl => {
     let node = decl.parent, bounded = false;
@@ -70,15 +97,18 @@ test('Saving a journal note only changes that trade and rejects a stale account 
   const { saveDashboardTradeNote } = loadSource(path);
   const { sampleTrades } = loadSource('src/lib/risk.ts');
   const principal = {identity:'member-a',authGeneration:3,identityGeneration:2};
-  const changed = saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'My actual review.',principal,principal);
+  const changed = saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'My actual review.',principal,principal,'local');
   assert.equal(changed[0].notes,'My actual review.');
   assert.equal(sampleTrades[0].notes,'Waited for first pullback.');
+  const other = {...sampleTrades[0],source:{provider:'Tradovate',accountId:'2'}};
+  assert.equal(saveDashboardTradeNote([other],other.id,'stale after replace',principal,principal,'local'),null);
+  assert.equal(saveDashboardTradeNote([other,{...other}],other.id,'ambiguous',principal,principal,'Tradovate:2'),null);
   assert.deepEqual(changed[0],{...sampleTrades[0],notes:'My actual review.'});
   assert.equal(changed[1],sampleTrades[1]);
-  assert.equal(saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'cross-account write',principal,{...principal,identity:'member-b'}),null);
-  assert.equal(saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'stale auth',principal,{...principal,authGeneration:4}),null);
-  assert.equal(saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'signed out',principal,null),null);
-  assert.equal(saveDashboardTradeNote(sampleTrades,'missing','wrong record',principal,principal),null);
+  assert.equal(saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'cross-account write',principal,{...principal,identity:'member-b'},'local'),null);
+  assert.equal(saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'stale auth',principal,{...principal,authGeneration:4},'local'),null);
+  assert.equal(saveDashboardTradeNote(sampleTrades,sampleTrades[0].id,'signed out',principal,null,'local'),null);
+  assert.equal(saveDashboardTradeNote(sampleTrades,'missing','wrong record',principal,principal,'local'),null);
 });
 
 test('Approved dashboard composition uses real analytics, recent trades, and an actual journal note', () => {
@@ -87,7 +117,7 @@ test('Approved dashboard composition uses real analytics, recent trades, and an 
   const analysis = analyze(sampleTrades, defaultRules);
   const html = renderToStaticMarkup(React.createElement(Dashboard, {analysis,rules:defaultRules,go:()=>{},journalActions:{read:()=>"Stored daily review",save:()=>true}}));
   assert.ok(html.includes('<h1>Risk Desk</h1>'), 'Owner-approved reference replaces the older promotional heading');
-  for (const label of ['Reported P&amp;L','Win rate','Profit factor','Max drawdown','Cova score','Recent trades','Journal']) assert.ok(html.includes(label),label);
+  for (const label of ['Reported P&amp;L','Win rate','Profit factor','Max drawdown','Cova Score','Recent trades','Journal']) assert.ok(html.includes(label),label);
   assert.equal((html.match(/data-astra-stat=/g)||[]).length,6,'Four headline metrics plus average winner and average loser');
   assert.equal((html.match(/data-recent-trade=/g)||[]).length,4,'Latest four actual ledger records');
   assert.ok(html.includes(String(analysis.score)), 'Score must come from risk.analyze');
@@ -108,7 +138,9 @@ test('Approved visual header receives the unchanged account control and keeps re
   assert.ok(html.includes('astra-trade-link'),'Per-trade notes remain reachable from actual trade rows');
   assert.ok(html.includes('Import trades'));
   assert.ok(html.includes('Dashboard review range'));
-  assert.ok(html.includes('Review details'),'One explicit review action replaces duplicate dropdowns');
+  assert.equal((html.match(/>View report /g)||[]).length,1,'Only one score report opens from the overview');
+  assert.ok(!html.includes('Review details'),'Detailed review stays inside the report');
+  assert.match(html,/aria-label="[^"]*all account history"/);
   assert.ok(!html.includes('astra-evidence-details')&&!html.includes('astra-review-details'));
   assert.ok(!html.includes('Trade rows are available in history.'));
   assert.equal(JSON.stringify(analysis),before,'Presentation must not mutate the analysis');

@@ -1,4 +1,5 @@
 // Actual App and actual SQL/HTTP fixture. Synthetic owners only; external traffic blocked.
+import {CURRENT_TERMS_VERSION as termsVersion,CURRENT_PRIVACY_VERSION as privacyVersion} from '../api/_lib/legal-policy.js';
 import {spawn} from 'node:child_process';
 import assert from 'node:assert/strict';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -16,9 +17,12 @@ async function open(width,state){
  const owner=crypto.randomUUID();let posts=0,fail=state==='error',hold=state==='loading';
  const c=await browser.newContext({viewport:{width,height:844},isMobile:width<850,hasTouch:width<850,reducedMotion:'reduce'});
  await c.route('**/*',r=>r.request().url().startsWith(origin+'/')?r.fallback():r.abort());
- await c.route('**/api/**',r=>r.request().url().includes('/api/workspace')?r.fallback():r.request().url().includes('/api/auth/consent')?r.fulfill({json:{accepted:true}}):r.fulfill({status:404,json:{error:'Isolated fixture'}}));
+ await c.route('**/api/**',r=>(r.request().url().includes('/api/workspace') || r.request().url().startsWith(origin+'/api/_lib/'))?r.fallback():r.request().url().includes('/api/auth/consent')?r.fulfill({json:{accepted:true,termsVersion,privacyVersion}}):r.fulfill({status:404,json:{error:'Isolated fixture'}}));
  await c.route('**/api/workspace*',r=>{if(r.request().method()==='POST')posts++;if(hold||fail)return fail?r.fulfill({status:503,json:{error:'Account request unavailable. Try again.'}}):new Promise(()=>{});return r.continue();});
- await c.addInitScript(({owner,trade})=>{if(window.top!==window||location.origin==='null')return;window.__owner=owner;window.__qaSession={user:{id:owner,email:'entry-qa@example.invalid',app_metadata:{plan:'pro'}},access_token:'qa-'+owner};localStorage.setItem('cova-auth-session-v1',JSON.stringify({source:'supabase',userId:owner,providerSessionId:'qa-session',email:'entry-qa@example.invalid',signedInAt:new Date().toISOString()}));localStorage.setItem('cova-react-risk-os-v2:'+owner,JSON.stringify({trades:[trade],rules:[],tradeAccount:'local'}));},{owner,trade});
+ await c.addInitScript(({owner,trade})=>{if(window.top!==window||location.origin==='null')return;window.__owner=owner;window.__qaSession={user:{id:owner,email:'entry-qa@example.invalid',app_metadata:{plan:'pro'}},access_token:'qa-'+owner};// Match the mounted client's installation stamp, not just the member ID.
+   window.__qaInstalledLogin=true;
+   localStorage.setItem('cova-supabase-auth-v1',JSON.stringify({...window.__qaSession, expires_at:Math.floor(Date.now()/1000)+3600,refresh_token:crypto.randomUUID()}));
+   localStorage.setItem('cova-auth-session-v1',JSON.stringify({source:'supabase',userId:owner,providerSessionId:'qa-session',email:'entry-qa@example.invalid',signedInAt:new Date().toISOString()}));localStorage.setItem('cova-react-risk-os-v2:'+owner,JSON.stringify({trades:[trade],rules:[],tradeAccount:'local'}));},{owner,trade});
  const p=await c.newPage();p.on('pageerror',e=>errors.push(e.message));p.on('response',r=>{if(r.status()>=400&&r.url().startsWith(origin+'/')&&/\.(?:css|js|mjs|png|webp|woff2|svg)(?:\?|$)/.test(r.url()))errors.push('Essential asset '+r.status()+' '+r.url());});await p.goto(origin+'/#dashboard',{waitUntil:'domcontentloaded'});await p.locator('[data-storage-phase="'+state+'"]').waitFor({timeout:18000});await p.evaluate(()=>document.fonts.ready);
  return {c,p,owner,posts:()=>posts,recover:()=>{fail=false;hold=false;}};
 }
@@ -42,7 +46,7 @@ try{
    }
    await c.close();
   }
-  const d=await open(390,'error');await d.p.getByRole('alert').filter({hasText:'Your browser copy and backups are retained.'}).waitFor();await d.p.screenshot({path:path.join(out,`${engine}-390-error.png`),fullPage:true});records.push({engine,width:390,state:'error',...await metrics(d.p)});d.recover();await d.p.getByRole('button',{name:'Reload account and review',exact:true}).click();await d.p.locator('[data-storage-phase="review"]').waitFor();assert.equal(d.posts(),0);await d.c.close();
+  const d=await open(390,'error');await d.p.getByRole('alert').filter({hasText:'Account request unavailable. Try again.'}).waitFor();await d.p.screenshot({path:path.join(out,`${engine}-390-error.png`),fullPage:true});records.push({engine,width:390,state:'error',...await metrics(d.p)});d.recover();await d.p.getByRole('button',{name:'Reload account and review',exact:true}).click();await d.p.locator('[data-storage-phase="review"]').waitFor();assert.equal(d.posts(),0);await d.c.close();
   await browser.close();browser=null;
  }
  assert.deepEqual(errors,[]);assert.equal(records.length,engines.length*7);await writeFile(path.join(out,'results.json'),JSON.stringify({passed:true,actualApp:true,records,errors,nativeDevice:false},null,2));console.log(JSON.stringify({passed:true,records:records.length,engines:engines.map(x=>x[0]),errors}));

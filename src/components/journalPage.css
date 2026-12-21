@@ -1,0 +1,1650 @@
+.journal-workspace {
+  --jw-ink: #eeeff2;
+  --jw-secondary: #bcc0c8;
+  --jw-muted: #a3a7af;
+  --jw-rule: var(--desk-divider);
+  --jw-row-rule: var(--desk-divider);
+  --jw-raised: #191b1e;
+  --jw-focus: #cbd0d8;
+  color: var(--jw-ink);
+  font:
+    400 14px/1.5 Inter,
+    Arial,
+    sans-serif;
+  min-width: 0;
+}
+.jw-header,
+.jw-head-tools,
+.jw-date-head,
+.jw-reader-actions,
+.jw-write-foot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.jw-header {
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+.jw-header [data-account-switcher] {
+  width: 210px;
+  max-width: 100%;
+}
+.journal-workspace [hidden] {
+  display: none !important;
+}
+.jw-head-tools {
+  margin-inline-start: auto;
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.jw-entry-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-top: 12px;
+}
+.jw-entry-link select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  text-overflow: ellipsis;
+  color: var(--jw-ink);
+  background: #191b1e;
+  color-scheme: dark;
+  font: inherit;
+  border: 1px solid #46494f;
+  border-radius: 9px;
+  padding: 4px 8px;
+}
+.journal-workspace .jw-entry-link select:focus {
+  box-shadow: none !important;
+  outline: none !important;
+  border-color: var(--jw-focus);
+}
+.journal-workspace .jw-entry-link select:focus-visible {
+  outline: 2px solid var(--jw-focus) !important;
+  outline-offset: 2px;
+}
+@supports (appearance: base-select) {
+  .jw-entry-link select,
+  .jw-entry-link select::picker(select) {
+    appearance: base-select;
+  }
+  .jw-entry-link select::picker(select) {
+    background: rgba(44, 47, 53, 0.88);
+    color: #fafafa;
+    border: 1px solid #60636a;
+    border-radius: 6px;
+    padding: 4px;
+    max-width: min(92vw, 640px);
+    max-height: 50dvh;
+  }
+  .jw-entry-link option {
+    white-space: normal;
+    padding: 8px;
+  }
+  .jw-entry-link option:checked {
+    font-weight: 600;
+  }
+  .jw-entry-link option:is(:hover, :focus-visible) {
+    background: #46484e;
+    color: white;
+  }
+  @supports (backdrop-filter: blur(1px)) {
+    .jw-entry-link select::picker(select) {
+      background: rgba(44, 47, 53, 0.75);
+      backdrop-filter: blur(13px) saturate(0.88);
+    }
+  }
+}
+@media (prefers-reduced-transparency: reduce), (forced-colors: active) {
+  .jw-entry-link select::picker(select) {
+    background: Canvas;
+    color: CanvasText;
+    backdrop-filter: none;
+  }
+}
+
+.jw-date {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  color: var(--jw-ink);
+  max-width: 100%;
+  border-bottom: 1px solid transparent;
+  cursor: pointer;
+}
+.jw-date svg {
+  flex: none;
+  color: var(--jw-muted);
+}
+.jw-date input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  opacity: 0;
+  cursor: pointer;
+  color-scheme: dark;
+  font: inherit;
+  color: var(--jw-ink);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+/* Reveal the actual date segments for keyboard editing; keep the native picker. */
+.jw-date:focus-within {
+  border-color: var(--jw-focus);
+}
+.jw-date:focus-within :is(time, svg) {
+  visibility: hidden;
+}
+.jw-date:focus-within input {
+  opacity: 1;
+}
+
+.jw-empty {
+  margin: 12px 0 0;
+}
+.jw-trades + button,
+.jw-days + button {
+  margin-top: 10px;
+}
+.jw-archive {
+  max-width: 760px;
+  padding-top: 0;
+}
+.jw-archive h2 {
+  margin: 0 0 9px;
+  scroll-margin-top: 20px;
+}
+.jw-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--jw-muted);
+  border-bottom: 1px solid var(--jw-rule);
+  padding: 0 0 3px;
+}
+.jw-find input {
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--jw-ink);
+  min-height: 40px;
+  min-width: 0;
+  width: 100%;
+  font: inherit;
+}
+.jw-days button {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 10px;
+  text-align: left;
+  padding: 13px 2px;
+  color: var(--jw-ink);
+  cursor: pointer;
+}
+.jw-days button time {
+  font:
+    550 14px/1.4 Inter,
+    Arial,
+    sans-serif;
+}
+.jw-days button span {
+  grid-column: 1;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--jw-secondary);
+  font:
+    400 13px/1.5 Inter,
+    Arial,
+    sans-serif;
+}
+.jw-days svg {
+  grid-row: 1/3;
+  grid-column: 2;
+  color: var(--jw-muted);
+}
+@media (hover: hover) and (pointer: fine) {
+  .jw-trades li > button:hover .jw-identity strong {
+    color: #fff;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .jw-days button:hover {
+    background: var(--jw-raised);
+  }
+  .jw-date:hover {
+    color: var(--jw-ink);
+  }
+}
+.journal-workspace :is(.jw-find input, .jw-write textarea, .jw-date input):focus {
+  outline: none !important;
+  box-shadow: none !important;
+}
+.jw-write:focus-within,
+.jw-find:focus-within {
+  border-bottom-color: var(--jw-focus);
+}
+.journal-workspace :is(.jw-days button, .jw-trades li > button, .jw-chart):focus-visible {
+  outline: 2px solid var(--jw-focus) !important;
+  outline-offset: -2px !important;
+  box-shadow: none !important;
+}
+.journal-workspace :is(.jw-date-head h2, #jw-archive):focus-visible {
+  outline: 1px solid var(--jw-focus);
+  outline-offset: 2px;
+}
+/* Journal: date navigator and live notes share a single spread. */
+.journal-workspace {
+  --jw-title: 'Inter Tight Variable', Inter, sans-serif;
+  --jw-divider: #2c2d31;
+  --jw-cool: #a1a5af;
+  --jw-line: #26272b;
+  --jw-gutter: clamp(23px, 2.3vw, 44px);
+  --jw-rail: clamp(305px, 23.6vw, 395px);
+  --jw-note: clamp(17px, 1.14vw, 21px);
+  --jw-display: clamp(32px, 2.34vw, 46px);
+  --jw-pad: clamp(24px, 2vw, 40px);
+  --jw-rail-type: clamp(14px, 0.84vw, 16px);
+  --jw-space: clamp(21px, 1.8vw, 36px);
+}
+.journal-workspace * {
+  box-sizing: border-box;
+}
+.journal-workspace .jw-header {
+  margin-bottom: clamp(17px, 1.35vw, 27px);
+}
+@media (max-width: 360px) {
+  .jw-head-tools .jw-long-title {
+    display: none;
+  }
+}
+@media (max-width: 360px) {
+  .jw-head-tools [data-account-switcher] {
+    max-width: calc(100% - 95px);
+  }
+}
+.jw-day {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--jw-rail);
+  grid-template-rows: auto 1fr;
+  gap: var(--jw-space) var(--jw-gutter);
+  align-items: start;
+  min-width: 0;
+}
+.jw-day-trades,
+.jw-evidence {
+  display: contents;
+}
+.jw-rail {
+  grid-area: 1/2/3/3;
+  min-width: 0;
+  align-self: stretch;
+  padding: 3px 0 0 var(--jw-gutter);
+  border-left: 1px solid var(--jw-divider);
+}
+.jw-writing {
+  grid-area: 1/1;
+  min-width: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--jw-pad) var(--jw-pad) calc(var(--jw-pad) - 3px);
+  border-radius: var(--desk-panel-radius);
+  background: #121316;
+  box-shadow: inset 0 0 0 1px #ffffff12;
+}
+.jw-engraving {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  border-radius: inherit;
+  border: 1px solid #ffffff0a;
+  background: url('/journal-cover.webp') 100% 50% / auto max(100%, 19vw) no-repeat;
+  mask-image: linear-gradient(90deg, transparent 26%, #0005 45%, black 73%);
+  transition: opacity 0.24s ease;
+}
+.jw-writing:has(.jw-write) .jw-engraving {
+  opacity: 0.42;
+  mask-image: linear-gradient(90deg, transparent 54%, black 103%);
+}
+.jw-date-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.jw-date-head h2 {
+  margin: 0;
+  min-width: 0;
+  font: 550 var(--jw-display)/1.08 var(--jw-title);
+  letter-spacing: -0.038em;
+  color: white;
+  scroll-margin: 24px;
+}
+.jw-date {
+  min-height: auto;
+  gap: 12px;
+  color: #f8f8fa;
+}
+.jw-date svg {
+  color: #bdc3cd;
+  transition: translate 0.18s;
+}
+.jw-date:hover svg {
+  translate: 0 2px;
+}
+.jw-date input {
+  font: 500 0.72em/1.3 var(--jw-title);
+}
+.jw-entry {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(19px, 1.48vw, 30px);
+  margin-top: clamp(14px, 1vw, 20px);
+}
+.jw-entry-text p,
+.journal-workspace .jw-write textarea {
+  font:
+    400 var(--jw-note)/1.56 Inter,
+    Arial,
+    sans-serif;
+  letter-spacing: -0.018em;
+  margin: 0;
+  color: #e0e3eb;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.jw-entry-text p {
+  width: min(60%, 62ch);
+  text-wrap: pretty;
+}
+.jw-entry-text:has(p) {
+  min-width: 0;
+}
+.jw-entry-text {
+  max-height: min(44vh, 520px);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.jw-reader-actions {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.journal-workspace .jw-reader-actions .tj-task-icon {
+  background: #ffffff0e;
+  border-color: #ffffff25;
+  width: 30px;
+  height: 30px;
+}
+.jw-entry small,
+.jw-write-foot span,
+.jw-proof small {
+  color: var(--jw-secondary);
+  font:
+    400 13px/1.5 Inter,
+    Arial,
+    sans-serif;
+}
+.jw-entry[data-writing='true'] {
+  gap: 13px;
+}
+.jw-write {
+  display: block;
+  margin: 0;
+}
+.journal-workspace .jw-write textarea {
+  background: transparent !important;
+  display: block;
+  resize: vertical;
+  border: 0 !important;
+  outline: 0;
+  box-shadow: none !important;
+  padding: 0 3px 4px 0 !important;
+  border-radius: 0 !important;
+  caret-color: #78aaff;
+  color: #f4f6ff;
+  width: 100%;
+  max-width: 70ch;
+  min-height: 125px;
+  field-sizing: content;
+  max-height: 48vh;
+}
+.jw-write textarea::placeholder,
+.jw-find input::placeholder {
+  color: #a8acb6;
+  opacity: 1;
+}
+.jw-entry-link {
+  margin-top: 0;
+  border-top: 1px solid #ffffff1e;
+  padding-top: 14px;
+  gap: 8px 16px;
+}
+.jw-entry-link > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c9ced7;
+  font-size: 13px;
+}
+.jw-entry-link select {
+  background: #151619;
+  color: #e5e7eb;
+  font:
+    450 13px/1.3 Inter,
+    sans-serif;
+}
+.jw-write-foot {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px 13px;
+}
+.jw-write-foot span {
+  flex: 1;
+  min-width: 120px;
+}
+.jw-counter {
+  font-variant-numeric: tabular-nums;
+}
+.jw-month {
+  min-width: 0;
+}
+.jw-rail h3,
+.jw-debrief h4,
+.jw-archive h2 {
+  font: 560 clamp(18px, 1.05vw, 21px)/1.24 var(--jw-title);
+  letter-spacing: -0.021em;
+  color: #f3f3f5;
+  margin: 0;
+}
+.jw-month-head,
+.jw-index-head,
+.jw-calendar-arrows,
+.jw-calendar-foot,
+.jw-calendar-foot > span,
+.jw-calendar-foot button,
+.jw-comment-head,
+.jw-debrief dt,
+.jw-open {
+  display: flex;
+  align-items: center;
+}
+.jw-month-head {
+  min-height: 36px;
+  margin-bottom: 12px;
+}
+.jw-calendar-arrows {
+  margin-left: auto;
+  gap: 1px;
+}
+.journal-workspace :is(.jw-month button, .jw-filmstrip button, .jw-open) {
+  color: #c3c7d2;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  box-shadow: none;
+  padding: 0;
+}
+.jw-month-head button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 34px;
+  border-radius: 9px !important;
+}
+.jw-month-head .jw-week-toggle {
+  display: none;
+}
+.jw-calendar-week,
+.jw-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.jw-weekdays {
+  margin-bottom: 6px;
+  color: var(--jw-cool);
+  font:
+    450 12px/24px Inter,
+    Arial,
+    sans-serif;
+  text-align: center;
+  letter-spacing: -0.015em;
+}
+.jw-calendar-week button {
+  height: clamp(44px, 3vw, 53px);
+  font:
+    450 var(--jw-rail-type)/1 Inter,
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  min-width: 0;
+}
+.jw-calendar-week button > span:first-child {
+  height: clamp(30px, 2.16vw, 37px);
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  transition:
+    background-color 0.14s,
+    color 0.14s;
+  letter-spacing: -0.025em;
+}
+.jw-calendar-week button[data-adjacent='false'] {
+  color: #e8e8ee;
+}
+.jw-calendar-week button[data-adjacent='true'] {
+  color: #787c84;
+}
+.jw-calendar-week button[data-today='true']:not([aria-current]) > span:first-child {
+  box-shadow: inset 0 0 0 1px #7da1ef;
+  color: #d9e4ff;
+}
+.jw-calendar-week button[aria-current='date'] > span:first-child {
+  color: white;
+  background: var(--desk-primary);
+  font-weight: 600;
+}
+.jw-pips {
+  display: flex;
+  gap: 2px;
+  position: absolute;
+  align-items: center;
+  bottom: 1px;
+}
+.jw-pips b {
+  font:
+    500 9px/4px Inter,
+    sans-serif;
+}
+.journal-workspace [data-outcome='up'] {
+  color: #49dfaa;
+}
+.journal-workspace [data-outcome='down'] {
+  color: #ff8388;
+}
+.journal-workspace [data-outcome='flat'] {
+  color: #bec0ca;
+}
+.jw-month i[data-outcome] {
+  height: 4px;
+  width: 4px;
+  background: currentColor;
+  border-radius: 4px;
+  display: inline-block;
+}
+.jw-calendar-foot {
+  gap: 14px;
+  margin-top: 11px;
+  font-size: 12px;
+  color: #a7abb6;
+}
+.jw-calendar-foot > span,
+.jw-calendar-foot button {
+  gap: 6px;
+}
+.jw-calendar-foot i[data-outcome] {
+  width: 6px;
+  height: 6px;
+}
+.jw-calendar-foot button {
+  margin-left: auto;
+  min-height: 32px;
+  font:
+    500 13px/20px Inter,
+    sans-serif;
+}
+.jw-index {
+  margin-top: clamp(18px, 1.36vw, 28px);
+  border-top: 1px solid var(--jw-divider);
+  padding-top: clamp(20px, 1.6vw, 32px);
+}
+.jw-index-head {
+  gap: 10px;
+  margin-bottom: 9px;
+}
+.jw-trade-count {
+  font:
+    500 12px/21px Inter,
+    sans-serif;
+  text-align: center;
+  min-width: 21px;
+  padding: 0 5px;
+  border: 1px solid #34353b;
+  border-radius: 7px;
+  color: #bdc1ca;
+}
+.jw-trades,
+.jw-days {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.jw-trades {
+  max-height: clamp(276px, 37vh, 490px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #393a40 transparent;
+}
+.jw-trades li:not(:last-child),
+.jw-days li:not(:last-child) {
+  border-bottom: 1px solid var(--jw-line);
+}
+.jw-trades li > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 72px;
+  padding: clamp(13px, 1.03vw, 21px) 0;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+.jw-trades li > button[aria-pressed='true'] .jw-identity strong {
+  text-decoration: underline;
+  text-decoration-color: #83abff;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+.jw-row-main,
+.jw-prices {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.jw-identity {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 22px;
+}
+.jw-identity strong {
+  font: 610 calc(var(--jw-rail-type) + 2px)/22px var(--jw-title);
+  letter-spacing: -0.01em;
+}
+.jw-context,
+.jw-path,
+.jw-identity > span:not(.ledger-side),
+.jw-row-main small {
+  font:
+    400 clamp(12px, 0.72vw, 14px)/1.42 Inter,
+    sans-serif;
+  color: #aaaeb7;
+}
+.jw-prices {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  max-width: 48%;
+}
+.jw-prices > [data-outcome] {
+  font:
+    540 var(--jw-rail-type)/22px Inter,
+    sans-serif;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+.jw-path {
+  font-variant-numeric: tabular-nums;
+}
+.jw-exhibit,
+.jw-browse-hint {
+  grid-area: 2/1;
+  min-width: 0;
+}
+@media (min-width: 821px) {
+  .jw-browse-hint {
+    flex-direction: row-reverse;
+  }
+  .jw-browse-hint svg {
+    rotate: 180deg;
+  }
+}
+.jw-browse-hint {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-size: 15px;
+  color: var(--jw-secondary);
+  padding: 10px 0;
+}
+.jw-evidence-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 4px 0 clamp(18px, 1.3vw, 28px);
+  margin-bottom: clamp(21px, 1.6vw, 32px);
+  border-bottom: 1px solid var(--jw-divider);
+}
+.jw-asset,
+.jw-asset h3,
+.jw-asset-sub,
+.jw-figures,
+.jw-figures > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.jw-asset h3 {
+  margin: 0;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  font: 580 clamp(26px, 1.6vw, 34px)/1.14 var(--jw-title);
+  letter-spacing: -0.03em;
+  scroll-margin: 26px;
+}
+.jw-asset h3 .ledger-side {
+  letter-spacing: 0;
+}
+.jw-asset-sub {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font:
+    430 var(--jw-rail-type)/1.35 Inter,
+    sans-serif;
+  color: #c5c8cf;
+  margin-top: 6px;
+}
+.jw-link-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #aaafbb;
+}
+.jw-setup-name + .jw-link-mark {
+  border-left: 1px solid #3b3d43;
+  padding-left: 14px;
+}
+.jw-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 0;
+  margin: 0;
+}
+.jw-figures > div {
+  padding: 0 clamp(17px, 1.6vw, 32px);
+  display: grid;
+  gap: 5px;
+  max-width: 34ch;
+}
+.jw-figures > div + div {
+  border-left: 1px solid var(--jw-divider);
+}
+.jw-figures > div:first-child {
+  padding-left: 0;
+}
+.jw-figures > div:last-child {
+  padding-right: 0;
+}
+.jw-figures dt,
+.jw-debrief dt {
+  font:
+    460 clamp(13px, 0.8vw, 15px)/1.4 Inter,
+    sans-serif;
+  color: #b7bbc6;
+}
+.jw-figures dd {
+  font: 550 clamp(19px, 1.27vw, 25px)/1.12 var(--jw-title);
+  letter-spacing: -0.025em;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.jw-proof {
+  display: grid;
+  grid-template-columns: minmax(0, 1.95fr) minmax(278px, 1fr);
+  gap: var(--jw-gutter);
+  align-items: start;
+}
+.jw-gallery,
+.jw-debrief {
+  min-width: 0;
+}
+.jw-chart,
+.jw-add {
+  display: block;
+  position: relative;
+  width: 100%;
+  border: 1px solid #30333a;
+  border-radius: var(--desk-panel-radius);
+  padding: 0;
+  background: #10151b;
+  color: #fff;
+  overflow: hidden;
+  cursor: zoom-in;
+}
+.jw-chart img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  max-height: 72vh;
+}
+.jw-chart > span {
+  display: flex;
+  align-items: center;
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: #101318ed;
+  border: 1px solid #ffffff38;
+  padding: 8px;
+  border-radius: 9px;
+}
+.jw-filmstrip {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 13px;
+  color: var(--jw-cool);
+}
+.jw-filmstrip button img {
+  width: 68px;
+  height: 43px;
+  object-fit: contain;
+  background: #19191c;
+  border-radius: 6px;
+  opacity: 0.65;
+}
+.jw-filmstrip button[aria-pressed='true'] img {
+  outline: 1px solid #eee;
+  outline-offset: 2px;
+  opacity: 1;
+}
+.jw-filmstrip span {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.jw-comment-head {
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 38px;
+  margin-bottom: clamp(14px, 1.25vw, 26px);
+}
+.journal-workspace .jw-open {
+  min-height: 36px;
+  gap: 7px;
+  color: #e3e6ec;
+  font:
+    500 13px/1.35 Inter,
+    sans-serif;
+}
+.jw-debrief dl {
+  display: grid;
+  margin: 0;
+  gap: clamp(21px, 1.6vw, 32px);
+  --spine: clamp(28px, 1.6vw, 34px);
+}
+.jw-debrief dl > div {
+  position: relative;
+  isolation: isolate;
+  padding-left: calc(var(--spine) + 13px);
+  min-width: 0;
+}
+.jw-debrief dt {
+  position: relative;
+  min-height: 24px;
+  color: #acb1be;
+}
+.jw-debrief dt > span {
+  position: absolute;
+  left: calc(-1 * var(--spine) - 13px);
+  top: 50%;
+  translate: 0 -50%;
+  width: var(--spine);
+  height: var(--spine);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #191a1d;
+  border: 1px solid #34353c;
+  color: #dbdee8;
+}
+.jw-debrief dl > div:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--spine) + 3px);
+  bottom: calc(-1 * clamp(16px, 1.2vw, 23px));
+  width: 1px;
+  background: #2e3035;
+  left: calc(var(--spine) / 2);
+  z-index: -1;
+}
+.jw-debrief dd {
+  margin: 5px 0 0;
+  font:
+    400 clamp(15px, 0.93vw, 18px)/1.54 Inter,
+    sans-serif;
+  letter-spacing: -0.012em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: #f1f2f6;
+}
+.jw-add {
+  background: #131416;
+  border: 1px dashed #44464e;
+  cursor: pointer;
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 7px;
+  align-items: center;
+  min-height: clamp(206px, 19vw, 342px);
+  transition: background-color 0.2s;
+}
+.jw-add strong {
+  font: 530 19px/1.4 var(--jw-title);
+}
+.jw-photo-icon {
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+  height: 49px;
+  width: 49px;
+  border-radius: 15px;
+  background: #202229;
+  color: #ccd8f0;
+}
+.jw-unwritten {
+  color: var(--jw-muted);
+  max-width: 35ch;
+}
+.jw-unwritten p {
+  font-size: 16px;
+  color: #ecedf1;
+  margin: 14px 0 6px;
+}
+.jw-archive {
+  margin-inline: auto;
+  max-width: 880px;
+  margin-top: 32px;
+}
+.jw-days button {
+  padding: 18px 2px;
+  gap: 6px;
+}
+.jw-days button time {
+  font-size: 16px;
+}
+.jw-days button span {
+  font-size: 14px;
+}
+.jw-archive h2 {
+  font-size: clamp(25px, 1.85vw, 34px);
+  margin-bottom: 20px;
+}
+.journal-workspace
+  :is(.jw-month button, .jw-open, .jw-filmstrip button, .jw-add, .jw-asset h3):focus-visible {
+  outline: 2px solid var(--jw-focus) !important;
+  outline-offset: 2px !important;
+  box-shadow: none !important;
+}
+.jw-asset h3:focus:not(:focus-visible) {
+  outline: 0;
+}
+.jw-month-head button:disabled {
+  opacity: 0.36;
+  cursor: default;
+}
+@media (hover: hover) {
+  .jw-month-head button:hover,
+  .jw-calendar-week button:not([aria-current]):hover > span:first-child {
+    background: #25262b;
+  }
+  .jw-month-head button:hover,
+  .jw-open:hover,
+  .jw-calendar-foot button:hover {
+    color: #fff;
+  }
+  .jw-add:hover {
+    background: #191b20;
+    border-color: #727782;
+  }
+  .jw-chart:hover > span {
+    background: #24282f;
+  }
+  .jw-identity strong {
+    transition: color 0.16s;
+  }
+  .jw-trades li > button:hover .jw-identity strong {
+    color: #aac4ff;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .jw-proof,
+  .jw-archive,
+  .jw-entry[data-writing='true'] {
+    animation: jw-surface-in 0.19s ease-out both;
+  }
+  @keyframes jw-surface-in {
+    from {
+      opacity: 0.2;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+@media (min-width: 1850px) {
+  .journal-workspace {
+    --jw-rail: clamp(365px, 18vw, 430px);
+    --jw-gutter: clamp(32px, 2.2vw, 48px);
+  }
+  .jw-weekdays,
+  .jw-calendar-foot {
+    font-size: 14px;
+  }
+  .jw-rail .jw-index-head {
+    margin-bottom: 14px;
+  }
+  .jw-trades li > button {
+    min-height: 92px;
+  }
+  .jw-entry-text p {
+    max-width: 52ch;
+  }
+  .jw-entry-text {
+    min-height: 3.15em;
+  }
+  .jw-proof {
+    grid-template-columns: minmax(0, 2.04fr) minmax(0, 1fr);
+  }
+  .jw-debrief h4 {
+    font-size: 24px;
+  }
+  .journal-workspace .jw-open {
+    font-size: 15px;
+  }
+  .jw-debrief dl {
+    gap: 38px;
+  }
+  .jw-debrief dd {
+    max-width: 36ch;
+    font-size: 19px;
+  }
+  .jw-asset-sub,
+  .jw-link-mark {
+    font-size: 16px;
+  }
+  .jw-figures dt {
+    font-size: 15px;
+  }
+  .jw-figures dd {
+    font-size: 26px;
+  }
+  .jw-engraving {
+    background-size: 80% auto;
+  }
+  .jw-chart img {
+    max-height: 800px;
+  }
+}
+@media (max-width: 1280px) {
+  .journal-workspace {
+    --jw-gutter: 23px;
+    --jw-rail: 291px;
+    --jw-space: 21px;
+  }
+  .jw-engraving {
+    background-size: auto 100%;
+    mask-image: linear-gradient(90deg, transparent 20%, #0006 53%, #000 88%);
+  }
+  .jw-entry-text p {
+    width: 67%;
+  }
+  .jw-prices .jw-path {
+    font-size: 11px;
+  }
+  .jw-proof {
+    grid-template-columns: minmax(0, 1.65fr) minmax(246px, 1fr);
+    gap: 21px;
+  }
+  .jw-debrief dl {
+    gap: 17px;
+  }
+  .jw-debrief dd {
+    font-size: 14px;
+  }
+  .jw-comment-head {
+    margin-bottom: 8px;
+  }
+}
+@media (max-width: 1130px) {
+  .jw-proof {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .jw-debrief dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+  .jw-debrief dl > div {
+    padding: 0;
+  }
+  .jw-debrief dt > span {
+    position: static;
+    translate: none;
+    width: auto;
+    height: auto;
+    border: 0;
+    background: transparent;
+    margin-right: 8px;
+  }
+  .jw-debrief dl > div::after {
+    display: none;
+  }
+  .jw-figures > div {
+    padding-inline: 13px;
+  }
+  .jw-figures dd {
+    font-size: 18px;
+  }
+  .jw-asset-sub {
+    gap: 6px 8px;
+  }
+  .jw-asset-sub .jw-link-mark {
+    padding-left: 0;
+    border: 0;
+  }
+  .jw-entry-text p {
+    width: 72%;
+  }
+  .jw-engraving {
+    mask-image: linear-gradient(90deg, transparent 25%, #0004 61%, #000 97%);
+  }
+}
+@media (max-width: 995px) {
+  .journal-workspace {
+    --jw-rail: 255px;
+    --jw-gutter: 18px;
+    --jw-display: 29px;
+    --jw-pad: 20px;
+  }
+  .jw-asset-sub {
+    font-size: 13px;
+  }
+  .jw-asset h3 {
+    font-size: 23px;
+  }
+  .jw-evidence-head {
+    align-items: start;
+    flex-direction: column;
+  }
+  .jw-figures {
+    width: 100%;
+  }
+  .jw-figures > div {
+    flex: 1;
+    padding-inline: 13px;
+  }
+  .jw-figures > div:last-child {
+    text-align: right;
+  }
+  .jw-figures dt {
+    font-size: 12px;
+  }
+  .jw-index .jw-identity {
+    gap: 5px;
+  }
+  .jw-rail .jw-path {
+    font-size: 10px;
+  }
+  .jw-rail .jw-prices {
+    max-width: 52%;
+  }
+  .jw-rail .jw-row-main {
+    max-width: 49%;
+  }
+  .jw-month-head h3 {
+    font-size: 17px;
+  }
+  .jw-debrief dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .jw-calendar-week button {
+    height: 44px;
+  }
+  .jw-debrief dt {
+    color: #c7cbd1;
+  }
+  .jw-comment-head {
+    margin-bottom: 14px;
+  }
+  .jw-engraving {
+    background-position: 82% center;
+    opacity: 0.8;
+  }
+  .jw-entry-text p {
+    width: 82%;
+    max-width: 44ch;
+  }
+  .jw-date {
+    gap: 7px;
+  }
+}
+@media (max-width: 820px) {
+  .journal-workspace {
+    --jw-pad: 23px;
+    --jw-display: clamp(26px, 4.6vw, 32px);
+  }
+  .jw-header {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .jw-head-tools {
+    gap: 8px;
+    max-width: 100%;
+  }
+  .jw-header [data-account-switcher] {
+    width: auto;
+    min-width: 120px;
+    max-width: 100%;
+  }
+  .jw-day {
+    display: flex;
+    flex-direction: column;
+    gap: 19px;
+    align-items: stretch;
+  }
+  .jw-rail {
+    display: contents;
+  }
+  .jw-month {
+    order: -1;
+    padding-bottom: 6px;
+  }
+  .jw-month-head {
+    margin-bottom: 2px;
+    min-height: 40px;
+  }
+  .jw-month-head .jw-week-toggle {
+    display: grid;
+  }
+  .jw-month[data-expanded='true'] .jw-week-toggle svg {
+    rotate: 180deg;
+  }
+  .jw-calendar-week button {
+    height: 44px;
+  }
+  .jw-month-head button {
+    height: 44px;
+    width: 44px;
+  }
+  .jw-calendar-arrows {
+    gap: 0;
+  }
+  .jw-month[data-expanded='false'] .jw-calendar-week[data-current='false'],
+  .jw-month[data-expanded='false'] .jw-calendar-foot {
+    display: none;
+  }
+  .jw-calendar-foot button {
+    min-height: 44px;
+  }
+  .jw-weekdays {
+    margin-bottom: 0;
+  }
+  .jw-weekdays > span {
+    font-size: 12px;
+  }
+  .jw-index {
+    padding: 5px 0 0;
+    margin: 0;
+    border-top: 0;
+  }
+  .jw-index-head {
+    border-bottom: 1px solid var(--jw-divider);
+    margin-bottom: 0;
+    padding-bottom: 13px;
+  }
+  .jw-trades li > button {
+    padding: 12px 0;
+    min-height: 66px;
+  }
+  .jw-rail .jw-path {
+    font-size: 12px;
+  }
+  .jw-index .jw-identity {
+    gap: 8px;
+  }
+  .jw-rail .jw-prices {
+    max-width: 48%;
+  }
+  .jw-prices span[data-outcome] {
+    font-size: 15px;
+  }
+  .jw-asset h3 {
+    font-size: 24px;
+  }
+  .jw-asset-sub {
+    gap: 5px 12px;
+  }
+  .jw-asset-sub .jw-link-mark {
+    border-left: 1px solid var(--jw-divider);
+    padding-left: 12px;
+  }
+  .jw-evidence-head {
+    padding-top: 0;
+    gap: 17px;
+    border: 0;
+    margin: 0;
+  }
+  .jw-exhibit {
+    padding: 22px 0 0;
+    border-top: 1px solid var(--jw-divider);
+  }
+  .jw-figures dd {
+    font-size: 19px;
+  }
+  .jw-open,
+  .jw-entry-link select,
+  .jw-entry-link option,
+  .jw-find input {
+    min-height: 44px !important;
+  }
+  .jw-entry-link select {
+    width: 100%;
+  }
+  .jw-engraving {
+    background-position: right bottom;
+    opacity: 1;
+  }
+  .jw-entry-text p {
+    width: 70%;
+  }
+  .jw-debrief dd {
+    font-size: 16px;
+  }
+  .jw-debrief dl {
+    gap: 22px;
+  }
+  .jw-debrief dl > div {
+    padding-left: 42px;
+  }
+  .jw-debrief dt > span {
+    position: absolute;
+    top: 50%;
+    left: -42px;
+    translate: 0 -50%;
+    height: 30px;
+    width: 30px;
+    border: 1px solid var(--jw-divider);
+    background: #17181a;
+  }
+  .jw-debrief dl > div:not(:last-child)::after {
+    display: block;
+    bottom: -16px;
+    left: 15px;
+  }
+  .jw-comment-head {
+    margin-bottom: 13px;
+  }
+  .jw-entry-link {
+    flex-wrap: wrap;
+  }
+  .jw-browse-hint {
+    font-size: 14px;
+  }
+  .jw-browse-hint svg {
+    rotate: 90deg;
+    flex: none;
+  }
+  .jw-archive {
+    margin-top: 20px;
+  }
+}
+@media (max-width: 540px) {
+  .journal-workspace {
+    --jw-pad: 18px;
+    --jw-note: 16px;
+    --jw-display: clamp(22px, 6.3vw, 29px);
+  }
+  .journal-workspace .jw-header {
+    margin-bottom: 4px;
+  }
+  .jw-head-tools:has([data-account-switcher]) {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .jw-day {
+    gap: 14px;
+  }
+  .jw-month {
+    padding-bottom: 2px;
+    border-top: 1px solid var(--jw-line);
+    padding-top: 4px;
+  }
+  .jw-month-head h3 {
+    font-size: 16px;
+  }
+  .jw-calendar-week button > span:first-child {
+    height: 32px;
+  }
+  .jw-weekdays > span {
+    line-height: 19px;
+  }
+  .jw-date-head h2 {
+    max-width: 100%;
+  }
+
+  .jw-date-head svg {
+    width: 16px;
+  }
+  .jw-entry {
+    margin-top: 13px;
+    gap: 16px;
+  }
+  .jw-entry-text p {
+    width: 100%;
+    font-size: 16px;
+    line-height: 1.48;
+  }
+  .jw-engraving {
+    inset: auto 0 0 auto;
+    width: 100%;
+    height: 100%;
+    background-size: auto 76%;
+    mask-image: linear-gradient(0deg, black, transparent 73%);
+    opacity: 0.72;
+  }
+  .jw-entry-text p {
+    color: #ecf0f8;
+    text-shadow: 0 1px 4px #101114;
+  }
+  .jw-writing:has(.jw-write) .jw-engraving {
+    opacity: 0.19;
+  }
+  .jw-write-foot {
+    gap: 5px 8px;
+  }
+  .jw-write-foot span {
+    flex-basis: 100%;
+  }
+  .jw-write-foot span:empty {
+    display: none;
+  }
+  .jw-counter {
+    margin-right: auto;
+  }
+  .jw-reader-actions {
+    gap: 6px;
+  }
+  .jw-entry small,
+  .jw-write-foot span {
+    font-size: 12px;
+  }
+  .jw-index {
+    margin-top: 6px;
+  }
+  .jw-trades li > button {
+    min-height: 65px;
+    padding: 10px 0;
+  }
+  .jw-prices,
+  .jw-row-main {
+    gap: 3px;
+  }
+  .jw-trade-count {
+    line-height: 19px;
+    min-width: 20px;
+  }
+  .jw-figures {
+    flex-wrap: nowrap;
+  }
+  .jw-figures > div {
+    padding-inline: 8px;
+  }
+  .jw-figures dd {
+    font-size: clamp(16px, 4.55vw, 20px);
+  }
+  .jw-figures dt {
+    font-size: 12px;
+    letter-spacing: -0.01em;
+  }
+  .jw-asset-sub .jw-link-mark {
+    font-size: 12px;
+  }
+  .jw-debrief dl > div {
+    padding-left: 41px;
+  }
+  .jw-debrief dt > span {
+    left: -41px;
+  }
+  .jw-chart {
+    border-radius: 11px;
+  }
+  .jw-debrief dd {
+    font-size: 15px;
+  }
+  .jw-archive {
+    margin-top: 16px;
+  }
+  .jw-setup-name {
+    font-size: 13px;
+  }
+  .jw-add {
+    min-height: 175px;
+    padding: 18px;
+  }
+}
+@media (max-width: 360px) {
+  .journal-workspace {
+    --jw-pad: 14px;
+  }
+  .jw-calendar-week button > span:first-child {
+    height: 29px;
+  }
+  .jw-figures dt {
+    font-size: 11px;
+  }
+  .jw-figures dd {
+    font-size: 15px;
+  }
+  .jw-counter {
+    font-size: 11px !important;
+  }
+  .jw-rail .jw-path {
+    font-size: 11px;
+  }
+  .jw-entry .jw-write-foot {
+    gap: 4px;
+  }
+  .jw-asset-sub {
+    gap: 6px;
+  }
+  .jw-asset-sub .jw-link-mark {
+    padding-left: 6px;
+  }
+}
+@media (forced-colors: active) {
+  .jw-calendar-week button[aria-current='date'] > span:first-child {
+    outline: 2px solid Highlight;
+  }
+  .jw-engraving {
+    display: none;
+  }
+  .journal-workspace :is(.jw-find, .jw-write, .jw-date):focus-within {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .jw-trades li > button[aria-pressed='true'] .jw-identity strong {
+    text-decoration-color: CanvasText;
+  }
+  .jw-month i[data-outcome] {
+    border: 1px solid CanvasText;
+  }
+}
+@media (max-width: 540px) {
+  .jw-engraving {
+    mask-image: linear-gradient(0deg, #000 0%, #0007 36%, transparent 73%);
+  }
+  .jw-date-head {
+    gap: 0 8px;
+  }
+  .jw-write-foot .jw-counter {
+    font-variant-numeric: tabular-nums;
+  }
+}
+@media (min-width: 821px) {
+  .jw-writing:has(.jw-entry-text p) .jw-engraving {
+    opacity: 0.95;
+  }
+  .jw-month-head button::after,
+  .jw-open::after {
+    content: '';
+    position: absolute;
+    inset: 50% auto auto 50%;
+    width: max(100%, 34px);
+    height: 44px;
+    transform: translate(-50%, -50%);
+  }
+  .jw-month-head button,
+  .jw-open {
+    position: relative;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .journal-workspace * {
+    transition: none !important;
+  }
+}

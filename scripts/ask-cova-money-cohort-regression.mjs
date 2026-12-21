@@ -66,7 +66,9 @@ function checkGroups(api,result,records,q){
    const rendered=api.renderAskCovaQueryAnswer(result,answer);
    if(cell.value===null){assert.equal(rendered,null,'unavailable money cannot become a rendered fact');continue;}
    assert.ok(rendered);const amount=cell.value.replace('-',''),display=(cell.value.startsWith('-')?'−':'')+(cell.currency==='USD'?'$':cell.currency+' ')+amount;
-   assert.equal(rendered.paragraphs[0],(count?count.value+' records at ':'saved amount: ')+display+'.');
+   assert.equal(cell.display,display,'exact amount on the checked atom');
+   const chatDisplay=display.endsWith('.00')?display.slice(0,-3):display;
+   assert.equal(rendered.paragraphs[0],(count?count.value+' records at ':'saved amount: ')+chatDisplay+'.');
    assert.deepEqual([...rendered.tradeIds].sort(),[...group.ids].sort());
    assert.ok(rendered.scopeNotices.includes(cell.field+': '+cell.basis+'.'),'rendered basis remains attached to the fact');
   }

@@ -10,6 +10,7 @@ import {
 } from "../api/_lib/auth.js";
 import { supabaseServiceHeaders } from "../api/_lib/supabase.js";
 import {
+  account as validAccount,
   assertRecords,
   assertWrites,
   uuid,
@@ -47,6 +48,8 @@ async function workspaceRest(path: string, options: any = {}) {
   const data = await response.json();
   if (!response.ok) {
     const message = String(data?.message || "");
+    if (path === 'rpc/cova_remove_trading_account' && data.code === '42501')
+      throw new WorkspaceOperationRejection(403,'Account removal was not allowed.',options.body.p_operation,'removal_unavailable');
     if (["revision_conflict", "deleted_record", "trade_account_changed", "missing_delete_target"].includes(message))
       throw new WorkspaceOperationRejection(409,
         "A newer change exists. Review the account copy before saving.", options.body?.p_operation, message);
@@ -182,6 +185,34 @@ export function createWorkspaceHandler({
         const askHandler = body.protocolVersion === "ask-cova-v3" ? askCova : askCovaQuery;
         return await askHandler({ body, rawBody: req.body, user,
           environment: environment(), rest: rest === workspaceRest ? undefined : rest }, res);
+      }
+      if (body?.action === "remove_trading_account") {
+        if (!validAccount(body.account) || body.account === "all" || !uuid(body.operationId) ||
+            !Number.isSafeInteger(body.revision) || body.revision < 0 ||
+            Object.keys(body).some(k => !["action","owner","account","revision","operationId"].includes(k)))
+          throw new ApiError(400, "Invalid account removal.");
+        const receipt = await rest("rpc/cova_remove_trading_account", {body:{p_owner:user.id,
+          p_account:body.account,p_revision:body.revision,p_operation:body.operationId}});
+        if (receipt?.removedTradingAccount !== body.account || receipt.expectedRevision !== body.revision || receipt.operationId !== body.operationId)
+          throw Error("Unexpected account removal receipt");
+        return res.status(200).json({owner:user.id,...receipt});
+      }
+      if (body?.action === 'resolve_trading_account_removal') {
+        const {account,revision,operationId}=body;
+        if (!uuid(operationId) || !validAccount(account) || account==='all' || !Number.isSafeInteger(revision) || revision<0 ||
+            Object.keys(body).some(k=>!['action','owner','account','revision','operationId'].includes(k))) throw new ApiError(400,'Invalid removal receipt.');
+        // The unique operation key is the commit point for the whole removal. A
+        // negative receipt wins only if no positive receipt committed. A delayed
+        // request then conflicts (and rolls back) instead of deleting later data.
+        const cancelled={operationId,expectedRevision:revision,cancelledTradingAccount:account};
+        await rest('workspace_operations',{body:{owner_id:user.id,operation_id:operationId,
+          content_hash:createHash('sha256').update(JSON.stringify(cancelled)).digest('hex'),receipt:cancelled},
+          query:{on_conflict:'owner_id,operation_id'},prefer:'resolution=ignore-duplicates,return=representation'});
+        const rows=await rest('workspace_operations',{query:{owner_id:'eq.'+user.id,operation_id:'eq.'+operationId,select:'receipt',limit:'1'}});
+        const r=Array.isArray(rows) && rows.length===1 && rows[0].receipt;
+        if (!r || r.operationId!==operationId || r.expectedRevision!==revision ||
+            (r.removedTradingAccount!==account && r.cancelledTradingAccount!==account)) throw Error('Invalid removal receipt');
+        return res.status(200).json({owner:user.id,operationId,account,revision,removed:r.removedTradingAccount===account});
       }
       const settings = async () => {
         const rows = await rest("workspace_settings", {

@@ -1,5 +1,5 @@
 /* Risk Desk is the visual authority. Scope excludes its approved canvas, cards and Ask Cova. */
-/* Shared outer framing below is the sole authorized Risk Desk exception. */
+/* Keep navigation and utilities independent of the main action controls. */
 html:root:root .oa-dashboard-app .oa-dashboard-shell:not([data-workspace-section="dashboard"]) {
  & :is(.section-shell-workspace,.passport-workspace > .deferred-paint-section,.oauth-connection) { padding:0!important; min-height:0!important; background:transparent!important; overflow:visible; }
  & .section-shell-content { max-width:none!important; }
@@ -71,14 +71,24 @@ html:root:root .oa-dashboard-app .oa-dashboard-shell:not([data-workspace-section
  & .oauth-unavailable { max-width:760px; margin:0; }
 }
 html:root:root:has(.oa-dashboard-shell:not([data-workspace-section="dashboard"])) {
- & :is(.li-button,.accounts-button,.passport-utility-controls button,.session-progression button,.oauth-connection button,.cova-profile-dialog button,.workspace-search-dialog button,.workspace-menu-close,.cova-account-menu-trigger) {
+ & :where(.li-button,.accounts-button,.passport-utility-controls button,.session-progression button,.oauth-connection button,.cova-profile-dialog button,.workspace-search-dialog button,.workspace-menu-close,.cova-account-menu-trigger) {
   display:inline-flex; align-items:center; justify-content:center; position:relative; box-sizing:border-box;
   min-height:36px!important; height:36px!important; gap:7px!important; padding:0 12px!important;
   font:500 13px/18px Inter,Arial,sans-serif!important; letter-spacing:0!important;
   border:1px solid #3b414c!important; border-radius:6px!important; background:#1b1e24!important; background-image:none!important;
   color:#e5eaf2!important; box-shadow:none!important; text-shadow:none!important; cursor:pointer;
  }
- & :is(.li-button-primary,.accounts-button-primary,.passport-workspace-share,.oauth-connection .cova-button-primary) { background:#0055ff!important; border-color:#0055ff!important; color:white!important; }
+ & button:is(.li-button,.accounts-button,.oauth-connection .cova-button):not(:where(.li-button-quiet,.manual-account-actions button)) {
+   min-height:var(--desk-action-height)!important; height:auto!important; padding:0 16px!important;
+   border-radius:var(--desk-action-radius)!important; background:var(--desk-secondary)!important;
+   border-color:var(--desk-outline)!important; font:var(--desk-action-font)!important;
+ }
+ & button:is(.li-button-primary,.accounts-button-primary,.passport-workspace-share,.oauth-connection .cova-button-primary) {
+   background:var(--desk-primary)!important; border-color:transparent!important; color:white!important;
+ }
+ & :is(button.li-button-primary,button.accounts-button-primary):enabled:hover {
+   background:var(--desk-primary-hover)!important; border-color:transparent!important;
+ }
  & :is(.li-button-quiet,.manual-account-actions .accounts-button,.cova-account-menu-trigger) { background:transparent!important; border-color:transparent!important; }
  & :is(.li-button,.accounts-button,.passport-utility-controls button,.oauth-connection button):enabled:hover { border-color:#657080!important; }
  & :is(.li-button,.accounts-button,.passport-utility-controls button):disabled { opacity:1!important; color:#a9b7ce!important; cursor:not-allowed; }
@@ -146,7 +156,7 @@ html:root:root .oa-dashboard-app .oa-dashboard-shell:not([data-workspace-section
 @media(max-width:850px) {
  html:root:root .oa-dashboard-app .oa-dashboard-shell:not([data-workspace-section="dashboard"]) {
   & .astra-workspace-page { padding:80px 20px 32px; }
-  & .workspace-page-title { margin-left:0; }
+  & .workspace-page-title { margin-left:-4px; min-height:44px; }
   & .workspace-page-title h1 { font-size:28px; line-height:32.2px; font-weight:600; letter-spacing:-.035em; }
  }
 }
@@ -157,6 +167,11 @@ html:root:root .oa-dashboard-app .oa-dashboard-shell:not([data-workspace-section
  }
 }
 
+@media (max-width:340px) {
+ html:root:root .oa-dashboard-app .oa-dashboard-shell:not([data-workspace-section="dashboard"]) .workspace-page-title h1 {
+  font-size:25px!important; line-height:1.15!important;
+ }
+}
 /* One bounded canvas for every protected tab; no scale or typography changes.
    At 2560: 160px centering + 64px inner gutter = 224px on each side.
    Drawer and native dialogs remain viewport-owned, outside this frame. */

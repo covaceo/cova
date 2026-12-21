@@ -1,0 +1,29 @@
+/* The Risk Desk action scale is shared by signed-in pages and review portals.
+   Link, icon, destructive and picker controls keep their own semantics. */
+:root {
+  --desk-action-height: 40px;
+  --desk-action-radius: 12px;
+  --desk-action-font: 500 14px/18px Inter, Arial, sans-serif;
+  --desk-primary: #0055ff;
+  --desk-primary-hover: #164fe2;
+  --desk-outline: #51535a;
+  --desk-secondary: #151515;
+  --desk-divider: #2d2d31;
+  --desk-panel: #111112;
+  --desk-panel-radius: 15px;
+}
+@media (max-width: 650px), (pointer: coarse) {
+  :root { --desk-action-height: 44px; }
+}
+
+/* Shared by the trade ledger, the journal index and the selected trade. */
+.ledger-side[data-side] {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font: 550 12px/18px Inter, Arial, sans-serif;
+}
+.ledger-side[data-side='Long'] { color: #a0ecc2; background: #173b28; }
+.ledger-side[data-side='Short'] { color: #ffc0ca; background: #41212a; }

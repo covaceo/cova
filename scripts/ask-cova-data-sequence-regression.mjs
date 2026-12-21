@@ -39,7 +39,7 @@ test('Explain my drawdown restores legacy exact reported decline with explicit r
  assert.match(r.scopeNotices.join(' '),/initial zero.*not.*account balance/i);assert.match(r.scopeNotices.join(' '),/not.*intratrade|excludes.*while.*open/i);assert.match(r.scopeNotices.join(' '),/trade records.*not.*completed positions/i);
  assert.ok(r.observations[0].predicates.includes('initial_zero_not_balance'));assert.deepEqual(r.support[0].rows.map(s=>s.recordId).sort(),records.map(s=>s.recordId).sort());
  const raw={version:'ask-cova-answer-v2',paragraphs:[{text:`Reported drawdown: {{f:${cell(r,'reported_drawdown').id}}}`,evidence:[r.observations[0].id]}],detail:[]};
- assert.equal(A.renderAskCovaQueryAnswer(r,raw).paragraphs[0],'Reported drawdown: $150.00');assert.doesNotMatch(JSON.stringify(Q.askCovaQueryModelPayload(r)),/manual-z|manual-a|manual-m/);
+ assert.equal(A.renderAskCovaQueryAnswer(r,raw).paragraphs[0],'Reported drawdown: $150');assert.doesNotMatch(JSON.stringify(Q.askCovaQueryModelPayload(r)),/manual-z|manual-a|manual-m/);
  const reordered=await Q.executeAskCovaQuery(await context([...records].reverse()),p);assert.deepEqual(reordered,r,'input storage order never implies chronology');
  const previous=await legacy.buildAskCovaCatalog({ownerId:'fixture',account:'local',range:'all',question:'explain_drawdown',trades:records.map(r=>r.payload)});assert.equal(previous.candidates[0].id,'drawdown');assert.equal(legacy.askCovaModelPayload(previous).facts.find(f=>f.id==='drawdown').value,'150.00');
 });

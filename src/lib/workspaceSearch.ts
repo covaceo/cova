@@ -52,10 +52,11 @@ export type WorkspaceSearchResult = SearchBase & (
 );
 const pages: {section: Section; title: string; aliases: string}[] = [
   { section: 'dashboard', title: 'Risk Desk', aliases: 'dashboard overview results performance trades history journal calendar daily notes equity drawdown' },
+  { section: 'journal', title: 'Journal', aliases: 'trade reviews screenshots debrief session notes journal' },
   { section: 'import', title: 'Accounts', aliases: 'import link connect broker csv upload tradovate ninjatrader rithmic manual accounts' },
   { section: 'coach', title: 'Insights', aliases: 'analytics analysis coach setups discipline patterns' },
   { section: 'rules', title: 'Limits', aliases: 'rules risk thresholds settings loss contracts' },
-  { section: 'ask-cova', title: 'Ask Cova', aliases: 'ask chat assistant conversation questions' },
+  { section: 'ask-cova', title: 'Covee', aliases: 'ask cova ask covee chat assistant conversation questions' },
 ];
 const normalize = (text: string) => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim();
 const accountLabel = (account: string, names: Record<string, string>) => names[account] || (account === 'all' ? 'All accounts' : account === 'local' ? 'Manual account' : account);
@@ -71,7 +72,7 @@ function uniqueItems<T>(items: readonly T[], key: (item: T) => string): {item: T
 }
 export function buildWorkspaceSearchIndex(snapshot: SearchSnapshot, owner: string, targets: readonly DeskTarget[] = [], askCovaEnabled = false): WorkspaceSearchResult[] {
   if (!owner.trim() || snapshot.owner !== owner) return [];
-  const result: WorkspaceSearchResult[] = pages.filter(page => page.section !== 'ask-cova' || askCovaEnabled).map(page => ({kind:'Page',key:`page:${page.section}`,title:page.title,section:page.section,context:({coach:'Review trading patterns',rules:'Set loss and size limits',dashboard:'Return to the overview',import:'Manage accounts and imports','ask-cova':'Ask about your saved trading history'} as Partial<Record<Section,string>>)[page.section] || 'Workspace page',text:page.aliases,searchText:normalize(`${page.title} ${page.aliases}`)}));
+  const result: WorkspaceSearchResult[] = pages.filter(page => page.section !== 'ask-cova' || askCovaEnabled).map(page => ({kind:'Page',key:`page:${page.section}`,title:page.title,section:page.section,context:({coach:'Review trading patterns',rules:'Set loss and size limits',dashboard:'Return to the overview',journal:'Review trades and session notes',import:'Manage accounts and imports','ask-cova':'Ask about your saved trading history'} as Partial<Record<Section,string>>)[page.section] || 'Workspace page',text:page.aliases,searchText:normalize(`${page.title} ${page.aliases}`)}));
   for (const target of targets) {
     const {kind,title,context,aliases} = deskSearchTargets[target];
     result.push({kind,key:`desk:${target}`,target,title,context,text:'',searchText:normalize(`${title} ${context} ${aliases}`)});

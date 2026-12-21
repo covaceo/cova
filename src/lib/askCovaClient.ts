@@ -18,7 +18,7 @@ async function liveSession(): Promise<Session> {
   return client ? (await client.auth.getSession()).data.session : null;
 }
 export const ASK_COVA_SESSION_TIMEOUT_MS = 5000;
-type AskCovaTransportOptions = { boundedSession?: boolean };
+type AskCovaTransportOptions = { boundedSession?: boolean; beforeDispatch?: () => void };
 // Opt-in for v4 only. A late/uncooperative session can never resume dispatch.
 async function boundedSession(resolve: () => Promise<Session>, caller?: AbortSignal | null): Promise<Session> {
   const deadline = new AbortController();
@@ -66,6 +66,9 @@ export function createAskCovaTransport(owner: string, dependencies: {
     if (!dependencies.current() || session?.user.id !== owner || !session.access_token) throw Error('Session changed');
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${session.access_token}`);
+    // Session resolution yielded to other tabs. Recheck the request itself,
+    // not just the signed-in owner, with no await between the check and fetch.
+    options.beforeDispatch?.();
     const response = await dependencies.fetch(input, { ...init, headers, credentials: 'same-origin' });
     if (init.signal?.aborted || !dependencies.current()) { cancelResponse(response); throw Error('Session changed'); }
     return response;
@@ -165,13 +168,13 @@ function rejectionMessage(status: number, data: unknown): string | undefined {
   const error = data as { status: unknown; error: unknown };
   if (error.status !== 'unavailable') return;
   if (status === 503 && error.error === 'budget_unavailable')
-    return "Ask Cova can't check its availability right now. Your trades are unchanged.";
+    return "Covee can't check its availability right now. Your trades are unchanged.";
   if (status !== 429) return;
   switch (error.error) {
     case 'request_in_progress': return "The previous request hasn't cleared yet. Wait a moment, then try again.";
-    case 'duplicate_request': return 'Ask Cova has already received this request. Ask a new question to continue.';
-    case 'daily_limit': return "You've reached Ask Cova's daily question limit. Your trades are unchanged.";
-    case 'budget_exhausted': return "Ask Cova has reached its usage limit and can't answer right now. Your trades are unchanged.";
+    case 'duplicate_request': return 'Covee has already received this request. Ask a new question to continue.';
+    case 'daily_limit': return "You've reached Covee's daily question limit. Your trades are unchanged.";
+    case 'budget_exhausted': return "Covee has reached its usage limit and can't answer right now. Your trades are unchanged.";
     case 'rate_limited': return 'Too many questions in a short time. Wait a moment before asking Cova again.';
     // Unknown codes retain the generic HTTP fallback.
     default: return;
@@ -183,10 +186,10 @@ export async function requestAskCova(input: AskCovaRequest, signal: AbortSignal,
   current: () => boolean = () => (transportAuthorities.get(transport) ?? workspaceOwnerCurrent)(input.owner)): Promise<AskCovaResponse> {
   const unavailable = (status = 0): AskCovaResponse => ({ status: 'unavailable', message:
     status === 401 ? 'Your session changed. Sign in again to ask Cova.' :
-    status === 403 ? 'Ask Cova needs saved account storage and an active session.' :
+    status === 403 ? 'Covee needs saved account storage and an active session.' :
     status === 409 ? 'Your saved trades changed. Let them finish syncing, then ask again.' :
-    status === 429 ? 'Ask Cova has reached its limit for now. Your trades are still here.' :
-    status === 404 ? 'Ask Cova is not available yet.' :
+    status === 429 ? 'Covee has reached its limit for now. Your trades are still here.' :
+    status === 404 ? 'Covee is not available yet.' :
     "I couldn't check that answer. Your trades are unchanged. Try again when you're ready." });
   try {
     signal.throwIfAborted();

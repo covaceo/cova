@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { FaLayerGroup, FaWallet } from "react-icons/fa6";
+import { Layers, Wallet } from "lucide-react";
 import { ChevronDown } from "lucide-react";
 import { Button } from "../base-ui/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuLabel, DropdownMenuTrigger } from "../base-ui/dropdown-menu";
@@ -22,15 +22,15 @@ export default function DropdownMenu10({ options, value, onChange }: { options: 
     <DropdownMenu open={open} onOpenChange={next => setOpen(next && !blocked())}>
       <DropdownMenuTrigger asChild>
         <Button variant="outline" aria-label="Trade account" className="cova-account-menu-trigger rounded-lg">
-          <span className="cova-account-menu-prefix">Account</span>
+          <Layers aria-hidden="true" className="cm-layers"/>
           <span className="cova-account-menu-selection">{selected?.label || "Choose account"}</span>
           <ChevronDown aria-hidden="true" className="cova-account-menu-chevron" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="cova-account-menu-content bg-popover w-64 rounded-lg border p-1 shadow-md" align="end" collisionPadding={12}>
-        <DropdownMenuLabel className="cova-account-menu-label px-1 pb-1 text-sm font-semibold">Accounts</DropdownMenuLabel>
+      <DropdownMenuContent className="cova-account-menu-content bg-popover w-64 rounded-lg border p-1 shadow-md" align="start" sideOffset={8} collisionPadding={12}>
+        <DropdownMenuLabel className="cova-account-menu-label px-1 pb-1 text-sm font-semibold">Trading accounts</DropdownMenuLabel>
         {options.map(item => {
-          const Icon = item.key === "all" ? FaLayerGroup : FaWallet;
+          const Icon = item.key === "all" ? Layers : Wallet;
           return <DropdownMenuCheckboxItem key={item.key} checked={value === item.key} data-account-key={item.key}
             onCheckedChange={() => { if (blocked()) { setOpen(false); return; } if (value !== item.key) onChange(item.key); }}
             className="cova-account-menu-item group flex cursor-pointer items-center gap-3 rounded-lg p-1 data-[disabled]:opacity-40">

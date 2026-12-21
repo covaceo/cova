@@ -118,7 +118,8 @@ test('ordinary dashboard remains available while the owner tests the accuracy re
   const { analyze, defaultRules } = load('src/lib/risk.ts');
   const html = renderToStaticMarkup(React.createElement(Dashboard,{analysis:analyze([tradeFixture()],defaultRules),rules:defaultRules,go:()=>{}}));
   assert.match(html,/Max drawdown/);
-  assert.match(html,/Review details/);
+  assert.match(html,/>View report /);
+  assert.doesNotMatch(html,/Review details/);
   assert.doesNotMatch(html,/data-journal-accuracy/);
 });
 

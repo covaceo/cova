@@ -1,6 +1,26 @@
 /* Route chrome only. Keep the shared account picker and native range selector usable
    alongside the shell's existing desktop storage status and mobile menu. */
-.ask-cova-workspace .ask-cova-workspace-header { margin-bottom: .5rem; }
+/* Keep the desk navigation, but give the conversation the remaining viewport. */
+#root .cm-workspace[data-workspace-section="ask-cova"] {
+  --ask-inset:12px;
+  & > .workspace-content {width:calc(100% - clamp(24px, 3vw, 40px))!important;max-width:none!important;}
+  & .astra-workspace-page[data-astra-route="ask-cova"] {padding:var(--ask-inset) 0 0!important;}
+  & > .workspace-content > .workspace-sync-panel.workspace-sync-compact {inset:calc(var(--ask-inset) + 10px) auto auto 8px!important;width:fit-content!important;}
+  & .ask-cova-workspace-header {gap:8px!important;}
+  & .ask-cova-workspace {height:calc(100dvh - var(--cm-toolbar-height) - var(--ask-inset) - 12px);}
+  @media (max-width:850px) {
+    --ask-inset:26px;
+    & > .workspace-content > .workspace-sync-panel.workspace-sync-compact {inset:3px auto auto 6px!important;}
+  }
+  @media (min-width:700px) {
+    & .ask-cova[data-layout=welcome] .ask-inbox-content::before {flex-grow:.42;}
+    & .ask-cova[data-layout=welcome] .ask-inbox-content::after {flex-grow:1.58;}
+  }
+}
+.ask-cova-workspace {display:flex;flex-direction:column;min-height:0;}
+.ask-cova-workspace > header {flex:none;}
+.ask-cova-workspace > .ask-cova {flex:1;min-height:0;}
+.ask-cova-workspace .ask-cova-workspace-header {margin-bottom:.5rem;}
 .ask-cova-workspace-header [data-account-switcher] { min-width: 0; max-width: min(40vw, 16rem); margin-inline-start: auto; }
 .ask-cova-workspace-header .cova-account-menu-trigger { max-width: 100%; }
 .ask-cova-workspace-header .cova-account-menu-selection { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

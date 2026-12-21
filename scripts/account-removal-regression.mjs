@@ -24,6 +24,24 @@ test('old Tradovate account removal clears legacy names, journal and fee cache b
  const preview=m.prepareAccountRemoval(owner,target,trades,[target,keep]);assert.equal(preview.noteCount,1);const result=m.commitAccountRemoval(owner,preview,trades,rules,target);assert.equal(result.error,null);assert.deepEqual(result.trades,[trades[1]]);assert.equal(localStorage.getItem('cova-broker-cash-v1:7:'+owner),null);assert.equal(localStorage.getItem('cova-broker-cash-v1:8:'+owner),'keep fee evidence');assert.deepEqual(JSON.parse(localStorage.getItem('cova-account-names-v1:'+owner)),{[keep]:'Keep FFF'});assert.equal(m.prepareAccountRemoval(owner,'all',trades,['all']),null);assert.equal(m.prepareAccountRemoval(owner,'bogus',trades,['bogus']),null);
 });
 
+test('same-provider duplicate IDs: keep scoped sibling links, detach ambiguous All links without losing writing',()=>{
+ const {rules}=setup(), m=load('src/lib/accountRemoval.ts'), target='Tradovate:7', sibling='Tradovate:8', third='Tradovate:9';
+ const row=(id,accountId)=>({...trade(id,'local'),manual:undefined,source:{provider:'Tradovate',accountId}});
+ const trades=[row('shared','7'),row('gone','7'),row('shared','8'),row('other','8')];
+ localStorage.setItem('cova-react-risk-os-v2:'+owner,JSON.stringify({trades,rules,tradeAccount:'all'}));
+ const links={one:{note:'Duplicate ID',tradeId:'shared'},two:{note:'Target only',tradeId:'gone'},three:{note:'Other trade',tradeId:'other'},four:{note:'No trades today',tradeId:null}};
+ const notes=Object.fromEntries([target,sibling,third,'all'].map(k=>[k,links]));
+ const auxKey='cova-workspace-aux-v1:'+owner, legacy=k=>'cova-daily-journal-v1:'+encodeURIComponent(k)+':'+owner;
+ localStorage.setItem(auxKey,JSON.stringify({version:1,names:{},cash:{},notes}));
+ for(const [k,v] of Object.entries(notes))localStorage.setItem(legacy(k),JSON.stringify(v));
+ const preview=m.prepareAccountRemoval(owner,target,trades,[target,sibling]);assert.equal(m.commitAccountRemoval(owner,preview,trades,rules,'all').error,null);
+ const aux=JSON.parse(localStorage.getItem(auxKey)).notes;assert.equal(aux[target],undefined);assert.equal(localStorage.getItem(legacy(target)),null);
+ for(const scope of [sibling,'all',third]){
+   const expected={...links,one:{...links.one,tradeId:scope===sibling?'shared':null},two:{...links.two,tradeId:null}};
+   assert.deepEqual(aux[scope],expected,'aux '+scope);assert.deepEqual(JSON.parse(localStorage.getItem(legacy(scope))),expected,'legacy '+scope);
+ }
+});
+
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';

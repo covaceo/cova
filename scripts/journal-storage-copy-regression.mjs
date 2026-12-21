@@ -34,11 +34,14 @@ test('restored unsaved draft does not imply a completed account save', () => {
   const previous = globalThis.localStorage;
   const previousSession = globalThis.sessionStorage;
   globalThis.sessionStorage = { getItem: () => null, setItem() {} };
-  globalThis.localStorage = { getItem: () => JSON.stringify({ note: 'Synthetic unsaved draft', tradeId: null }) };
+  const owner = 'synthetic-owner', draftKey = JSON.stringify([owner,'local']);
+  const scope = JSON.stringify(['daily',draftKey,trade.date]);
+  const recoveryCopy = 'cova-journal-draft-v1:'+encodeURIComponent(scope)+':'+owner;
+  globalThis.localStorage = { getItem: k => k === recoveryCopy ? JSON.stringify({ note: 'Synthetic unsaved draft', tradeId: null }) : null };
   try {
     const markup = renderToStaticMarkup(React.createElement(MiniJournal, {
       initialDate: trade.date, actions: { accountStorage: true,
-        draftKey: JSON.stringify(['synthetic-owner', 'local']), read: () => '', save: () => true },
+        draftKey, read: () => '', save: () => true },
     }));
     assert.match(markup, /Synthetic unsaved draft/);
     assert.match(markup, /Unsaved changes/);

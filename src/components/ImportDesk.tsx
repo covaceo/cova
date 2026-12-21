@@ -15,7 +15,7 @@ import { TradovateStopHistoryCheck } from "./TradovateStopHistoryCheck";
 
 
 type ImportMode = "append" | "replace" | "merge";
-type ImportCommit = (text: string, mode?: ImportMode) => TradeMergeResult["receipt"] | null;
+type ImportCommit = (text: string, mode?: ImportMode) => TradeMergeResult["receipt"] | null | Promise<TradeMergeResult["receipt"] | null>;
 type PreparedImport = { commit: ImportCommit; commitBroker: (text: string) => TradeMergeResult["receipt"] | null; isCurrent: () => boolean; scopeKey: string; commitHistory: (text: string, accountId: string, coverage: string) => TradeMergeResult["receipt"] | null };
 type PrepareImportCsv = () => PreparedImport | null;
 type ImportEntitlements = {

@@ -2,7 +2,7 @@
    keep their own surfaces. The pair responds to the available desk (Ask open). */
 #overview-widgets {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;margin-bottom:20px;scroll-margin-top:76px;--desk-pad:clamp(14px,1.65vw,24px);--desk-cols:repeat(4,minmax(0,1fr));--desk-muted:#b4b5bd;--desk-rule:#313136}
 @media(min-width:1180px){@container (min-width:1040px){#overview-widgets{grid-template-columns:minmax(0,.98fr) minmax(0,1.02fr);gap:20px;--desk-pad:clamp(12px,1.1vw,20px)}}}
-#overview-widgets :is(.astra-stats-panel,.astra-chart-panel){box-sizing:border-box;min-width:0;margin:0!important;background:#111112!important;border:1px solid #2d2d31!important;border-radius:15px!important;box-shadow:none!important}
+#overview-widgets :is(.astra-stats-panel,.astra-chart-panel){box-sizing:border-box;min-width:0;margin:0!important;background:var(--desk-panel)!important;border:1px solid var(--desk-divider)!important;border-radius:var(--desk-panel-radius)!important;box-shadow:none!important}
 #overview-widgets .astra-stats-panel{position:relative;display:flex;flex-direction:column;padding:0!important}
 #overview-widgets :is(#desk-summary-title,#astra-equity-title){font:600 17px/1.25 Inter,Arial,sans-serif!important;letter-spacing:-.025em!important;color:#eeeef1!important;margin:0!important;text-transform:none}
 #overview-widgets .desk-summary-head,#equity-curve>.astra-panel-heading{display:flex!important;align-items:center!important;justify-content:space-between!important;gap:8px;border:0!important;border-bottom:1px solid var(--desk-rule)!important;min-height:0!important}
