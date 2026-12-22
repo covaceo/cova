@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import{readFileSync}from'node:fs';
-test('Ask Cova is mounted only on the protected Ask route with actual owner, scoped ledger, range and saved-workspace gate',()=>{
+test('Covee requires protected workspace access, actual owner, scoped ledger, range and saved-workspace gate',()=>{
  const dashboard=readFileSync('src/components/DashboardView.tsx','utf8'),app=readFileSync('src/App.tsx','utf8');
  assert.doesNotMatch(dashboard,/<AskCova\b/);
  const shell=readFileSync('src/components/WorkspaceShell.tsx','utf8');

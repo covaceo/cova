@@ -5,16 +5,17 @@ import {writeFileSync} from 'node:fs';
 
 const cases = [[1440,900],[768,1024],[390,844],[320,568],[2492,1336]];
 const midX = r => r.x + r.width / 2;
-// The SVG has clear space. Compare the painted mascot to the
-// actual glyph ink, not the renderer box to the heading's CSS line-height.
+// The mascot and image both have clear space. Measure the painted mark and
+// wordmark instead of the nominal renderer boxes, excluding the mobile menu.
 async function brandInk(p) {
-  const brand=p.locator('.ask-inbox-brand');
-  const cut=await brand.evaluate(el=>{
-    const range=document.createRange(); range.selectNodeContents(el.querySelector('h1'));
-    const r=range.getBoundingClientRect(), origin=el.getBoundingClientRect();
-    return {start:Math.floor(r.left-origin.left),end:Math.ceil(r.right-origin.left)};
+  const {clip,cut}=await p.locator('.cm-brand-block').evaluate(el=>{
+    const mark=el.querySelector('[data-covee-dock]').getBoundingClientRect();
+    const word=[...el.querySelectorAll('img')].find(img=>img.checkVisibility()).getBoundingClientRect();
+    const r=el.getBoundingClientRect();
+    return {clip:{x:mark.left,y:r.top,width:word.right-mark.left,height:r.height},
+      cut:{start:Math.floor(word.left-mark.left),end:Math.ceil(word.right-mark.left)}};
   });
-  const img=await p.screenshot({clip:await brand.boundingBox(),scale:'css'});
+  const img=await p.screenshot({clip,scale:'css'});
   return p.evaluate(async ({b64,cut})=>{
     const image=new Image(); image.src='data:image/png;base64,'+b64; await image.decode();
     const c=document.createElement('canvas'); c.width=image.width;c.height=image.height;
@@ -37,9 +38,9 @@ export async function runInboxLayoutChecks({run,out}) {
     const measure=()=>p.evaluate(()=>{
       const rect=q=>document.querySelector(q)?.getBoundingClientRect().toJSON()??null;
       const size=q=>parseFloat(getComputedStyle(document.querySelector(q)).fontSize);
-      return {root:rect('[data-ask-cova]'), pane:rect('.ask-inbox-main'), rail:rect('.ask-inbox-bar'), dock:rect('[data-orb-dock]'), home:rect('[data-orb-home]'), orb:rect('[data-orb-renderer]'), greeting:rect('.ask-cova-stage .ask-cova-state'), form:rect('.ask-cova-composer'),
+      return {root:rect('[data-ask-cova]'), pane:rect('.ask-inbox-main'), rail:rect('.ask-inbox-bar'), dock:rect('[data-covee-dock]'), home:rect('[data-orb-home]'), orb:rect('[data-orb-renderer]'), greeting:rect('.ask-cova-stage .ask-cova-state'), form:rect('.ask-cova-composer'),
         scroll:rect('.ask-cova-scroll'),question:rect('.ask-cova-question'),reply:rect('[data-cova-reply]'),typing:rect('[data-cova-processing]'),
-        titleSize:size('.ask-inbox-brand h1'), historySize:size('.ask-inbox-history h3'), recentSize:document.querySelector('.ask-inbox-history button')?size('.ask-inbox-history button'):null,
+        historySize:size('.ask-inbox-history h3'), recentSize:document.querySelector('.ask-inbox-history button')?size('.ask-inbox-history button'):null,
         greetingSize:document.querySelector('.ask-cova-stage .ask-cova-state')?size('.ask-cova-stage .ask-cova-state'):null, questionSize:document.querySelector('.ask-cova-question')?size('.ask-cova-question'):null,
         answer:rect('[data-cova-answer]'), privacy:rect('.ask-cova-privacy summary'), prompts:rect('.ask-cova-questions'), promptBoxes:[...document.querySelectorAll('.ask-cova-questions button')].map(el=>el.getBoundingClientRect().toJSON()),
         bodySize:document.querySelector('[data-cova-answer]')?size('[data-cova-answer]'):null,overflow:document.documentElement.scrollWidth-innerWidth,view:innerWidth};
@@ -50,10 +51,11 @@ export async function runInboxLayoutChecks({run,out}) {
     await p.emulateMedia({reducedMotion:'no-preference'}); await p.evaluate(()=>document.fonts.ready);
     await p.waitForFunction(()=>{const a=document.querySelector('[data-orb-home]')?.getBoundingClientRect(),b=document.querySelector('[data-orb-renderer]')?.getBoundingClientRect();return a&&b&&a.width>0&&Math.abs(a.left-b.left)<1&&Math.abs(a.top-b.top)<1;});
     const a=data.empty=await measure(); await photo('empty');
-    check(await p.getByRole('heading',{name:'Covee',exact:true}).isVisible(),'approved chat identity');
+    check(await p.locator('.cm-top .cm-ask[aria-current="page"]').isVisible(),'Covee identified by the selected navigation item');
     const promptsFit=m=>m.promptBoxes.every(r=>r.left>=m.prompts.left-1 && r.right<=m.prompts.right+1);
     check(promptsFit(a),'all three suggested questions fit without horizontal clipping');
-    check(a.root.x<=32 && width-a.root.right<=32,'available workspace must reach both outer gutters');
+    const header=await p.locator('.cm-inner').boundingBox();
+    check(Math.abs(a.rail.x-header.x)<=1 && Math.abs(a.rail.width-header.width)<=1,'chat title and tools use the header gutters');
     check(a.overflow===0 && a.view===width,'workspace must not overflow the viewport');
     check(a.root.bottom<=height+1 && a.root.bottom>height-(mobile?60:40),'inbox fills available height');
     check(Math.abs(midX(a.pane)-midX(a.form))<2 && Math.abs(midX(a.form)-midX(a.greeting))<2 && Math.abs(midX(a.form)-midX(a.orb))<2,'orb, greeting, composer centered in conversation pane');
@@ -68,8 +70,10 @@ export async function runInboxLayoutChecks({run,out}) {
       return [value[0],value[1]==='none'?'0px':value[2],value[3],value[4]];
     };
     check((await inspectFocus(composer)).slice(1,3).join(',')==='0px,none','pointer editing has no inner halo');
-    await composer.fill('Draft');await p.keyboard.press('Tab');
+    await composer.fill('Draft');
     const send=p.getByRole('button',{name:'Send message'});
+    // The editable scope pickers can now sit between the message and Send.
+    for(let i=0;i<3 && !await send.evaluate(el=>el===document.activeElement);i++) await p.keyboard.press('Tab');
     check((await inspectFocus(send)).join(',')==='true,2px,none,rgb(219, 221, 226)','send gets its own keyboard outline');
     await p.keyboard.press('Shift+Tab');
     if(await composer.evaluate(e=>e!==document.activeElement))await composer.focus();
@@ -80,9 +84,9 @@ export async function runInboxLayoutChecks({run,out}) {
     check(a.prompts.top>height*.30 && a.prompts.top<height*(mobile?.68:.53),'empty composer group near vertical center, not docked');
     check(a.home.width>=56 && a.home.width<=184 && a.home.bottom<=a.greeting.top+1,'single restrained hero orb above greeting');
     check(a.greetingSize>=22 && a.greetingSize<=32,'greeting typography');
-    check(a.titleSize>=24 && a.titleSize<=30,'Covee header');
+    check(await p.locator('.ask-inbox-bar').getByText('Covee',{exact:true}).evaluateAll(els=>els.every(e=>e.getBoundingClientRect().width<=1)),'no duplicate visible Covee heading');
     check(await p.locator('#cova-history .ask-recent-row').count()===0 && await p.locator('#cova-history .ask-recent-open').count()===0,'no seeded history');
-    const style=await p.evaluate(()=>({starter: getComputedStyle(document.querySelector('.ask-cova-questions button')).font,send:getComputedStyle(document.querySelector('.ask-cova-composer button')).borderRadius,chevron:getComputedStyle(document.querySelector('.ask-cova-privacy summary'),'::after').content}));
+    const style=await p.evaluate(()=>({starter: getComputedStyle(document.querySelector('.ask-cova-questions button')).font,send:getComputedStyle(document.querySelector('.ask-cova-composer button[type="submit"]')).borderRadius,chevron:getComputedStyle(document.querySelector('.ask-cova-privacy summary'),'::after').content}));
     check(style.starter.includes('Manrope') && parseFloat(style.starter.match(/[0-9.]+px/)[0])>=13 && style.send==='50%' && style.chevron==='none',`prompt and button cascade: ${JSON.stringify(style)}`);
     if(!mobile){
       check(a.form.width>=Math.min(760,width-88) && a.form.width<=800 && a.form.height>=120,'expanded composer');
@@ -118,9 +122,9 @@ export async function runInboxLayoutChecks({run,out}) {
     check(await p.locator('[data-orb-renderer]').count()===1 && await p.locator('.ask-cova-exchange canvas,.ask-cova-exchange img').count()===0 && Math.abs(b.orb.x-b.dock.x)<1 && Math.abs(b.orb.width-b.dock.width)<1,'single settled header orb; no reply avatar');
     await p.evaluate(()=>document.fonts.ready.then(()=>true));
     const ink=data.ink=await brandInk(p);
-    check(ink.word.height>=15 && ink.orb.height>=15 && ink.ratio>=.87 && ink.ratio<=1.16 && Math.abs(ink.orb.center-ink.word.center)<=.5 && ink.gap>=5 && ink.gap<=9,`painted Covee lockup: ${JSON.stringify(ink)}`);
+    check(ink.word.height>=10 && ink.orb.height>=b.dock.height*.8 && ink.orb.height<=b.dock.height+1 && Math.abs(ink.orb.center-ink.word.center)<=1 && ink.gap>=5 && ink.gap<=18,`painted Covee and Cova wordmark: ${JSON.stringify(ink)}`);
     const session=await p.context().newCDPSession(p);await session.send('DOM.enable');await session.send('CSS.enable');
-    try { const {root}=await session.send('DOM.getDocument');for(const [selector,expected] of [['.ask-inbox-brand h1','Manrope'],['.ask-thread-head h2','Manrope'],['[data-cova-answer]','Manrope']]){
+    try { const {root}=await session.send('DOM.getDocument');for(const [selector,expected] of [['.ask-thread-head h2','Manrope'],['[data-cova-answer]','Manrope']]){
       const {nodeId}=await session.send('DOM.querySelector',{nodeId:root.nodeId,selector});const {fonts}=await session.send('CSS.getPlatformFontsForNode',{nodeId});
       check(fonts.some(f=>f.isCustomFont&&f.glyphCount>0&&f.familyName.includes(expected)),`real glyphs in ${selector} must use ${expected}: ${JSON.stringify(fonts)}`);
     }}finally{await session.detach();}
@@ -134,7 +138,7 @@ export async function runInboxLayoutChecks({run,out}) {
     await hit(h); await hit(p.locator('.ask-recent-open').first());
     await p.locator('[data-orb-docked=true], [data-thread-active=true]').first().waitFor();
     await photo('reopened');data.reopenedInk=await brandInk(p);
-    for (const current of [data.waitingInk,data.reopenedInk]) check(Math.abs(current.orb.center-current.word.center)<=.5 && current.gap===ink.gap,'steady through typing, reply and restoration');
+    for (const current of [data.waitingInk,data.reopenedInk]) check(Math.abs(current.orb.center-current.word.center)<=1 && current.gap===ink.gap,'steady through typing, reply and restoration');
     await p.emulateMedia({forcedColors:'active'});await hit(composer);
     check(await composer.evaluate(t=>getComputedStyle(t.form).outlineWidth==='2px'),'high contrast field');
     await p.emulateMedia({forcedColors:'none'});

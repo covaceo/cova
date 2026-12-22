@@ -32,7 +32,7 @@ export async function runWorkspaceRouteChecks({run,owner,other,out}) {
     assert.equal(await accountValue(p),'local');
     assert.equal(s.asks.length,0);assert.equal(s.contexts.length,0);
     await p.locator('[data-toast-kind="sign-in"]').waitFor({state:'hidden'});
-    const controls=await p.locator('.ask-cova-workspace-header :is(select,button), .cm-top :is(.cm-brand,.operator-mobile-menu-toggle,.cm-ask,.workspace-search-trigger)').evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility()).map(el=>{
+    const controls=await p.locator('.ask-cova-composer :is([aria-label="Trade account"],[aria-label="Review range"]), .cm-top :is(.cm-brand,.operator-mobile-menu-toggle,.cm-ask,.workspace-search-trigger)').evaluateAll(nodes=>nodes.filter(el=>el.checkVisibility()).map(el=>{
       const r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);
       return {name:el.getAttribute('aria-label') || el.innerText.trim(),fits:r.left>=0 && r.right<=innerWidth,clickable:!!hit&&el.contains(hit)};
     }));

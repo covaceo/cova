@@ -18,7 +18,9 @@ export function useCoveeEyes(state: string, saved: boolean) {
   useLayoutEffect(() => {
     const gaze = eyes.current!, svg = gaze.ownerSVGElement!;
     const host = svg.closest<HTMLElement>('.ask-travel-body');
-    const inbox = svg.closest<HTMLElement>('[data-ask-cova]');
+    // The header face can outlive the quick composer. Delegate its input
+    // events to the workspace, but only react to Covee's own textarea.
+    const inbox = svg.closest<HTMLElement>('[data-ask-cova],.cm-workspace');
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     let pointer: { x: number; y: number } | null = null;
     let x = 0, y = 0, nextX = 0, nextY = 0, prev = 0, frame = 0;
@@ -36,7 +38,7 @@ export function useCoveeEyes(state: string, saved: boolean) {
         const radius = Math.hypot(dx, dy);
         const d = Math.hypot(radius, Math.max(40, r.width * 1.24));
         nextX = 7.8 * dx / d;
-        nextY = pointer ? 6.6 * dy / d : inbox?.querySelector('textarea:focus') ? 3.1 : 0;
+        nextY = pointer ? 6.6 * dy / d : inbox?.querySelector('.ask-cova-composer textarea:focus') ? 3.1 : 0;
         const over = !!pointer && radius < r.width * (close ? .51 : .39);
         if (over !== close) { close = over; svg.toggleAttribute('data-wink', over); }
       }

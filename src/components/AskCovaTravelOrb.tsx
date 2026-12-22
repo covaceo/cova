@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CoveeFace } from './CoveeFace';
 import type { GlassOrbState } from './glassOrb/renderer';
 import { travelField } from './askCovaTravelField';
@@ -7,10 +8,16 @@ import '../styles/askCovaTravelOrb.css';
 
 type Pose = { x: number; y: number; size: number };
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+const homeSize = (width:number) => Math.min(96, Math.max(56, width * .62)) / .885;
 
-export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: {
-  state: GlassOrbState; docked: boolean; animateDock?: boolean; onDocked?: () => void;
+export function AskCovaTravelOrb({state, dock, docked, animateDock = true, onDocked}: {
+  state: GlassOrbState; dock?: HTMLElement | null; docked: boolean; animateDock?: boolean; onDocked?: () => void;
 }) {
+  // Keep the plane outside the clipped inbox throughout both flights. At
+  // home it belongs to the inbox again, underneath its history and palette.
+  const [atDock,setAtDock] = useState(docked);
+  const toolbar = (docked || atDock) ? dock?.closest<HTMLElement>('.cm-top') : null;
+  const source = useRef<HTMLSpanElement>(null);
   const layer = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const material = useRef<HTMLDivElement>(null);
@@ -23,22 +30,28 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
   const filterId = 'ask-shutter-' + useId().replace(/:/g, '');
   useLayoutEffect(() => {
     const plane = layer.current!;
-    const root = plane.parentElement!;
-    const anchor = root.querySelector<HTMLElement>(docked ? '[data-orb-dock]' : '[data-orb-home]')!;
+    const root = source.current!.parentElement!;
+    const anchor = docked ? dock ?? root.querySelector<HTMLElement>('[data-orb-dock]') : root.querySelector<HTMLElement>('[data-orb-home]');
+    if (!anchor) {
+      if (docked) settledCallback.current?.();
+      return;
+    }
     const motion = matchMedia('(prefers-reduced-motion: reduce)');
     const style = body.current!.style, fx = material.current!.style;
     const read = (): Pose => {
-      const rect = anchor.getBoundingClientRect(), origin = plane.getBoundingClientRect();
-      return {x:rect.left - origin.left + rect.width / 2, y:rect.top - origin.top + rect.height / 2, size:rect.width};
+      const rect = anchor.getBoundingClientRect();
+      return {x:rect.left + rect.width / 2, y:rect.top + rect.height / 2, size:rect.width};
     };
     const place = ({x, y, size}: Pose, rasterSize: number, angle = 0) => {
+      // Store viewport coordinates so a change of portal host cannot move the start point.
       last.current = {x, y, size};
+      const origin = plane.getBoundingClientRect();
       style.width = `${rasterSize}px`;
-      style.transform = `translate(${x - rasterSize / 2}px,${y - rasterSize / 2}px) scale(${size / rasterSize}) rotate(${angle}rad)`;
+      style.transform = `translate(${x - origin.left - rasterSize / 2}px,${y - origin.top - rasterSize / 2}px) scale(${size / rasterSize}) rotate(${angle}rad)`;
       style.setProperty('--ask-travel-counter', `${-angle}rad`);
     };
     const from = last.current;
-    const fly = from && !wasDocked.current && docked && animateDock && !motion.matches;
+    const fly = wasDocked.current !== docked && (docked || toolbar) && animateDock && !motion.matches;
     wasDocked.current = docked;
     let frame = 0, disposed = false;
     let resting: Pose | null = null;
@@ -53,8 +66,8 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
       // font or sliding a panel without resizing either host. No idle rAF loop.
       move?.disconnect();
       const l = dest.x - dest.size / 2, t = dest.y - dest.size / 2;
-      const margins = [t, plane.clientWidth - l - dest.size, plane.clientHeight - t - dest.size, l];
-      move = new IntersectionObserver(align, {root, rootMargin:margins.map(n => `${-Math.floor(n)}px`).join(' '), threshold:1});
+      const margins = [t, window.innerWidth - l - dest.size, window.innerHeight - t - dest.size, l];
+      move = new IntersectionObserver(align, {rootMargin:margins.map(n => `${-Math.floor(n)}px`).join(' '), threshold:1});
       move.observe(anchor);
     };
     const settle = () => {
@@ -63,6 +76,7 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
       warp.current!.setAttribute('scale', '0');
       blur.current!.setAttribute('stdDeviation', '0 0');
       align();
+      setAtDock(docked);
       if (docked) settledCallback.current?.();
     };
     const resize = new ResizeObserver(align);
@@ -74,10 +88,10 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
     for (let el: HTMLElement | null = anchor; el; el = el.parentElement) {
       resize.observe(el);
       attributes.observe(el, {attributes:true, childList:true});
-      if (el === root) break;
+      if (el === root || el === toolbar) break;
     }
     const preference = () => { if (motion.matches) settle(); };
-    root.addEventListener('scroll', align, true);
+    window.addEventListener('scroll', align, true);
     window.addEventListener('resize', align);
     motion.addEventListener('change', preference);
     if (fly && from) {
@@ -96,17 +110,18 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
         // Ease left first, then land from below. A straight diagonal used
         // to paint over the name on a wide, short window. Keep the face up.
         const f = z * z * (3 - 2*z);
-        const arc = f * (1-f);
+        const direction = docked ? 1 : -1;
+        const arc = direction * f * (1-f);
         const x = from.x + dx * (f + .96 * arc);
         const y = from.y + dy * (f - .46 * arc);
-        const vx = dx * (1 + .96 * (1-2*f)), vy = dy * (1 - .46 * (1-2*f));
+        const slope = direction * (1-2*f);
+        const vx = dx * (1 + .96 * slope), vy = dy * (1 - .46 * slope);
         const angle = Math.atan2(vy, vx);
         const envelope = (4 * z * (1 - z)) ** 1.5;
-        const idleSize = Math.min(96, Math.max(56, from.size * .62)) / .885;
-        const size = mix(idleSize, to.size, f + .35 * arc);
+        const size = mix(docked ? homeSize(from.size) : from.size, docked ? to.size : homeSize(to.size), f + .35 * arc);
         const speed = Math.hypot(vx,vy) * 6*z*(1-z) / duration;
         const exposure = speed * Math.min(18, z * duration, (1 - z) * duration);
-        place({x,y,size}, from.size, angle);
+        place({x,y,size}, docked ? from.size : to.size, angle);
         warp.current!.setAttribute('scale', String(.26 * envelope));
         // A Gaussian of the same variance as the reference's 18ms box shutter.
         blur.current!.setAttribute('stdDeviation', `${exposure * .18 / Math.sqrt(12) / size} ${.55 * envelope / size}`);
@@ -118,11 +133,11 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
     return () => {
       disposed = true;
       cancelAnimationFrame(frame); move?.disconnect(); resize.disconnect(); attributes.disconnect();
-      root.removeEventListener('scroll', align, true); window.removeEventListener('resize', align);
+      window.removeEventListener('scroll', align, true); window.removeEventListener('resize', align);
       motion.removeEventListener('change', preference);
     };
-  }, [docked, animateDock, filterId]);
-  return <div className="ask-travel-plane" aria-hidden="true" ref={layer}>
+  }, [dock, docked, toolbar, animateDock, filterId]);
+  const plane = <div className="ask-travel-plane" aria-hidden="true" ref={layer}>
     <svg width="0" height="0" className="ask-travel-defs" focusable="false"><defs>
       <filter id={filterId} x="-.5" y="-.25" width="2" height="1.5" primitiveUnits="objectBoundingBox" colorInterpolationFilters="sRGB">
         <feImage href={travelField} x="-.5" y="-.25" width="2" height="1.5" preserveAspectRatio="none" result="field"/>
@@ -137,4 +152,5 @@ export function AskCovaTravelOrb({state, docked, animateDock = true, onDocked}: 
       <div className="ask-travel-upright"><CoveeFace state={state}/></div>
     </div></div>
   </div>;
+  return <><span ref={source} hidden/>{toolbar ? createPortal(plane, toolbar) : plane}</>;
 }

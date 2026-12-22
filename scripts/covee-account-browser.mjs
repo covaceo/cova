@@ -42,7 +42,13 @@ export function fixture(first,second) {
     await p.emulateMedia({reducedMotion:'no-preference'});await openPicker(p);const paint=btn(p,'Change Covee color');
     const outline=el=>el.evaluate(e=>{const g=getComputedStyle(e);return [g.outlineStyle==='none'?'none':g.outlineWidth,g.boxShadow,g.borderTopWidth]});assert.deepEqual(await outline(paint),['none','none','0px']);await btn(p,'Rose').hover();await fill(p,rose);assert.equal(log.length,before);await p.keyboard.press('Escape');await fill(p,'rgb(255, 156, 114)');
     await p.keyboard.press('Tab');await p.keyboard.press('Shift+Tab');assert(await paint.evaluate(e=>e===document.activeElement));assert.deepEqual(await outline(paint),['2px','none','0px']);await p.keyboard.press('Enter');await p.keyboard.press('ArrowRight');assert.deepEqual(await outline(btn(p,'Rose')),['2px','none','0px']);await p.keyboard.press('Escape');assert.equal(log.length,before);
-    await btn(p,'Review my results').click();await p.waitForSelector('[data-cova-answer]');await p.waitForTimeout(920);const look=async(x,y)=>{await p.mouse.move(x,y,{steps:5});await p.waitForTimeout(275);return p.locator('.covee-gaze').evaluate(e=>{const m=new DOMMatrixReadOnly(getComputedStyle(e).transform);return [m.e,m.f]})};const left=await look(1,3),right=await look(1400,960);assert(left[0]<-1&&left[1]<-3&&right[0]>4&&right[1]>2);await p.screenshot({path:path.join(out,'corner.png')});await openPicker(p);await btn(p,'Honey').hover();await fill(p,'rgb(255, 218, 117)');await p.keyboard.press('Escape');await fill(p,'rgb(255, 156, 114)');assert.equal(log.length,before);assert.equal(s.asks.length,1);
+    await btn(p,'Review my results').click();await p.waitForSelector('[data-cova-answer]');await p.waitForTimeout(920);const look=async(x,y)=>{await p.mouse.move(x,y,{steps:5});await p.waitForTimeout(275);return p.locator('.covee-gaze').evaluate(e=>{const m=new DOMMatrixReadOnly(getComputedStyle(e).transform);return [m.e,m.f]})};
+    // The dock now sits in the toolbar. Aim above and just left of its center
+    // so the upward gaze still has enough vertical travel near the top edge.
+    const dock=await p.locator('[data-covee-dock]').boundingBox();
+    const left=await look(dock.x+dock.width/2-20,1),right=await look(1400,960);
+    assert(left[0]<-1&&left[1]<-3&&right[0]>4&&right[1]>2,JSON.stringify({dock,left,right}));
+    await p.screenshot({path:path.join(out,'corner.png')});await openPicker(p);await btn(p,'Honey').hover();await fill(p,'rgb(255, 218, 117)');await p.keyboard.press('Escape');await fill(p,'rgb(255, 156, 114)');assert.equal(log.length,before);assert.equal(s.asks.length,1);
    });
    await run('logout resets the face and same-owner replacement restores the account choice',async open=>{
     const s=await open('allowed',{answered:true}),p=s.page;await ready(p);await fill(p,'rgb(255, 156, 114)');await openPicker(p);

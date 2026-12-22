@@ -1,0 +1,14 @@
+/* Keep the metric row height while fitting the label into the full card. */
+#root .cm-workspace #overview-widgets .astra-stat-strip .cm-stat[data-length=note] {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+#overview-widgets .cm-stat[data-length=note] .astra-stat-value {
+  display: flex;
+  align-items: center;
+  min-height: 1lh;
+}
+
+#overview-widgets .cm-stat[data-length=note] .astra-stat-value span {
+  font-size: clamp(14px, 11cqw, 26px);
+}

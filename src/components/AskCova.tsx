@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal, flushSync } from 'react-dom';
+import { CoveeQuickChat } from './CoveeQuickChat';
+import type { Section } from '../lib/appRoutes';
 import { ArrowUp, SquarePen, MessageCircle, History, Pencil, Trash2, X, ChartNoAxesColumn, TrendingDown, ScanSearch, Layers2, ChevronDown } from 'lucide-react';
 import type { Trade } from '../lib/risk';
 import { ASK_COVA_QUESTIONS } from '../lib/askCova';
@@ -19,6 +21,15 @@ import '../styles/askCova.css';
 import '../styles/askCovaRecentActions.css';
 
 export type AskCovaProps = {
+  workspace?: {
+    dock: HTMLElement;
+    fullHost: HTMLElement | null;
+    section: Section;
+    openFull: () => void;
+    controls: ReactNode;
+    saved: ReactNode;
+    editable: boolean;
+  };
   colorRepository?: CoveeColors;
   visible?: boolean;
   interactionCurrent?: () => boolean;
@@ -33,6 +44,10 @@ export type AskCovaProps = {
   ownerCurrent?: (owner: string) => boolean;
 };
 const MAX_EXCHANGES = MAX_TRANSCRIPT_TURNS;
+// Keep longer drafts intact for full chat. Never cut a checked answer in
+// the middle of a sentence or drop its qualifications to fit the popover.
+const QUICK_QUESTION_LIMIT = 200;
+const needsFullChat = (draft: string) => draft.length > QUICK_QUESTION_LIMIT || /[\r\n]/.test(draft);
 // The first bubble mounts after the orb lands. Start its clock at that mount,
 // not at Send or at network completion. Follow-ups use the same clock.
 function typingPresentation(signal: AbortSignal) {
@@ -54,6 +69,10 @@ function typingPresentation(signal: AbortSignal) {
 const SENSITIVE_MESSAGE = 'Remove credentials or raw account records before sending this message.';
 const INVALID_MESSAGE = "I couldn't send that message. Try a shorter message without special control characters.";
 type Reply = Extract<Awaited<ReturnType<typeof requestAskCovaQuery>>, { status: 'ok' }>['reply'];
+function longReply(item: Exchange) {
+  const answer = item.restored ?? item.local ?? item.reply?.paragraphs.join(' ') ?? '';
+  return !!item.detailSource || answer.length > 360;
+}
 type Exchange = { id: number; text: string; restored?: string | null; savedCurrent?: () => boolean; previousSnapshotDigest?: string; context?: ChatContext; historyText?: string; historyDetailText?: string; fromComposer?: boolean; reply?: Reply; detailSource?: { exchange: Exchange; reply: Reply; contextDigest: string }; local?: string };
 
 type Thread = { storageNotice:string; id: number; storageId: string | null; stamp: string | null; legacy: boolean; title?: string; exchanges: Exchange[]; selected: Exchange | null; error: string; draft: string };
@@ -74,7 +93,9 @@ function ScopedAskCova(props: AskCovaProps) {
   const scope = JSON.stringify([props.ownerId, props.account, props.range, props.ready, props.visible !== false, props.authorityKey, props.trades]);
   return <AskCovaConversation key={scope} {...props}/>;
 }
-function AskCovaConversation({ ownerId, account, range, trades, ready, visible = true, interactionCurrent = () => true, onClose, accountLabel, request = requestAskCovaQuery, captureAuthority, onRangeChange, ownerCurrent = askCovaAccessCurrent }: AskCovaProps) {
+function AskCovaConversation({ workspace, ownerId, account, range, trades, ready, visible = true, interactionCurrent = () => true, onClose, accountLabel, request = requestAskCovaQuery, captureAuthority, onRangeChange, ownerCurrent = askCovaAccessCurrent }: AskCovaProps) {
+  const full = !workspace || workspace.section === 'ask-cova';
+  const fullVisit = useRef(0);
   const [draft, setDraft] = useState('');
   const [exchanges, setExchanges] = useState<Exchange[]>([]);
   const [selected, setSelected] = useState<Exchange | null>(null);
@@ -127,11 +148,12 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
   const [noticeDetails, setNoticeDetails] = useState<ReadonlySet<number>>(new Set());
   const atLimit = exchanges.length >= MAX_EXCHANGES;
   const first = exchanges[0];
-  const arriving = !!first && inFlight && !error;
+  const arriving = full && !!first && inFlight && !error;
   const {color} = useFaceColor();
-  const handoff = useCoveeHandoff(visible,first?.id,arriving,selected?.id,
+  const handoff = useCoveeHandoff(visible && full,first?.id,arriving,selected?.id,
     !!selected && exchanges.some(item=>item.id===selected.id && !!item.reply),busy);
   const composerLocked = !ready || busy || removing || atLimit;
+  const longQuickDraft = !full && needsFullChat(draft);
   const composer = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const followTail = useRef(true);
@@ -139,12 +161,24 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     // First send mounts the log at landing, not at dispatch. A long question
     // still needs its pending bubble in view, without interrupting a reader.
     if (!arriving && visible && followTail.current && scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
-  }, [exchanges, busy, visible, arriving]);
+  }, [exchanges, busy, visible, arriving, full, workspace?.fullHost]);
   const wasBusy = useRef(false);
   const restoreComposer = useRef(false);
   const sequence = useRef(0);
   const pending = useRef<AbortController | null>(null);
   const typing = useRef<ReturnType<typeof typingPresentation> | null>(null);
+  useLayoutEffect(() => {
+    if (full) return;
+    fullVisit.current++;
+    setInFlight(false);
+    setHistoryOpen(false);
+    dismissDelete(); dismissRename();
+    setDataEvidence(null); setEvidenceReply(null);
+  }, [full]);
+  useLayoutEffect(() => {
+    // No typing bubble mounts when the dropdown closes during the glide.
+    if (!full && busy) typing.current?.shown();
+  }, [full, busy]);
   // Event authority is synchronous; React state below is only its rendered mirror.
   // Never copy rendered state back here: a batched handler may already have advanced it.
   const conversation = useRef({ epoch: 0, active: true, draft: '', title: undefined as string | undefined, exchanges: [] as Exchange[], selected: null as Exchange | null });
@@ -438,6 +472,9 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     return true;
   }
   async function ask(exchange: Exchange, origin: number) {
+    const visit = fullVisit.current;
+    const dispatchAllowed = () => !workspace || !full ||
+      (visit === fullVisit.current && window.location.hash === '#ask-cova');
     const ownsExchange = () => currentEpoch(origin) && conversation.current.selected?.id === exchange.id
       && conversation.current.exchanges.some(item => item.id === exchange.id);
     if (!interactionCurrent() || deleting.current===conversation.current.exchanges[0]?.id || !exchange.context || !ownsExchange() || pending.current || conversation.current.exchanges.some(item => item.id === exchange.id && item.reply) || !checkAuthority()) return;
@@ -477,7 +514,7 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
       };
       if (!current()) return;
       const response = await request({ owner: ownerId, account, range,
-        requestId: crypto.randomUUID(), conversation: exchange.context, previousSnapshotDigest: exchange.previousSnapshotDigest }, controller.signal, undefined, current, requestEnd);
+        requestId: crypto.randomUUID(), conversation: exchange.context, previousSnapshotDigest: exchange.previousSnapshotDigest }, controller.signal, undefined, current, requestEnd, dispatchAllowed);
       if (!current() || !checkAuthority()) return;
       if (response.status !== 'ok') { if ('revokeHistory' in response && response.revokeHistory) clear(); setError(response.message); return; }
       const checked = response.reply, historyText = response.historyText;
@@ -517,7 +554,7 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     const exchange = { id: ++sequence.current, text, context, fromComposer, previousSnapshotDigest };
     const firstSend = conversation.current.exchanges.length === 0;
     if (!append(exchange)) return;
-    if (firstSend && !matchMedia('(prefers-reduced-motion: reduce)').matches) setInFlight(true);
+    if (firstSend && full && !matchMedia('(prefers-reduced-motion: reduce)').matches) setInFlight(true);
     conversation.current.selected = exchange;
     setSelected(exchange); setError('');
     void ask(exchange, epoch);
@@ -537,6 +574,7 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
   }
   function send(origin: number) {
     const current = conversation.current;
+    if (!full && needsFullChat(current.draft)) return;
     const text = current.draft.trim();
     if (!currentEpoch(origin) || !text || text.length > MAX_ASK_COVA_INPUT || !canAppend()) return;
 
@@ -545,7 +583,10 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     current.draft = ''; setDraft('');
     const latest = [...current.exchanges].reverse().find(item => item.reply && item.historyText);
     // Explicit evidence navigation stays local; normal typed follow-ups go to the model.
-    if (/^(?:which|show|view)(?: the)? trades[.!?]?$/i.test(text) && latest) { followUp(latest, origin, 'trades', text); return; }
+    if (/^(?:which|show|view)(?: the)? trades[.!?]?$/i.test(text) && latest) {
+      if (!full && workspace) { current.draft = text; setDraft(text); workspace.openFull(); return; }
+      followUp(latest, origin, 'trades', text); return;
+    }
     choose(text, true);
   }
   const evidence = evidenceReply ? evidenceReply.snapshot.workspaceRecords.filter(record => record.kind === 'trade' && !record.deletedAt && evidenceReply.tradeIds.includes(record.recordId)).map(record => record.payload as unknown as Trade) : [];
@@ -561,11 +602,70 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
       {item.id === 'review_results' ? <ChartNoAxesColumn aria-hidden="true"/> : item.id === 'explain_drawdown' ? <TrendingDown aria-hidden="true"/> : <ScanSearch aria-hidden="true"/>}
       <span>{item.label}</span>
     </button>)}</div>;
-  return <section ref={handoff.root} data-layout={first ? 'thread' : 'welcome'} className="ask-cova" aria-labelledby="ask-cova-title" data-ask-cova data-thread-active={threadVisible} data-orb-arriving={arriving} data-history-open={historyOpen}>
+  const rangeLabel = range === 'all' ? 'All trades' : range === 'week' ? 'Last 7 days' : 'Latest session';
+  const restoredNotice = <>{exchanges.some(item=>item.restored !== undefined) && <p className="ask-cova-notice">{binding.current.legacy ? 'Older display-only chat · Reopening never shares its earlier messages.' : 'Saved transcript · Earlier messages can be used when you send here. They are read-only, not current evidence.'}</p>}</>;
+  const messages = <>
+      {(full ? exchanges : exchanges.slice(-1)).map(exchange => <div className="ask-cova-exchange" key={exchange.id} data-turn={exchange.id}>
+        <p className="ask-cova-question"><span className="sr-only">You: </span>{exchange.text}</p>
+        {!full && longReply(exchange) ? <p className="ask-cova-notice">Open full chat to read the complete answer.</p> : <>
+        {exchange.restored && <div className="ask-cova-reply" data-cova-restored>{exchange.restored.split('\n\n').map((text,i)=><p key={i}>{text}</p>)}</div>}
+        {exchange.detailSource && exchange.detailSource.contextDigest === exchange.detailSource.reply.contextDigest && conversation.current.exchanges.some(item => item.id === exchange.detailSource!.exchange.id && item.reply === exchange.detailSource!.reply) && <div className="ask-cova-reply">{exchange.detailSource.reply.detail.map((text,index)=><p data-cova-detail key={index}>{text}</p>)}</div>}
+        {exchange.local && <div className="ask-cova-reply"><p data-cova-local>{exchange.local}</p></div>}
+        {exchange.reply && <div className="ask-cova-response" role="group" aria-label={`Covee reply to ${exchange.text}`} data-cova-reply={exchange.id}>
+          <div className="ask-cova-reply">{exchange.reply.paragraphs.map((text,index)=><p data-cova-answer key={index}>{text}</p>)}<ReplyNotices notices={exchange.reply.scopeNotices} paragraphs={exchange.reply.paragraphs} range={range}/></div>
+          {full && <div className="ask-cova-actions">
+            {exchange.reply.supports.some(s => s.kind !== 'trade') && <button className="astra-text-link" type="button" onClick={() => { if (checkedReply(exchange, epoch)) setDataEvidence(exchange); }}>Show saved data</button>}
+            {exchange.reply.tradeIds.length > 0 && <button className="astra-text-link" type="button" onClick={() => { if (checkedReply(exchange, epoch)) setEvidenceReply(exchange.reply!); }}>Show trades</button>}
+            {exchange.reply.detail.length > 0 && <button className="astra-text-link" type="button" disabled={busy || atLimit} onClick={() => followUp(exchange, epoch, 'detail', 'Tell me more')}>Tell me more</button>}
+            {exchange.reply.scopeNotices.length > 0 && <button className="astra-text-link" type="button" aria-expanded={noticeDetails.has(exchange.id)} aria-controls={`cova-notices-${exchange.id}`} onClick={() => {
+              if (!checkedReply(exchange, epoch)) return;
+              setNoticeDetails(current => { const next = new Set(current); if (next.has(exchange.id)) next.delete(exchange.id); else next.add(exchange.id); return next; });
+            }}>Answer details</button>}
+          </div>}
+          {full && exchange.reply.scopeNotices.length > 0 && <div id={`cova-notices-${exchange.id}`} className="ask-cova-reply" hidden={!noticeDetails.has(exchange.id)}>{exchange.reply.scopeNotices.map(notice => <p className="ask-cova-notice" key={notice}>{notice}</p>)}</div>}
+        </div>}
+        </>}
+        {busy && selected?.id === exchange.id && <div ref={node => { if (node) typing.current?.shown(); }} className="ask-cova-typing" role="status" aria-live="polite" aria-atomic="true" data-cova-processing>
+          <span className="sr-only">Covee is typing.</span><span className="ask-cova-dots" aria-hidden="true" style={{color}}><i/><i/><i/></span>
+        </div>}
+      </div>)}
+  </>;
+  const feedback = <>
+    {storageNotice && <p className="ask-cova-notice" role="status">{storageNotice}</p>}
+    {error && <div className="ask-cova-error"><p role="status">{error}</p>{selected && error!==SENSITIVE_MESSAGE && <button className="astra-text-link" type="button" onClick={() => void ask(selected, epoch)}>Try again</button>}</div>}
+    {atLimit && <p className="ask-cova-notice" role="status">This chat has reached its browser limit of {MAX_EXCHANGES} exchanges. Your earlier messages are still here.</p>}
+  </>;
+  const messageBox = <>
+    <form className="ask-cova-composer" onSubmit={event => { event.preventDefault(); send(epoch); }}>
+      <textarea ref={composer} aria-label="Message Covee" placeholder={full ? "Message Covee" : "Ask a quick question"} rows={1} maxLength={MAX_ASK_COVA_INPUT} value={draft} disabled={composerLocked} onChange={event => { if (interactionCurrent() && currentEpoch(epoch) && deleting.current!==conversation.current.exchanges[0]?.id) { conversation.current.draft = event.target.value; setDraft(event.target.value); } }} onKeyDown={event => {
+        if (event.key === 'Enter' && (!full || !event.shiftKey) && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send(epoch); }
+      }} />
+      {full && (workspace ? <div className="ask-cova-scope">{workspace.controls}</div>
+        : accountLabel && <div className="ask-cova-scope"><Layers2 aria-hidden="true"/><span title={accountLabel}>{accountLabel}</span><span>·</span><span>{rangeLabel}</span></div>)}
+      <button className="astra-button" type="submit" aria-label="Send message" disabled={!draft.trim() || composerLocked || longQuickDraft}><ArrowUp aria-hidden="true" /></button>
+    </form>
+
+    <details className="ask-cova-privacy"><summary>Data shared <span>· Sent for AI responses</span><ChevronDown aria-hidden="true"/></summary><p className="ask-cova-notice">Your message, recent Covee chat, and relevant saved account data, including notes and rules, are sent for AI responses. Sending in a reopened chat can include selected earlier messages from that chat. This browser keeps the eight most recent chats, up to {MAX_EXCHANGES} exchanges each, subject to available space. Older display-only transcripts are not shared. Only your selected account and date range are used; current rules are owner-wide.</p></details>
+  </>;
+
+  // Change only the presentation. The active request, draft, and checked
+  // transcript above have one owner for the entire account/range visit.
+  if (workspace && !full) return <CoveeQuickChat key={workspace.section} dock={workspace.dock}
+    state={orbState} account={accountLabel} range={rangeLabel} editable={workspace.editable} onOpenFull={workspace.openFull}>
+    <div className="covee-quick-log" aria-live="polite">
+      {!ready ? <p className="ask-cova-notice">Waiting for saved data.</p> : first ? <>{restoredNotice}{messages}</> : null}
+      {feedback}
+    </div>
+    {longQuickDraft && <p role="status" className="ask-cova-notice">Quick questions fit on one line, up to {QUICK_QUESTION_LIMIT} characters. Open full chat to keep writing.</p>}
+    {messageBox}
+  </CoveeQuickChat>;
+
+  const page = <section ref={handoff.root} data-layout={first ? 'thread' : 'welcome'} className="ask-cova" aria-labelledby="ask-cova-title" data-ask-cova data-thread-active={threadVisible} data-orb-arriving={arriving} data-history-open={historyOpen}>
     <header className="ask-inbox-bar">
-      <div className="ask-inbox-brand"><span data-orb-dock aria-hidden="true"/><h1 id="ask-cova-title">Covee</h1></div>
+      <h1 id="ask-cova-title" className="sr-only">Covee</h1>
+      {!workspace && <div className="ask-inbox-brand"><span data-orb-dock aria-hidden="true"/></div>}
       <div className="ask-thread-head">
-        {threadVisible && <h2 title={activeTitle}>{activeTitle}</h2>}
+        {threadVisible && <><h2 title={activeTitle}>{activeTitle}</h2>{workspace?.saved}</>}
       </div>
       <div className="ask-chat-tools">
         <CoveePalette current={() => currentEpoch(epoch) && interactionCurrent() && authority.current(ownerId)} />
@@ -612,52 +712,26 @@ function AskCovaConversation({ ownerId, account, range, trades, ready, visible =
     <div ref={scroll} className="ask-cova-scroll" role={ready && exchanges.length ? 'log' : undefined} aria-label={ready && exchanges.length ? 'Conversation with Covee' : undefined} aria-live={ready && exchanges.length ? 'polite' : undefined} aria-relevant="additions text" onScroll={event => { const el = event.currentTarget; followTail.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48; }}>
     {trades.length === 0 && onRangeChange && <div className="ask-cova-actions" role="group" aria-label="Saved data range">{([{ id: 'today', label: 'Latest saved day' }, { id: 'week', label: 'Last 7 calendar days' }, { id: 'all', label: 'All saved history' }] as const).map(option => <button className="astra-text-link" type="button" key={option.id} aria-pressed={range === option.id} onClick={() => { if (interactionCurrent() && currentEpoch(epoch) && checkAuthority()) onRangeChange(option.id); }}>{option.label}</button>)}</div>}
     {!ready ? <p className="ask-cova-notice">Save your account workspace before asking Covee.</p> : threadVisible && <div className="ask-cova-conversation">
-      {exchanges.some(item=>item.restored !== undefined) && <p className="ask-cova-notice">{binding.current.legacy ? 'Older display-only chat · Reopening never shares its earlier messages.' : 'Saved transcript · Earlier messages can be used when you send here. They are read-only, not current evidence.'}</p>}
-      {exchanges.map(exchange => <div className="ask-cova-exchange" key={exchange.id} data-turn={exchange.id}>
-        <p className="ask-cova-question"><span className="sr-only">You: </span>{exchange.text}</p>
-        {exchange.restored && <div className="ask-cova-reply" data-cova-restored>{exchange.restored.split('\n\n').map((text,i)=><p key={i}>{text}</p>)}</div>}
-        {exchange.detailSource && exchange.detailSource.contextDigest === exchange.detailSource.reply.contextDigest && conversation.current.exchanges.some(item => item.id === exchange.detailSource!.exchange.id && item.reply === exchange.detailSource!.reply) && <div className="ask-cova-reply">{exchange.detailSource.reply.detail.map((text,index)=><p data-cova-detail key={index}>{text}</p>)}</div>}
-        {exchange.local && <div className="ask-cova-reply"><p data-cova-local>{exchange.local}</p></div>}
-        {exchange.reply && <div className="ask-cova-response" role="group" aria-label={`Covee reply to ${exchange.text}`} data-cova-reply={exchange.id}>
-          <div className="ask-cova-reply">{exchange.reply.paragraphs.map((text,index)=><p data-cova-answer key={index}>{text}</p>)}<ReplyNotices notices={exchange.reply.scopeNotices} paragraphs={exchange.reply.paragraphs} range={range}/></div>
-          <div className="ask-cova-actions">
-            {exchange.reply.supports.some(s => s.kind !== 'trade') && <button className="astra-text-link" type="button" onClick={() => { if (checkedReply(exchange, epoch)) setDataEvidence(exchange); }}>Show saved data</button>}
-            {exchange.reply.tradeIds.length > 0 && <button className="astra-text-link" type="button" onClick={() => { if (checkedReply(exchange, epoch)) setEvidenceReply(exchange.reply!); }}>Show trades</button>}
-            {exchange.reply.detail.length > 0 && <button className="astra-text-link" type="button" disabled={busy || atLimit} onClick={() => followUp(exchange, epoch, 'detail', 'Tell me more')}>Tell me more</button>}
-            {exchange.reply.scopeNotices.length > 0 && <button className="astra-text-link" type="button" aria-expanded={noticeDetails.has(exchange.id)} aria-controls={`cova-notices-${exchange.id}`} onClick={() => {
-              if (!checkedReply(exchange, epoch)) return;
-              setNoticeDetails(current => { const next = new Set(current); if (next.has(exchange.id)) next.delete(exchange.id); else next.add(exchange.id); return next; });
-            }}>Answer details</button>}
-          </div>
-          {exchange.reply.scopeNotices.length > 0 && <div id={`cova-notices-${exchange.id}`} className="ask-cova-reply" hidden={!noticeDetails.has(exchange.id)}>{exchange.reply.scopeNotices.map(notice => <p className="ask-cova-notice" key={notice}>{notice}</p>)}</div>}
-        </div>}
-        {busy && selected?.id === exchange.id && <div ref={node => { if (node) typing.current?.shown(); }} className="ask-cova-typing" role="status" aria-live="polite" aria-atomic="true" data-cova-processing>
-          <span className="sr-only">Covee is typing.</span><span className="ask-cova-dots" aria-hidden="true" style={{color}}><i/><i/><i/></span>
-        </div>}
-      </div>)}
+      {restoredNotice}
+      {messages}
     </div>}
     {threadVisible && !busy && <div className="sr-only">{status}</div>}
-    {storageNotice && <p className="ask-cova-notice" role="status">{storageNotice}</p>}
-    {error && <div className="ask-cova-error"><p role="status">{error}</p>{selected && error!==SENSITIVE_MESSAGE && <button className="astra-text-link" type="button" onClick={() => void ask(selected, epoch)}>Try again</button>}</div>}
-    {atLimit && <p className="ask-cova-notice" role="status">This chat has reached its browser limit of {MAX_EXCHANGES} exchanges. Your earlier messages are still here.</p>}
+    {feedback}
     {visible && dataEvidence?.reply && dataEvidence.savedCurrent?.() === true && <div><AskCovaDataEvidence snapshot={dataEvidence.reply.snapshot} supports={dataEvidence.reply.supports} /><button className="astra-text-link" type="button" onClick={() => { if (interactionCurrent() && currentEpoch(epoch)) setDataEvidence(null); }}>Close saved data</button></div>}
     </div>
     </div>
     <div className="ask-cova-bottom">
     {questions}
-    <form className="ask-cova-composer" onSubmit={event => { event.preventDefault(); send(epoch); }}>
-      <textarea ref={composer} aria-label="Message Covee" placeholder="Message Covee" rows={1} maxLength={MAX_ASK_COVA_INPUT} value={draft} disabled={composerLocked} onChange={event => { if (interactionCurrent() && currentEpoch(epoch) && deleting.current!==conversation.current.exchanges[0]?.id) { conversation.current.draft = event.target.value; setDraft(event.target.value); } }} onKeyDown={event => {
-        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); send(epoch); }
-      }} />
-      {accountLabel && <div className="ask-cova-scope"><Layers2 aria-hidden="true"/><span title={accountLabel}>{accountLabel}</span><span>·</span><span>{range === 'all' ? 'All trades' : range === 'week' ? 'Last 7 days' : 'Latest session'}</span></div>}
-      <button className="astra-button" type="submit" aria-label="Send message" disabled={!draft.trim() || composerLocked}><ArrowUp aria-hidden="true" /></button>
-    </form>
-
-    <details className="ask-cova-privacy"><summary>Data shared <span>· Sent for AI responses</span><ChevronDown aria-hidden="true"/></summary><p className="ask-cova-notice">Your message, recent Covee chat, and relevant saved account data, including notes and rules, are sent for AI responses. Sending in a reopened chat can include selected earlier messages from that chat. This browser keeps the eight most recent chats, up to {MAX_EXCHANGES} exchanges each, subject to available space. Older display-only transcripts are not shared. Only your selected account and date range are used; current rules are owner-wide.</p></details>
+    {messageBox}
     </div>
     </div>
     </div>
-    {visible && <AskCovaTravelOrb state={orbState} docked={!!first} animateDock={animateDock} onDocked={() => setInFlight(false)} />}
+    {visible && <AskCovaTravelOrb dock={workspace?.dock} state={orbState} docked={!!first} animateDock={animateDock} onDocked={() => setInFlight(false)} />}
     {visible && evidenceReply && evidence.length > 0 && <TradeHistoryDialog title="Trades behind this answer" scopeLabel="Selected answer" trades={evidence} journalReview={true} showSummary={false} onClose={() => { if (currentEpoch(epoch)) setEvidenceReply(null); }} />}
   </section>;
+  if (!workspace) return page;
+  return <>
+    {first && createPortal(<span data-covee-active aria-hidden="true" />, workspace.dock)}
+    {workspace.fullHost && createPortal(page, workspace.fullHost)}
+  </>;
 }

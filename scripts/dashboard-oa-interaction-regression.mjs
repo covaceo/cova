@@ -474,7 +474,7 @@ async function reviewRanges() {
     assert.deepEqual(result.cells, [
       { id: "pnl", label: "Reported P&L", value: money(pnl) },
       { id: "win-rate", label: "Win rate", value: `${Math.round(trades.filter(trade => trade.pnl > 0).length / trades.length * 100)}%` },
-      { id: "profit-factor", label: "Profit factor", value: loss ? (profit / loss).toFixed(2) : profit ? "∞" : "0.00" },
+      { id: "profit-factor", label: "Profit factor", value: loss ? (profit / loss).toFixed(2) : profit ? "No losing trades" : trades.length ? "Breakeven only" : "No closed trades" },
       { id: "drawdown", label: "Max drawdown", value: money(-drawdown) },
     ], `${label} must expose exactly four data-derived financial metrics`);
     assert.equal((result.curve.match(/[LC]/g) || []).length, trades.length, "The curve must retain each real closed-trade point plus the zero origin, using shape-preserving cubic intervals");

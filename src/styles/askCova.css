@@ -20,10 +20,9 @@
 .ask-cova button:disabled {cursor:default}
 .ask-inbox-bar,.ask-inbox-brand,.ask-chat-tools,.ask-history-head {display:flex;align-items:center;}
 .ask-inbox-bar {position:relative;min-width:0;gap:18px;min-height:var(--bar-height);margin:0 10px;}
-.ask-inbox-brand {--word-size:28px;--dock-size:calc(var(--word-size) * .94);position:relative;flex:none;}
-.ask-cova[data-ask-cova] .ask-inbox-brand h1 {white-space:nowrap;color:var(--ask-ink);font:600 var(--word-size)/1 var(--ask-text);letter-spacing:-.035em;}
+.ask-inbox-brand {--dock-size:26px;position:relative;flex:none;}
+.ask-cova[data-thread-active=true] .ask-inbox-brand {width:var(--dock-size);}
 .ask-inbox-brand [data-orb-dock] {position:absolute;left:-3px;top:calc(50% + 1px);transform:translateY(-50%);width:var(--dock-size);aspect-ratio:1;pointer-events:none;}
-.ask-cova:is([data-thread-active=true],[data-orb-arriving=true]) .ask-inbox-brand h1 {padding-left:calc(var(--dock-size) + 3px);}
 .ask-thread-head {min-width:0;flex:1;}
 .ask-cova .ask-thread-head h2 {padding-left:18px;border-left:1px solid var(--ask-line);color:var(--ask-muted);font:500 14px/20px var(--ask-text);white-space:nowrap;text-overflow:ellipsis;overflow:hidden;}
 .ask-chat-tools {gap:6px;}
@@ -111,12 +110,12 @@
 /* The dashboard defaults set an important 11px font for both link roles. */
 .ask-cova[data-ask-cova] .ask-cova-questions button {height:auto;color:#c6c7cb;font:500 14px/1.4 var(--ask-text)!important;letter-spacing:normal;}
 .ask-cova[data-ask-cova] .ask-cova-actions button {height:auto;font:550 13px/1.4 var(--ask-text)!important;}
-.ask-cova[data-ask-cova] .ask-cova-composer button {border-radius:50%!important;}
+.ask-cova[data-ask-cova] .ask-cova-composer > button[type=submit] {border-radius:50%!important;}
 .ask-cova[data-ask-cova] .ask-cova-privacy summary::after {content:none;}
 .ask-cova[data-ask-cova] .ask-cova-privacy summary span {font:inherit;}
-.ask-cova[data-ask-cova] .ask-cova-composer button:focus-visible {outline-offset:3px;}
+.ask-cova[data-ask-cova] .ask-cova-composer > button[type=submit]:focus-visible {outline-offset:3px;}
 .ask-cova .ask-cova-questions button:active:enabled, .ask-cova .ask-icon:active:enabled {background:#2b2b2f;}
-.ask-cova[data-ask-cova] .ask-cova-composer button:active:enabled {background:#bbbcc3;}
+.ask-cova[data-ask-cova] .ask-cova-composer > button[type=submit]:active:enabled {background:#bbbcc3;}
 @media (pointer:coarse) {
   .ask-cova[data-ask-cova] :is(.ask-cova-actions,.ask-cova-questions,.ask-inbox-history) button,.ask-cova .ask-cova-privacy summary {min-height:44px;}
 }
@@ -134,9 +133,9 @@
 .ask-cova .ask-cova-scope {min-width:0;display:flex;align-items:center;gap:6px;color:var(--ask-muted);font:500 13px/1.45 var(--ask-text);white-space:nowrap;}
 .ask-cova-scope span:first-of-type {min-width:0;overflow:hidden;text-overflow:ellipsis;}
 .ask-cova-scope svg {width:16px;height:16px;flex:none;margin-right:2px;stroke-width:1.65;}
-.ask-cova .ask-cova-composer button {grid-column:2;grid-row:2;width:44px;height:44px;padding:0;border-radius:50%;background:#f7f7f8;color:#101012;}
-.ask-cova .ask-cova-composer button:enabled:hover {background:#d7d8dc;}
-.ask-cova .ask-cova-composer button:disabled {background:#353538;color:#a9a9ad;opacity:1;}
+.ask-cova .ask-cova-composer > button[type=submit] {grid-column:2;grid-row:2;width:44px;height:44px;padding:0;border-radius:50%;background:#f7f7f8;color:#101012;}
+.ask-cova .ask-cova-composer > button[type=submit]:enabled:hover {background:#d7d8dc;}
+.ask-cova .ask-cova-composer > button[type=submit]:disabled {background:#353538;color:#a9a9ad;opacity:1;}
 .ask-cova-composer svg:not(.ask-cova-scope svg) {width:22px;height:22px;stroke-width:2;}
 .ask-cova[data-layout=thread] .ask-cova-composer {min-height:100px;padding-block:6px 8px;}
 .ask-cova[data-layout=thread] .ask-cova-composer textarea {min-height:40px;font-size:16px;line-height:24px;}
@@ -165,7 +164,7 @@
  .ask-inbox-main {padding-inline:6px;}
  .ask-cova :is(.ask-inbox-bar,.ask-travel-plane) {--bar-height:50px;}
  .ask-inbox-bar {margin:0 6px;gap:10px;}
- .ask-inbox-brand {--word-size:25px;}
+ .ask-inbox-brand {--dock-size:24px;}
  .ask-cova .ask-icon {padding:0;}
  .ask-cova .ask-icon span {display:none;}
  .ask-cova .ask-thread-head h2 {font-size:13px;padding-left:10px;}
@@ -202,9 +201,9 @@
  .ask-cova[data-layout=welcome] .ask-cova-bottom {padding-top:6px;}
  .ask-cova[data-layout=thread] .ask-cova-composer {grid-template-rows:auto;min-height:58px;padding:5px 7px 5px 13px;}
  .ask-cova[data-layout=thread] .ask-cova-composer textarea {grid-column:1;max-height:76px;min-height:44px;}
- .ask-cova[data-layout=thread] .ask-cova-composer button {grid-row:1;}
+ .ask-cova[data-layout=thread] .ask-cova-composer > button[type=submit] {grid-row:1;}
  .ask-cova[data-orb-arriving=true] .ask-cova-composer {grid-template-rows:1fr auto;}
- .ask-cova[data-orb-arriving=true] .ask-cova-composer button {align-self:start;}
+ .ask-cova[data-orb-arriving=true] .ask-cova-composer > button[type=submit] {align-self:start;}
  .ask-cova[data-layout=thread] .ask-cova-scope {grid-row:2;grid-column:1/-1;padding-bottom:2px;}
  .ask-cova[data-layout=thread] .ask-cova-bottom:not(:has(details[open])) {max-height:60%;}
  .ask-cova-questions {margin-bottom:2px;}

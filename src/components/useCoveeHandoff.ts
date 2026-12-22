@@ -11,7 +11,7 @@ const translate = (x:number,y:number) => `translate3d(${x}px,${y}px,0)`;
 function measure(root:HTMLElement) {
   const box = (s:string) => root.querySelector<HTMLElement>(s)?.getBoundingClientRect();
   return {form:box('.ask-cova-composer')!, greeting:box('.ask-cova-stage .ask-cova-state'),
-    scope:box('.ask-cova-scope'), privacy:box('.ask-cova-privacy'), send:box('.ask-cova-composer button'), field:box('textarea')};
+    scope:box('.ask-cova-scope'), privacy:box('.ask-cova-privacy'), send:box('.ask-cova-composer button[type=submit]'), field:box('textarea')};
 }
 
 function startGlide(root:HTMLElement, from:ReturnType<typeof measure>, play:Play) {
@@ -31,8 +31,8 @@ function startGlide(root:HTMLElement, from:ReturnType<typeof measure>, play:Play
   }
   // The compact layout moves Send onto the first row. Its vertical anchor
   // changes from the foot to the top of the field, unlike the scope label.
-  const compact = getComputedStyle(form.querySelector('button')!).gridRowStart==='1';
-  for (const [key, selector] of [['send','button'],['scope','.ask-cova-scope'],['field','textarea'],['privacy','.ask-cova-privacy']] as const) {
+  const compact = getComputedStyle(form.querySelector('button[type=submit]')!).gridRowStart==='1';
+  for (const [key, selector] of [['send','button[type=submit]'],['scope','.ask-cova-scope'],['field','textarea'],['privacy','.ask-cova-privacy']] as const) {
     const a=from[key], b=to[key];
     if (!a || !b) continue;
     const anchor = key==='scope' || (key==='send' && !compact) ? 'bottom' : 'top';
@@ -41,9 +41,6 @@ function startGlide(root:HTMLElement, from:ReturnType<typeof measure>, play:Play
     const node = (key==='privacy'?tray:form).querySelector(selector);
     if (Math.abs(dx)+Math.abs(dy)>.25) play(node,[{transform:translate(dx,dy)},{transform:'none'}],timing);
   }
-  const word = root.querySelector<HTMLElement>('.ask-inbox-brand h1')!;
-  play(word,[{transform:translate(-parseFloat(getComputedStyle(word).paddingLeft),0)},{transform:'none'}],
-    {delay:88,duration:410,easing:glide,fill:'backwards'});
   if (from.greeting && to.greeting) {
     const y=from.greeting.top-to.greeting.top;
     play(root.querySelector('.ask-cova-stage .ask-cova-state'),[

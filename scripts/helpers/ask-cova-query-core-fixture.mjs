@@ -34,6 +34,13 @@ export async function syntheticQueryWire(input,snapshot,options={}){
  if(comparison){const a=result.observations.find(o=>o.query==='a'),b=result.observations.find(o=>o.query==='b');text='mean a: '+token('mean',a)+'; mean b: '+token('mean',b)+'; count a: '+token('n',a)+'; count b: '+token('n',b)+'.';detail='These are descriptive saved-record comparisons, not a forecast.';}
  else if(drawdown){text='The checked reported drawdown is '+token('reported_drawdown')+'.';detail='the supporting value is '+token('reported_drawdown')+'.';}
  else if(!snapshot.workspaceRecords.some(r=>r.kind==='trade'&&!r.deletedAt)){text='Log or import a completed trade to review saved results.';detail='There are no saved trades in this view.';}
+ else if(options.briefReply){
+  const result='Your sample trade closed at '+token('net')+'.';
+  const rate='Your win rate was '+token('wins')+'.';
+  const lossFree=cell('pf').unavailableReason==='no_losses';
+  const summary=lossFree?result+' There were no losing trades in this range.':result;
+  [text,detail]=/win rate/i.test(message)?[rate,summary]:[summary,rate];
+ }
  else {text='Your saved result is '+token('net')+'; win rate: '+token('wins')+'; profit factor: '+token('pf')+'.';detail='the supporting value is '+token('net')+'.';}
  const evidence=comparison?result.observations.map(o=>o.id):[observation.id];
  let answer={version:'ask-cova-answer-v2',paragraphs:[{text,evidence}],detail:options.detail===false?[]:[{text:detail,evidence}]};
