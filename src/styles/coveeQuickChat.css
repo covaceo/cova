@@ -1,0 +1,70 @@
+/* The panel follows the left edge of the navigation. Its trigger lives in the
+   brand group, but the panel is a sibling of the page and never shifts it. */
+#root .cm-workspace [data-covee-quick] {
+  --ask-text:Manrope,Inter,sans-serif;
+  --ask-ink:#f5f6f8;
+  --ask-muted:#b0b5c1;
+  --ask-meta:#a6acb7;
+  --ask-panel:#202226;
+  position:absolute;z-index:34;left:max(12px,(100% - var(--measure)) / 2);
+  width:min(388px,calc(100% - 24px));margin-top:8px;padding:12px 16px 4px;
+  display:flex;flex-direction:column;max-height:calc(100dvh - var(--cm-toolbar-height) - 20px);
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;
+  color:var(--ask-ink);background:#121316;border:1px solid #30333a;border-radius:19px;
+  box-shadow:0 18px 60px #0008,0 4px 12px #0003;color-scheme:dark;
+  font:500 14px/1.48 var(--ask-text);
+  & header {display:flex;align-items:center;gap:4px;}
+  & h2 {margin-right:auto;font:600 18px/1.2 var(--ask-text);letter-spacing:-.035em;}
+  & header button {
+    display:flex;align-items:center;gap:5px!important;min-height:36px;border:0!important;padding:0 6px!important;
+    color:var(--ask-muted)!important;background:none!important;font:500 13px/1 var(--ask-text)!important;
+  }
+  & header button:last-child {justify-content:center;width:36px;margin-right:-7px;}
+  & header button:hover {color:#fff!important;background:#ffffff0b!important;}
+  & header svg {width:16px;height:16px;stroke-width:1.7;}
+  & :is(button,summary):focus-visible {outline:2px solid #85b0ff;outline-offset:1px;}
+  & .covee-quick-scope {
+    display:flex;align-items:center;gap:6px;white-space:nowrap;
+    color:var(--ask-muted);font-size:12px;margin:1px 0 15px;
+  }
+  & .covee-quick-scope span:first-child {min-width:0;overflow:hidden;text-overflow:ellipsis;}
+  & .covee-quick-log:not(:empty) {
+    flex:1 1 auto;min-height:72px;max-height:min(32dvh,260px);
+    overflow:auto;scrollbar-width:thin;margin:0 0 15px;overscroll-behavior:contain;
+  }
+  & .ask-cova-exchange {gap:10px;}
+  & .ask-cova-question {
+    align-self:flex-end;max-width:90%;color:white;background:#0954dc;
+    white-space:pre-wrap;overflow-wrap:anywhere;padding:9px 13px;border-radius:16px 16px 5px;
+  }
+  & .ask-cova-response, & .ask-cova-exchange > .ask-cova-reply {
+    padding:10px 13px;max-width:95%;border-radius:16px 16px 16px 5px;
+  }
+  & .ask-cova-composer {
+    flex:none;align-items:center;grid-template-columns:minmax(0,1fr) 38px;grid-template-rows:auto;
+    min-height:0;gap:5px;border-radius:17px;padding:5px 6px 5px 13px;
+  }
+  & .ask-cova-composer:focus-within {border-color:#777e8b;}
+  & .ask-cova-composer textarea {
+    padding:7px 0;min-height:38px;height:38px;grid-column:1;grid-row:1;
+    font:400 15px/24px var(--ask-text);outline:none!important;white-space:pre;overflow:auto;scrollbar-width:none;
+  }
+  & .ask-cova-composer > button[type=submit] {
+    grid-row:1;width:38px;height:38px!important;min-height:38px!important;border-radius:50%!important;
+    border:0!important;padding:0!important;background:var(--ask-ink)!important;color:#101113!important;
+  }
+  & .ask-cova-composer > button:disabled {background:#34373e!important;color:var(--ask-muted)!important;}
+  & .ask-cova-composer svg {width:20px!important;height:20px!important;}
+  & .ask-cova-privacy summary {font-size:11.5px;min-height:34px;}
+  & .ask-cova-privacy summary::after {content:none;}
+  @media (max-width:850px) {
+    left:12px;
+    & .ask-cova-composer textarea {font-size:16px;}
+  }
+  @media (pointer:coarse) {
+    & header button, & .ask-cova-privacy summary {min-height:44px!important;}
+    & header button:last-child {width:44px;}
+    & .ask-cova-composer {grid-template-columns:minmax(0,1fr) 44px;}
+    & .ask-cova-composer > button[type=submit] {width:44px;height:44px!important;}
+  }
+}

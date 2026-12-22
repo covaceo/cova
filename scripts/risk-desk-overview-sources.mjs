@@ -11,6 +11,37 @@ const {deskTradeMoney}=load('src/components/deskTradeMoney.ts');
 const {journalSummary}=load('src/lib/journalAccuracy.ts');
 const summary=(trades)=>render(DashboardTradeSummary,{trades,analysis:analyze(trades,[]),cash:{status:'unavailable',reason:'No verified cash'},tradovateOnly:false,range:'all',money:deskTradeMoney(journalSummary(trades))});
 const row=(n,pnl,opening,closing)=>({...sampleTrades[0],id:`tradovate-72:${opening}:${closing}`,market:'MNQ',side:'Long',date:'2026-10-12',pnl,source:{provider:'Tradovate',accountId:'72',pnlBasis:'gross_before_fees',timeZone:'UTC',openedAt:'2026-10-12T08:00:00.000Z',closedAt:`2026-10-12T12:0${n}:00.000Z`}});
+const factorCard = trades => summary(trades).split('data-astra-stat="profit-factor"')[1].split('data-astra-stat="drawdown"')[0];
+test('profit factor uses grouped counts without a ratio or chart when no loss is available', () => {
+  const win = row(1, 40, 10, 11), partial = row(2, 5, 10, 12), second = row(3, 10, 20, 21);
+  const flat = row(4, 0, 30, 31), anotherFlat = row(5, 0, 40, 41);
+  for (const [trades, headline, caption] of [
+    [[], 'No closed trades', undefined],
+    [[flat], 'Breakeven only', '1 closed trade'],
+    [[flat, anotherFlat], 'Breakeven only', '2 closed trades'],
+    [[win], 'No losing trades', '1 win'],
+    [[win, partial, flat], 'No losing trades', '1 win · 1 breakeven'],
+    [[win, second, flat, anotherFlat], 'No losing trades', '2 wins · 2 breakevens'],
+  ]) {
+    const card = factorCard(trades);
+    assert.match(card, /aria-label="Profit factor details"/);
+    assert.ok(card.includes(`>${headline}<`), card);
+    assert.equal(card.match(/class="desk-stat-caption">([^<]*)</)?.[1], caption);
+    assert.doesNotMatch(card, /∞|desk-mini|won per/);
+  }
+});
+test('profit factor retains gross loss ratios and never treats unverified money as wins', () => {
+  const loss = row(2, -10, 10, 12), win = row(1, 40, 10, 11);
+  for (const [trades, ratio] of [[[loss], '0.00'], [[win, loss], '4.00']]) {
+    const card = factorCard(trades);
+    assert.ok(card.includes(`>${ratio}<`));
+    assert.ok(card.includes(`$${ratio} won per $1 lost`));
+    assert.match(card, /class="desk-mini"><svg/);
+  }
+  const unverified = factorCard([{...win, source:undefined}]);
+  assert.match(unverified, /Unavailable/);
+  assert.doesNotMatch(unverified, /No losing trades|Breakeven only|No closed trades/);
+});
 test('grouped entry wins never replace individual close results, gross factor or drawdown',()=>{
  const html=summary([row(1,60,10,11),row(2,-90,10,12),row(3,45,30,31)]);
  for(const text of ['Entry win rate','50.00%','1 of 2 entries won','1.17','−$90.00','Last 3 closes'])assert.ok(html.includes(text),text);

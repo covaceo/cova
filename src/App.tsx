@@ -110,6 +110,19 @@ const ImportDesk = lazy(() => import("./components/ImportDesk").then(module => (
 const JournalPage = lazy(() => import("./components/JournalPage").then(module => ({default: module.JournalPage})));
 const AskCova = lazy(() => import("./components/AskCova").then(module => ({default: module.AskCova})));
 
+// Only visiting the full page can wake Covee. Losing access, switching accounts
+// or leaving the signed-in workspace disposes this visit and its entire chat.
+function CoveeVisit({ full, children }: { full: boolean; children: ReactNode }) {
+  const [opened, setOpened] = useState(false);
+  useLayoutEffect(() => { if (full) setOpened(true); }, [full]);
+  if (!opened && !full) return null;
+  return <Suspense fallback={null}>{children}</Suspense>;
+}
+
+function coveeRoute(hash: string) {
+  return ['#ask-cova', '#dashboard', '#journal', '#coach', '#rules', '#import', '#stop-history'].includes(hash);
+}
+
 // Libraries are shared by trades in the same account. Remove them only when
 // clearing a whole owner or account, never when removing an individual trade.
 async function deleteDeviceJournalData(owner: string, account?: string) {
@@ -255,6 +268,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   const [section, setSection] = useHashSection();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileMenuHost, setMobileMenuHost] = useState<HTMLSpanElement | null>(null);
+  const [coveeDock, setCoveeDock] = useState<HTMLSpanElement | null>(null);
+  const [coveeHost, setCoveeHost] = useState<HTMLElement | null>(null);
   const [authMode, setAuthMode] = useState<AuthMode | "pricing-pro" | null>(null);
   const [authSession, setAuthSession] = useState<AuthSession | null>(() => loadAuthSession());
   const authSessionRef = useRef(authSession);
@@ -1711,7 +1726,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     isCurrent: () => workspaceSync.canEditNow() && workspaceIdentityCurrent(),
   };
   const dashboardSelectionCurrent = historySelection.current.capture();
-  const askScopeCurrent = () => window.location.hash === '#ask-cova' && dashboardSelectionCurrent() && reviewRange.current();
+  const askScopeCurrent = () => coveeRoute(window.location.hash) && workspaceIdentityCurrent()
+    && dashboardSelectionCurrent() && reviewRange.current();
   async function captureAskScope() {
     if (!askScopeCurrent()) return null;
     const savedCurrent = await workspaceSync.captureAskCovaAuthority();
@@ -2124,6 +2140,32 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   }
 
 
+  const fullCovee = section === 'ask-cova';
+  const showCovee = askCovaEnabled && workspaceSync.hasWorkspace && coveeRoute('#' + section);
+  const inlineSave = fullCovee && showCovee && workspaceSync.phase === 'saved' && !workspaceSync.error && !workspaceSync.issues.length;
+  const coveeControls = <>
+    <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)}
+      accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>
+    <select aria-label="Review range" value={reviewRange.value} onChange={event => {
+      const value = event.currentTarget.value;
+      if (value === 'today' || value === 'week' || value === 'all') reviewRange.change(value);
+    }}><option value="today">Latest session</option><option value="week">Last 7 days</option><option value="all">All trades</option></select>
+  </>;
+  const coveeWorkspace = coveeDock && {
+    dock: coveeDock, fullHost: coveeHost, section, openFull: () => go('ask-cova'),
+    controls: coveeControls,
+    saved: inlineSave && <WorkspaceSyncPanel sync={workspaceSync} savedLabel="Trading data saved" />,
+    editable: workspaceSync.allowEdit,
+  };
+  const covee = showCovee && authSession?.userId && coveeWorkspace && (
+    <CoveeVisit key={JSON.stringify([authSession.userId, acceptedAskGeneration, tradeAccount])} full={fullCovee}>
+      <AskCova ownerId={authSession.userId} colorRepository={accountCoveeColors} account={tradeAccount} accountLabel={accountDisplayName(tradeAccount, accountNames)}
+        range={reviewRange.value} trades={analysis.trades} ready={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit}
+        authorityKey={workspaceSync.askCovaAuthorityKey} captureAuthority={captureAskScope}
+        workspace={coveeWorkspace} interactionCurrent={askScopeCurrent} />
+    </CoveeVisit>
+  );
+
   return (
     <BillingProvider enabled={isBillingEnabled()} key={authSession?.userId || "signed-out"} ownerId={authSession?.source === "supabase" ? authSession.userId : undefined} onPlan={(owner, plan) => { if(authSessionRef.current?.userId === owner) setAuthSession(current => current?.userId === owner ? {...current, plan, subscriptionStatus:plan === "pro" ? "active" : "none"} : current); }}>
     <UserProfileProvider userId={isSignedIn && authSession?.source === "supabase" ? authSession.userId : undefined} email={authSession?.email}>
@@ -2173,8 +2215,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       <main className="relative z-10">
         {isProtectedSection(section) ? (
           isSignedIn ? (
-            <WorkspaceShell setMobileMenuHost={setMobileMenuHost} closeMobileMenu={() => setMobileOpen(false)} searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
-              <WorkspaceSyncPanel sync={workspaceSync} CompactStatus={CompactStatus} />
+            <WorkspaceShell covee={covee} setCoveeDock={setCoveeDock} setMobileMenuHost={setMobileMenuHost} closeMobileMenu={() => setMobileOpen(false)} searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
+              {!inlineSave && <WorkspaceSyncPanel sync={workspaceSync} CompactStatus={CompactStatus} />}
               {cleanupOwner && cleanupWarning?.owner===cleanupOwner && <p role="alert" className="workspace-sync-panel">{cleanupWarning.message} <button type="button" className="button quiet" onClick={()=>location.reload()}>Reload this page</button></p>}
               {cleanupOwner && (workspaceSync.error===earlierLogin || cleanupWarning?.owner===cleanupOwner && cleanupWarning.message===earlierLogin) &&
                 <button type="button" className="button quiet" onClick={()=>void reviewUnfinishedCleanup()}>Review unfinished cleanup</button>}
@@ -2199,21 +2241,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
               {section === "coach" && <Coach analysis={analysis} entitlements={entitlements} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
               </Suspense>
               {section === "ask-cova" && (askCovaEnabled && authSession?.userId ? (
-                <section className="ask-cova-workspace" aria-label="Covee workspace">
-                  <header className="workspace-page-title ask-cova-workspace-header">
-                    <WorkspaceMenuButton />
-                    <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>
-                    <label className="ask-cova-range-label"><span className="sr-only">Review range</span><select aria-label="Review range" value={reviewRange.value} onChange={event => {
-                      const value = event.currentTarget.value;
-                      if (value === 'today' || value === 'week' || value === 'all') reviewRange.change(value);
-                    }}><option value="today">Latest session</option><option value="week">Last 7 days</option><option value="all">All trades</option></select></label>
-                  </header>
-                  <Suspense fallback={<p role="status">Loading Covee…</p>}>
-                    <AskCova ownerId={authSession.userId} colorRepository={accountCoveeColors} account={tradeAccount} accountLabel={accountDisplayName(tradeAccount, accountNames)}
-                      range={reviewRange.value} trades={analysis.trades} ready={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.allowEdit}
-                      authorityKey={workspaceSync.askCovaAuthorityKey} captureAuthority={captureAskScope}
-                      interactionCurrent={askScopeCurrent} />
-                  </Suspense>
+                <section className="ask-cova-workspace" aria-label="Covee workspace" ref={setCoveeHost}>
+                  <p className="covee-loading" role="status">Loading Covee…</p>
                 </section>
               ) : (
                 <section className="workspace-storage-required">

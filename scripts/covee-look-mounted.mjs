@@ -16,8 +16,13 @@ const colorChecks=process.argv.includes('--color');
 const inboxLayout=colorChecks||process.argv.includes('--inbox-layout');
 
 const raceChecks=process.argv.includes('--races');
-const routeChecks=inboxLayout || raceChecks || process.argv.includes('--workspace-route');
-const out=path.resolve(process.env.ASK_COVA_TEST_OUT || path.resolve(process.env.ASK_COVA_EVIDENCE_ROOT || path.resolve(root,'tmp','covee'),raceChecks?'race-browser':colorChecks?'account-color-browser':inboxLayout?'inbox-layout-browser':routeChecks?'workspace-route-browser':'beta-browser'));mkdirSync(out,{recursive:true});
+// --preview opens the isolated synthetic app in a temporary browser profile.
+// The page must stay in this context for the auth and API mocks to apply.
+const preview=process.argv.includes('--preview');
+const quickChecks=process.argv.includes('--quick-chat');
+const routeChecks=preview || inboxLayout || raceChecks || quickChecks || process.argv.includes('--workspace-route');
+const outputFolder=preview?'interactive-preview':raceChecks?'race-browser':colorChecks?'account-color-browser':inboxLayout?'inbox-layout-browser':quickChecks?'quick-chat-browser':routeChecks?'workspace-route-browser':'beta-browser';
+const out=path.resolve(process.env.ASK_COVA_TEST_OUT || path.resolve(process.env.ASK_COVA_EVIDENCE_ROOT || path.resolve(root,'tmp','covee'),outputFolder));mkdirSync(out,{recursive:true});
 const phase=process.env.ASK_COVA_TEST_PHASE==='red'?'red':'green';
 const rates=process.env.ASK_COVA_TEST_CPU ? [Number(process.env.ASK_COVA_TEST_CPU)] : [1,6];
 assert(rates.every(rate=>rate===1||rate===6),'only ordinary/6x CPU scheduling');
@@ -44,9 +49,10 @@ try{
  for(const flag of (routeChecks?['enabled']:['enabled','disabled']))await build({root,configFile:false,envDir:false,logLevel:'error',plugins:[plugin,react()],define:{...(colorChecks?{'import.meta.env.VITE_SUPABASE_URL':JSON.stringify('https://color-fixture.invalid'),'import.meta.env.VITE_SUPABASE_ANON_KEY':JSON.stringify('synthetic-only')}:{}),'import.meta.env.VITE_WORKSPACE_SYNC_ENABLED':'"true"','import.meta.env.VITE_ASK_COVA_ENABLED':JSON.stringify(flag==='enabled'?'true':'false')},build:{outDir:path.join(out,'site',flag),emptyOutDir:true}});
  server=createServer((req,res)=>{const file=path.resolve(out,'site',new URL(req.url,'http://localhost').pathname.slice(1));if(!file.startsWith(path.resolve(out,'site')+path.sep)||!existsSync(file)){res.writeHead(404);return res.end();}res.writeHead(200,{'Content-Type':{'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml','.woff2':'font/woff2'}[path.extname(file)]||'application/octet-stream','Cache-Control':'no-store'});res.end(readFileSync(file));});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const origin=`http://127.0.0.1:${server.address().port}`;
- browser=await chromium.launch({channel:'chrome',headless:true});
- async function open(mode,{width=1440,member=owner,flag='enabled',live=true,answered=false,entry='ask-cova'}={}){
-  const context=await browser.newContext({viewport:{width,height:width<768?844:1000},isMobile:width<768,hasTouch:width<768,reducedMotion:'reduce'});
+ const executablePath=process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+ browser=await chromium.launch({...(executablePath?{executablePath}:{channel:'chrome'}),headless:!preview});
+ async function open(mode,{width=1440,height=width<768?844:1000,member=owner,flag='enabled',live=true,answered=false,entry='ask-cova',briefReply=false}={}){
+  const context=await browser.newContext({viewport:preview?null:{width,height},isMobile:width<768,hasTouch:width<768,reducedMotion:preview?'no-preference':'reduce'});
   const state={mode,context,caps:[],asks:[],contexts:[],retired:[],held:[],current:member,answered};
   await context.addInitScript(({owner,live,answered,syntheticTrades,defaultRules})=>{
    if(location.origin==='null'||location.pathname==='/sibling-test')return;
@@ -97,9 +103,10 @@ try{
       if(!answered)return route.fulfill({status:403,json:{error:'No provider calls in capability tests'}});
       assert.equal(state.mode,'allowed','answer dispatch must precede revocation');assert.equal(body.owner,state.current);
       assert.equal(body.protocolVersion,'ask-cova-v4');assert.deepEqual(Object.keys(body).sort(),['account','action','contextDigest','conversation','owner','protocolVersion','range','requestId','snapshotDigest']);
-      const snapshot=core.syntheticSnapshot(body.owner,syntheticTrades),checked=await core.syntheticQueryWire(body,snapshot);
+      const snapshot=core.syntheticSnapshot(body.owner,syntheticTrades),checked=await core.syntheticQueryWire(body,snapshot,{briefReply});
       assert.equal(body.contextDigest,checked.wire.contextDigest);assert.equal(body.snapshotDigest,checked.wire.snapshotDigest);assert(checked.rendered);
       state.reply={...checked.rendered,answer:checked.rendered.paragraphs.join(' '),detail:checked.rendered.detail.join(' ')};
+      await state.beforeAnswer?.();
       return route.fulfill({json:checked.wire});
      }
      return route.fulfill({status:403,json:{error:'Read-only fixture'}});
@@ -125,7 +132,12 @@ try{
  async function absent(s,label,{sameTask=false}={}){assert.equal(await s.page.locator('[data-ask-cova]').count(),0,label);assert.equal(s.asks.length,0,'denied state cannot ask');const flash=await s.page.evaluate(()=>({mutations:window.__qaFlashes,paintFrames:window.__qaPaintFlashes}));report.observations.push({label,...flash});assert.equal(flash.paintFrames,0,'no unauthorized panel at any animation frame');if(!sameTask)assert.equal(flash.mutations,0,'no transient permission flash');}
  async function change(s,id,token){s.current=id;await s.page.evaluate(({id,token})=>{window.__qaWatch=true;window.__qaChange(id,token);},{id,token});await s.page.waitForTimeout(150);}
  async function run(name,fn){let s;try{await fn(async(...args)=>(s=await open(...args)));report.checks.push(name);}catch(e){report.failures.push({name,error:String(e)});if(s){report.observations.push({name,failureState:await s.page.evaluate(()=>({url:location.href,body:document.body.innerText,launcher:document.querySelector('.ask-cova-launcher')?.outerHTML,panel:document.querySelector('#ask-cova-panel')?.outerHTML,scrollY,overflow:getComputedStyle(document.body).overflow}))});await s.page.screenshot({path:path.join(out,'failure-'+report.failures.length+'.png')}).catch(()=>{});}}finally{if(s){s.releaseContext?.();for(const release of s.held)await release();if(s.retired.length) report.failures.push({name:name+' retired Passport transport',calls:s.retired});report.requests.push({name,caps:s.caps,asks:s.asks,contexts:s.contexts,retired:s.retired});await s.context.close();}save();}}
- if(colorChecks){
+ if(preview){
+   const {page}=await open('allowed',{entry:'dashboard',answered:true,briefReply:true});
+   await page.evaluate(()=>{ document.title='Cova preview | Sample trades and simulated replies'; });
+   console.log('Local preview with sample trades and simulated replies. Open Covee, then return to Risk Desk to try quick chat. Close the preview window to finish.');
+   if(!page.isClosed()) await page.waitForEvent('close',{timeout:0});
+ } else if(colorChecks){
    await accountFixture.run({run,out,owner,other,change});
  } else if(inboxLayout){
   const {runInboxLayoutChecks}=await import('./covee-canvas-browser.mjs');
@@ -134,21 +146,27 @@ try{
   const {runCoveeRaces}=await import('./covee-races.mjs');
   await runCoveeRaces({run,owner,out});
  } else if(routeChecks){
-  const {runWorkspaceRouteChecks}=await import('./covee-routes.mjs');
-  await runWorkspaceRouteChecks({run,owner,other,out});
+  if (!quickChecks) {
+    const {runWorkspaceRouteChecks}=await import('./covee-routes.mjs');
+    await runWorkspaceRouteChecks({run,owner,other,out});
+  }
+  const {runQuickChatChecks}=await import('./covee-quick-chat-browser.mjs');
+  await runQuickChatChecks({run,owner,out});
  } else {
  for(const mode of ['denied','pending','failed','malformed','oversized','wrong-owner'])await run(mode,async open=>{const s=await open(mode);await absent(s,mode+' remains unmounted');assert.equal(s.caps.length,1,'exactly one discovery, no retry');});
  await run('disabled flag',async open=>{const s=await open('allowed',{flag:'disabled'});await absent(s,'flag disabled');assert.equal(s.caps.length,0);});
  await run('cached local auth is not live authentication',async open=>{const s=await open('allowed',{live:false});await absent(s,'no live session');assert.equal(s.caps.length,0);});
- for(const width of [1440,390])await run('allowed member and Covee heading '+width,async open=>{
+ for(const width of [1440,390])await run('allowed member and Covee toolbar '+width,async open=>{
   const s=await open('allowed',{width});await s.page.locator('[data-ask-cova]').waitFor();assert.equal(s.caps.length,1);assert.equal(s.caps[0].body.owner,owner);
   // Settle only the screenshot's empty-cloud initialization and sign-in toast;
   // all denial and synchronous revocation probes retain their original timing.
   await s.page.locator('[data-toast-kind="sign-in"]').waitFor({state:'hidden',timeout:12000});
-  await s.page.waitForFunction(()=>{const phase=document.querySelector('[data-storage-phase]')?.getAttribute('data-storage-phase');return phase&&phase!=='loading'&&phase!=='saving';});
+  await s.page.getByRole('textbox',{name:'Message Covee'}).waitFor();
   await s.page.evaluate(()=>document.fonts.ready);
-  const heading=s.page.locator('#ask-cova-title');assert.equal(await heading.innerText(),'Covee');assert(await heading.isVisible());
-  const metrics=await heading.evaluate(el=>{const b=el.getBoundingClientRect(),tools=document.querySelector('.ask-chat-tools').getBoundingClientRect();return {sameLine:Math.abs(b.top+b.height/2-tools.top-tools.height/2)<8,gap:tools.left-b.right,overflow:document.documentElement.scrollWidth-innerWidth};});assert(metrics.sameLine);assert(metrics.gap>=0);assert(metrics.overflow<=1);
+  const tools=s.page.locator('.ask-chat-tools');
+  assert(await tools.isVisible());
+  assert.equal(await s.page.locator('.ask-inbox-bar').getByText('Covee',{exact:true}).evaluateAll(els=>els.some(el=>el.getBoundingClientRect().width>1)),false,'no duplicate title');
+  assert(await tools.evaluate(el=>el.getBoundingClientRect().right<=innerWidth+1 && document.documentElement.scrollWidth<=innerWidth+1));
   const shot=`${phase}-beta-${width}.png`;await s.page.locator('[data-ask-cova]').screenshot({path:path.join(out,shot)});report.screenshots.push(shot);
  });
  await run('same-owner new authenticated session loses prior permission before response',async open=>{

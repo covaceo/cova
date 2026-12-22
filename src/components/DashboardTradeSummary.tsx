@@ -8,9 +8,11 @@ import { JournalHeadlineStats } from './JournalAccuracyPanels';
 import { rowMoneyText } from '../lib/journalAccuracy';
 import { signedCents, type DeskTradeMoney } from './deskTradeMoney';
 import { TradeAverageStats } from './TradeAverageStats';
+import '../styles/profitFactor.css';
 
 type Analysis = ReturnType<typeof analyze>;
 type StatsProps = {analysis: Analysis; cash: CashSummary; tradovateOnly: boolean; money: DeskTradeMoney};
+type StatCell = {id:string; label:string; value:string; detail:string; negative?:boolean; caption?:string};
 const ranges: Record<ReviewRange,string> = {today:'Latest session',week:'Last 7 days',all:'All trades'};
 
 function Spark({values, title, unit = false}: {values: (number|null)[]; title: string; unit?: boolean}) {
@@ -33,7 +35,31 @@ function Spark({values, title, unit = false}: {values: (number|null)[]; title: s
   </svg>;
 }
 
-function MetricVisual({id,analysis,cash,money}: Pick<StatsProps,'analysis'|'cash'|'money'> & {id:string}) {
+function profitFactorDisplay({tradeCount, winningTradeCount: wins}: Analysis, money: DeskTradeMoney) {
+  if (!tradeCount) return {value: 'No closed trades', caption: '', detail: 'No closed trades in this range.'};
+  if (money.status === 'unavailable') return {value: 'Unavailable', detail: money.reason};
+  // Gross loss uses individual closes. Counts, like win rate, combine partial exits.
+  if (money.lossCents > 0n) return {
+    value: (Number(money.profitCents) / Number(money.lossCents)).toFixed(2),
+    detail: 'Gross profit / gross loss',
+  };
+  const detail = 'Profit factor compares gross profit with gross loss. With no losses, there’s no ratio to show.';
+  if (!wins) return {
+    value: 'Breakeven only',
+    caption: `${tradeCount} closed ${tradeCount === 1 ? 'trade' : 'trades'}`,
+    detail,
+  };
+  const flat = tradeCount - wins;
+  return {
+    value: 'No losing trades',
+    caption: `${wins} ${wins === 1 ? 'win' : 'wins'}` + (flat ? ` · ${flat} ${flat === 1 ? 'breakeven' : 'breakevens'}` : ''),
+    detail,
+  };
+}
+
+function MetricVisual({cell,analysis,cash,money}: Pick<StatsProps,'analysis'|'cash'|'money'> & {cell:StatCell}) {
+  const {id} = cell;
+  if (cell.caption !== undefined) return cell.caption ? <span className="desk-stat-caption">{cell.caption}</span> : null;
   const {entryGroups,tradeCount,winningTradeCount}=analysis;
   const entries=entryGroups.some(g=>g.entryIdentified);
   const unit=entries?'entry':'trade', plural=entries?'entries':'trades';
@@ -54,7 +80,7 @@ function MetricVisual({id,analysis,cash,money}: Pick<StatsProps,'analysis'|'cash
   } else if(id==='profit-factor') {
     const values=money.status==='available'?money.points.slice(1).map(v=>v.deltaCents):[];
     const last=values.slice(-12), max=last.reduce((a,b)=>Math.max(a,Math.abs(b)),1);
-    caption=money.status==='available'&&money.lossCents?`$${(Number(money.profitCents)/Number(money.lossCents)).toFixed(2)} won per $1 lost`:'No losing trades';
+    caption=`$${cell.value} won per $1 lost`;
     graphic=<svg viewBox="0 0 112 60" role="img" aria-label={`Last ${last.length} closed results`}>
       {last.map((v,i)=>{const h=Math.max(1,Math.abs(v)/max*26);return <rect key={i} x={i*112/last.length+1} y={v>0?28-h:32} width={Math.min(9,70/last.length)} height={h} rx="1.65" fill={v>0?'#54d7ad':v<0?'#fc8190':'#999da6'}/>})}
     </svg>;
@@ -72,18 +98,20 @@ export function DashboardStats({ analysis, cash, tradovateOnly, money, detailsOn
   const wins = analysis.winningTradeCount;
   const losses = analysis.entryGroups.filter(group => group.pnl < 0).length;
   const entries = analysis.entryGroups.some(group => group.entryIdentified);
-  const cells = [
+  const cells: StatCell[] = [
     { id: "pnl", label: net ? "Net cash P&L" : tradovateOnly ? "Gross P&L" : "Reported P&L", value: net ? signedCents(net.netCents) : verified ? signedCents(money.totalCents) : 'Unavailable', detail: net ? `${signedCents(net.grossCents)} gross · ${signedCents(net.feeCents)} fees` : `${analysis.tradeCount} ${entries ? 'trade entries · partial exits combined' : 'closed trades'}`, negative: net ? net.netCents < 0 : verified && money.totalCents < 0n },
     { id: "win-rate", label: entries ? "Entry win rate" : "Win rate", value: `${entries ? (analysis.winRate * 100).toFixed(2) : Math.round(analysis.winRate * 100)}%`, detail: `${wins} ${wins === 1 ? 'win' : 'wins'} · ${losses} ${losses === 1 ? 'loss' : 'losses'} / ${analysis.tradeCount} ${entries ? 'entries' : 'trades'}` },
-    { id: "profit-factor", label: "Profit factor", value: !verified ? 'Unavailable' : money.lossCents ? (Number(money.profitCents)/Number(money.lossCents)).toFixed(2) : money.profitCents ? '∞' : '0.00', detail: analysis.grossLoss ? "Gross profit / gross loss" : analysis.grossProfit ? "No losing trades in this range" : "No gross profit or gross loss" },
+    { id: "profit-factor", label: "Profit factor", ...profitFactorDisplay(analysis, money) },
     { id: "drawdown", label: "Max drawdown", value: verified ? signedCents(-money.maxDrawdownCents) : 'Unavailable', detail: "Closed-trade peak to trough", negative: verified && money.maxDrawdownCents > 0 },
   ];
   return detailsOnly ? <dl className="astra-metric-explanations">{cells.map(cell => <div data-metric={cell.id} key={cell.id}><dt>{cell.label}</dt><dd className="astra-stat-detail">{cell.detail}</dd></div>)}</dl> : <div className="astra-stat-strip">
 
-    {cells.map(cell => <div className="astra-stat-cell cm-stat" data-length={cell.value.length>9?"long":undefined} data-flat={cell.id==="pnl"&&(net?net.netCents===0:verified&&money.totalCents===0n)} data-astra-stat={cell.id} key={cell.id}>
+    {cells.map(cell => <div className="astra-stat-cell cm-stat" data-length={cell.caption !== undefined ? 'note' : cell.value.length>9?"long":undefined} data-flat={cell.id==="pnl"&&(net?net.netCents===0:verified&&money.totalCents===0n)} data-astra-stat={cell.id} key={cell.id}>
       <div className="astra-stat-label">{cell.label}<button type="button" aria-label={`${cell.label} details`} className="cm-info" onClick={e=>{const d=e.currentTarget.closest('.astra-stats-panel')?.querySelector('details');if(d){d.open=!d.open;if(d.open)d.querySelector('summary')?.focus({preventScroll:true})}}}><Info size={13}/></button>{cell.id === 'pnl' && net && <span className="astra-net-basis">Fees included</span>}</div>
-      <div className={`astra-stat-value ${cell.negative ? "astra-negative" : ""}`}>{cell.value==='Unavailable'?<small>{cell.value}</small>:cell.value}</div>
-      <MetricVisual id={cell.id} analysis={analysis} cash={cash} money={money}/>
+      <div className={`astra-stat-value ${cell.negative ? "astra-negative" : ""}`}>
+        {cell.caption !== undefined ? <span>{cell.value}</span> : cell.value==='Unavailable'?<small>{cell.value}</small>:cell.value}
+      </div>
+      <MetricVisual cell={cell} analysis={analysis} cash={cash} money={money}/>
     </div>)}
   </div>;
 }

@@ -66,14 +66,20 @@ function failureMessage(status: number, data: unknown): string | undefined {
 /** Called only by deliberate Send/retry, never mount/background effects. */
 export async function requestAskCovaQuery(input: AskCovaQueryRequest, callerSignal: AbortSignal,
   providedTransport: typeof fetch | undefined = undefined, current: () => boolean = () => askCovaAccessCurrent(input.owner),
-  sharedDeadline?: number) {
+  sharedDeadline?: number, dispatchAllowed: () => boolean = () => true) {
   const deadline = new AbortController(), signal = AbortSignal.any([callerSignal, deadline.signal]);
   // The UI may share its post-capture deadline, never extend this client's cap.
   const start = performance.now();
   const end = sharedDeadline === undefined ? start + ASK_COVA_QUERY_TIMEOUT_MS :
     Math.min(start + ASK_COVA_QUERY_TIMEOUT_MS, Number.isFinite(sharedDeadline) ? sharedDeadline : start);
   const timer = setTimeout(() => deadline.abort(), Math.max(0, end - start));
-  const transport = providedTransport ?? authorizedTransport(input.owner, { boundedSession: true, beforeDispatch: check });
+  // A page can close during session lookup. Suppress any new dispatch in that
+  // case, while an answer already sent may finish under the same authority.
+  function beforeDispatch() {
+    check();
+    if (!dispatchAllowed()) throw Error('Question cancelled before dispatch');
+  }
+  const transport = providedTransport ?? authorizedTransport(input.owner, { boundedSession: true, beforeDispatch });
   function check() {
     if (performance.now() >= end) deadline.abort();
     signal.throwIfAborted();
@@ -85,7 +91,7 @@ export async function requestAskCovaQuery(input: AskCovaQueryRequest, callerSign
     if (!conversation) return unavailable();
     const scope = { owner: input.owner, account: input.account, range: input.range }, requestId = input.requestId, previousSnapshotDigest = input.previousSnapshotDigest;
     const post = async (body: unknown) => {
-      check();
+      beforeDispatch();
       const pending = transport('/api/workspace', { method: 'POST', cache: 'no-store', signal,
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       let aborted: (() => void) | undefined;

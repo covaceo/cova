@@ -38,6 +38,8 @@ const workspaceNavGroups = [
 
 type WorkspaceShellProps = {
   setMobileMenuHost?: (host: HTMLSpanElement | null) => void;
+  setCoveeDock?: (host: HTMLSpanElement | null) => void;
+  covee?: ReactNode;
   closeMobileMenu?: () => void;
   brokerLabel: string;
   children: ReactNode;
@@ -63,7 +65,7 @@ export function CompactStatus({children}:{children:ReactNode}){
 const WorkspaceMenuContext = createContext<ReactNode>(null);
 export function WorkspaceMenuButton() { return useContext(WorkspaceMenuContext); }
 
-export function WorkspaceShell({ setMobileMenuHost, closeMobileMenu, brokerLabel, children, deleteAccount, email, go: navigate, riskScore, section, signOut, searchSource, searchRef }: WorkspaceShellProps) {
+export function WorkspaceShell({ setMobileMenuHost, setCoveeDock, covee, closeMobileMenu, brokerLabel, children, deleteAccount, email, go: navigate, riskScore, section, signOut, searchSource, searchRef }: WorkspaceShellProps) {
   const [statusSlot,setStatusSlot]=useState<HTMLDivElement|null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuDialog = useRef<HTMLDialogElement>(null);
@@ -184,7 +186,14 @@ export function WorkspaceShell({ setMobileMenuHost, closeMobileMenu, brokerLabel
         {navigation}
       </dialog> : navigation}
       <header className="cm-top"><div className="cm-inner">
-        <div className="cm-brand-block"><span className="workspace-mobile-menu-host" ref={setMobileMenuHost} /><button ref={menuTrigger} type="button" className="workspace-menu-trigger cm-brand" title="Open workspace menu" aria-label="Open workspace menu" aria-haspopup="dialog" aria-controls="cova-workspace-menu" aria-expanded={menuOpen} onClick={() => { if (!document.querySelector('dialog:modal')) setMenuOpen(true); }}><span className="cm-mark" aria-hidden="true"/><img alt="Cova" src="/cm-wordmark.png"/><ChevronDown aria-hidden="true"/></button><button className="cm-mobile-home" type="button" aria-label="Cova Risk Desk" onClick={()=>go('dashboard')}><img alt="Cova" src="/cm-wordmark.png"/></button></div>
+        <div className="cm-brand-block">
+          <span className="workspace-mobile-menu-host" ref={setMobileMenuHost} />
+          <span data-covee-dock ref={setCoveeDock}><span className="cm-mark" aria-hidden="true"/></span>
+          <button ref={menuTrigger} type="button" className="workspace-menu-trigger cm-brand" title="Open workspace menu" aria-label="Open workspace menu" aria-haspopup="dialog" aria-controls="cova-workspace-menu" aria-expanded={menuOpen} onClick={() => { if (!document.querySelector('dialog:modal')) setMenuOpen(true); }}>
+            <img alt="Cova" src="/cm-wordmark.png"/><ChevronDown aria-hidden="true"/>
+          </button>
+          <button className="cm-mobile-home" type="button" aria-label="Cova Risk Desk" onClick={()=>go('dashboard')}><img alt="Cova" src="/cm-wordmark.png"/></button>
+        </div>
         <nav aria-label="Workspace pages">{primary.map(([id,label,Icon])=>{
           const selected=isWorkspaceNavActive(section,id)||(id==='import'&&section==='stop-history');
           return <button type="button" key={id} aria-current={selected?'page':undefined} onClick={()=>go(id)}><Icon aria-hidden="true" />{label}{selected&&<motion.i aria-hidden="true" layoutId="cm-route" transition={reducedMotion?{duration:0}:{duration:.24,ease:[.22,.76,.16,1]}}/>}</button>;
@@ -196,6 +205,8 @@ export function WorkspaceShell({ setMobileMenuHost, closeMobileMenu, brokerLabel
         </div>
       </div></header>
       <WorkspaceSearch ref={searchController} source={searchSource} section={section} go={go} closeMenus={closeMenus} />
+      {/* Keep the chat mounted when the page below is replaced. */}
+      {covee}
       <motion.div
         className="workspace-content"
         key={section}

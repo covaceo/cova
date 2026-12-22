@@ -668,9 +668,11 @@ function WorkspaceTransferDisclosure({ entry }: { entry: boolean }) {
 
 export function WorkspaceSyncPanel({
   sync,
+  savedLabel = "Saved to your account",
   CompactStatus = ({ children }) => <>{children}</>,
 }: {
   sync: ReturnType<typeof useWorkspaceSync>;
+  savedLabel?: string;
   CompactStatus?: (props: { children: React.ReactNode }) => React.ReactNode;
 }) {
   if (!sync.enabled) return null;
@@ -680,7 +682,7 @@ export function WorkspaceSyncPanel({
     disabled: "",
     loading: "Loading account workspace…",
     review: "Review account storage",
-    saved: "Saved to your account",
+    saved: savedLabel,
     saving: "Saving to your account…",
     error: "Account storage needs attention",
     local: "Saved on this browser only",
