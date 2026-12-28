@@ -36,7 +36,7 @@ function Hero() {
           <span className="type-line"><span className="ink">You made money.</span></span>
           <span className="type-line reply-type"><span className="ink frost">Did you trade well?</span></span>
         </h1>
-        <p>Cova checks your futures trades against your rules. With Pro, ask Covee what changed after a loss.</p>
+        <p>Cova checks your futures trades against your rules. See how Covee spots a change in size after a loss.</p>
         <div className="hero-actions"><Start/><Link to="covee" className="btn ghost"><Face size={19}/> Meet Covee</Link></div>
         <div className="subnote">No credit card required</div>
       </div>
@@ -210,7 +210,7 @@ export default function Home() {
       <div id="home-finding" className="explain-grid">
         <div className="explain-copy">
           <h2 id="demo-title" className="display ink-ready"><span className="ink">Meet </span><em className="ink">Covee</em></h2>
-          <p className="covee-intro">Your AI trading assistant in Cova Pro.</p>
+          <p className="covee-intro">Cova’s AI trading assistant. Available by invitation.</p>
           <Exchange question="I made $285 today. Did I stick to my size limit?">You went over once, on your <span className="up no-break">$270 win</span>. Six minutes after a $60 loss, you opened <span className="cs-warning">3&nbsp;contracts</span>. Your limit was&nbsp;2.</Exchange>
           <Link to="covee" className="link aqua covee-learn">More about Covee <Next/></Link>
         </div>

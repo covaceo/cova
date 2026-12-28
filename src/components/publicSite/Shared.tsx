@@ -8,6 +8,7 @@ export type SiteActions = {
   openAuth: (mode: "login" | "signup") => void;
   upgradeToPro: () => void;
   checkoutAvailable: boolean;
+  canOpenCovee: boolean;
   plan: "free" | "pro" | null;
   covered: boolean;
 };

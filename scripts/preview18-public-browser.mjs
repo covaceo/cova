@@ -108,6 +108,8 @@ async function visit(width) {
     await loc('.price-page').waitFor();
     assert.match(await loc('.offer.pro .price').innerText(),/\$10/);
     assert.equal(await loc('.offers .offer').count(),2);
+    assert.doesNotMatch(await loc('.offer.pro').innerText(),/Covee/i);
+    assert.match(await loc('.price-page').innerText(),/Covee requires a separate invitation/);
     await inspect('pricing',true);
     await loc('.offer.pro button').click();await auth('pro');
     for(const detail of await loc('.pricing-qs details').all()){
@@ -115,6 +117,8 @@ async function visit(width) {
       assert.ok(await detail.evaluate(x=>x.open));
     }
     await nav('covee');await inspect('covee',true);
+    assert.match(await loc('main').innerText(),/available by invitation/i);
+    assert.equal(await loc('main a[href="#ask-cova"]').count(),0);
     assert.equal(await loc('main input, main textarea, main [contenteditable]').count(),0);
     assert.ok(await loc('main a[href="#pricing"]').count()>0);
 

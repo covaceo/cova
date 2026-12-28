@@ -6,7 +6,7 @@ import { Curve, Detail, format, Sizes, TradeLine, trades, two, type Entry } from
 
 const features = [
   {id:"desk",Icon:LayoutGrid,name:"Risk Desk",label:"Review your results",route:"dashboard",desc:"Select a point on your curve. Open the trade below it to see what moved your P&L."},
-  {id:"ask",Icon:Sparkles,name:"Covee",label:"AI trade review · Pro",route:"covee",desc:"Covee connects questions about your results to the trades behind them."},
+  {id:"ask",Icon:Sparkles,name:"Covee",label:"AI trade review · Invite only",route:"covee",desc:"Covee connects questions about your results to the trades behind them."},
   {id:"journal",Icon:BookOpen,name:"Journal",label:"Link a trade to a note",route:"journal",desc:"Write down your thinking. Choose a trade to attach and save the note beside it."},
   {id:"insights",Icon:ChartNoAxesColumn,name:"Insights",label:"Compare your trades",route:"coach",desc:"Compare what you did after each loss. A single day can tell two different stories."},
   {id:"limits",Icon:Gauge,name:"Limits",label:"Test a risk rule",route:"rules",desc:"Change the size limit and see which completed trades get flagged. Your saved limits stay the same."},
@@ -116,7 +116,7 @@ export function Features() {
   return <>
     <section className="feature-gallery outer"><div className="wrap">
       <div className="features-intro"><div className="public-title"><h1 className="ink-ready"><span className="ink">Inside </span><em className="ink">Cova.</em></h1></div>
-        <p>Review your futures trades, check your rules and ask Covee about the decisions behind your results.</p></div>
+        <p>Review your futures trades, check your rules and see how Covee connects your decisions to your results.</p></div>
       <nav className="feature-tracks" aria-label="Go to a feature">{features.map(({id,Icon,name,label})=>
         <button type="button" key={id} className="feature-chip" onClick={()=>{
           const article=document.getElementById("tool-"+id);

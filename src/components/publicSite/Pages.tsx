@@ -13,7 +13,7 @@ export function PageTitle({ children, text, action, centered=false }: { children
 
 const offers=[
   {why:"Up to 25 saved trades in total.", features:["One workspace","Up to 25 trades per import","Two current insight notes","Starter risk limits"]},
-  {why:"Keep reviewing after trade 25.", features:["Covee, your AI trading assistant","Unlimited imports and reviewed trades","Fully editable risk limits","All three parts of the insight brief","Direct sync access when configured"]},
+  {why:"Keep reviewing after trade 25.", features:["Unlimited trade imports","Unlimited reviewed trades","Fully editable risk limits","All three parts of the insight brief","Direct sync access when configured"]},
 ];
 const faq=[
   {q:"What counts toward the free limit?",a:"You can keep up to 25 trades in your free workspace. The limit is a total across imports. It doesn’t reset with each file."},
@@ -24,7 +24,7 @@ const faq=[
 export function Pricing() {
   const {plan,openAuth,checkoutAvailable,upgradeToPro}=useSite();
   return <section className="price-page outer"><div className="wrap">
-    <PageTitle centered text="Review a session for free. Choose Pro for Covee, unlimited trade history and custom limits.">
+    <PageTitle centered text="Pro adds unlimited trade history and custom limits. Covee requires a separate invitation.">
       <span className="ink">Start with </span><em className="ink">25 trades.</em>
     </PageTitle>
     <div className="offers">{planOptions.map(({id,name,price},i)=>
@@ -67,17 +67,17 @@ const contexts=[
 ];
 
 export function Covee() {
-  const {plan}=useSite();
+  const {canOpenCovee}=useSite();
   return <>
     <section className="meet mentor"><div className="meet-sky"><Stars/></div><div className="wrap">
       <PetOrbit/>
-      <PageTitle centered text="Covee is the AI trading assistant in Cova Pro. Ask about your results, risk rules or journal notes and see the trades behind each answer.">
+      <PageTitle centered text="Covee is Cova’s AI trading assistant, available by invitation. See how it connects your results, risk rules and journal notes to individual trades.">
         <span className="ink">Meet </span><em className="ink">Covee.</em>
       </PageTitle>
       <div className="dialogue">
         <div className="subject-list"><h2 className="display">What changed<br/><em>after a loss?</em></h2>
           <p>Two losses on the same day. One led to a bigger position, the other to a smaller one.</p>
-          {plan==="pro"?<Link to="ask-cova" className="btn white">Open Covee <Next/></Link>:<Link to="pricing" className="btn white">See Cova Pro <Next/></Link>}
+          {canOpenCovee?<Link to="ask-cova" className="btn white">Open Covee <Next/></Link>:<Link to="features" className="btn white">Explore features <Next/></Link>}
         </div>
         <figure className="chat-panel"><div className="transcript">
           <Exchange question="Did I size up after both losses?">Only after the first. Six minutes after losing $60, you went from 1 contract to <span className="gold">3</span>. Your limit was 2.<br/><br/>After the $95 loss, you cut your size from 2 contracts to 1.</Exchange>
@@ -94,7 +94,7 @@ export function Covee() {
     <section className="quiet-note wrap"><div><ShieldCheck className="ic" size={22}/><h2>You make the decisions.</h2></div>
       <p>Covee reviews completed trades. Check its answers against your records. It can make mistakes. Covee doesn’t predict prices, send signals or place orders.</p>
     </section>
-    <Closer pro/>
+    <Closer/>
   </>;
 }
 
