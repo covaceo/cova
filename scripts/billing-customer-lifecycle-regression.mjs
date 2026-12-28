@@ -3,7 +3,7 @@ import test from 'node:test';
 import {createBillingService} from '../api/_lib/billing.js';
 const OWNER='11111111-1111-4111-8111-111111111111';
 function fixture(mode='sandbox'){
- const live=mode==='live',now=Date.UTC(2026,9,7),config={mode,amount:live?2900:3000,allowedUsers:new Set([OWNER]),origin:'https://billing-preview.example.test',accountId:'acct_fixture',priceId:'price_fixture',portalId:'bpc_fixture'};
+ const live=mode==='live',now=Date.UTC(2026,9,7),config={mode,amount:live?1000:3000,allowedUsers:new Set([OWNER]),origin:'https://billing-preview.example.test',accountId:'acct_fixture',priceId:'price_fixture',portalId:'bpc_fixture'};
  const customer={id:'cus_fixture',livemode:live,metadata:{cova_user_id:OWNER}};
  const invoice={id:'in_fixture',livemode:live,customer:customer.id,status:'open',currency:'usd',amount_remaining:config.amount,hosted_invoice_url:'https://invoice.stripe.com/i/fixture',lines:{has_more:false,data:[{quantity:1,pricing:{price_details:{price:config.priceId}},parent:{subscription_item_details:{subscription:'sub_fixture'}},period:{end:now/1000+3600}}]}};
  const sub={id:'sub_fixture',livemode:live,customer:customer.id,status:'incomplete',cancel_at_period_end:false,items:{data:[{price:{id:config.priceId},quantity:1}]},latest_invoice:invoice.id};

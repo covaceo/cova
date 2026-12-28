@@ -1,0 +1,60 @@
+/* Keep the site independent of the member dashboard and Tailwind resets. */
+#cova-public {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  text-align: left;
+  font-variation-settings: normal;
+  font-feature-settings: normal;
+  letter-spacing: normal;
+}
+#cova-public :is(h1,h2,h3,h4,h5,p,button,a,small,span) {
+  text-transform: none;
+}
+#cova-public :is(svg.ic,svg.lucide) {stroke-width:1.65}
+#cova-public :is(button,a).skip:focus-visible {top:12px;padding:12px;background:#fff;color:#101010}
+#cova-public .sheet {margin:auto}
+#cova-public .sheet:not([open]) {display:none}
+#cova-public .sheet .trade-summary {min-height:54px}
+#cova-public .trade-summary + .trade-summary {border-top:1px solid var(--edge)}
+#cova-public .feature-tile:focus:not(:focus-visible),
+#cova-public .guide-display:focus:not(:focus-visible) {outline:none}
+#cova-public .legal-copy .cova-risk-disclosures {display:contents}
+#cova-public .legal-copy .cova-risk-disclosures p {margin:0;color:inherit;font:inherit;letter-spacing:-.01em}
+#cova-public .legal-copy .cova-risk-disclosures strong {font-weight:500;color:#c7d1df}
+#cova-public .longtext .legal-list {list-style:disc;padding:16px 0 0 23px}
+#cova-public .longtext .legal-link {color:var(--pale);text-decoration:underline}
+#cova-public .longtext section {scroll-margin-top:32px}
+#cova-public .longtext :is(p,ul)+p {margin-top:1em}
+#cova-public .cova-provider-resources {width:min(100% - var(--side)*2,1310px);padding:0;margin:50px auto 0;color:var(--mid);background:none}
+#cova-public .cova-provider-inner {padding:0}
+#cova-public .cova-provider-logo {display:flex;background:white;border-radius:12px;padding:16px 20px}
+#cova-public .cova-provider-paid {display:block}
+#cova-public .cova-provider-grid article p {font-size:14px;color:var(--mid)}
+#cova-public .provider-disclosure {color:var(--grey)}
+#cova-public .nav-right a.white {display:inline-flex;align-items:center}
+@media(max-width:480px) {
+  #cova-public .sheet .trade-summary {padding-inline:0}
+}
+@media(prefers-reduced-motion:reduce) {
+  #cova-public *,#cova-public *::before,#cova-public *::after {animation:none!important;transition:none!important}
+}
+
+#cova-public .workspace-gate {
+  position:relative; isolation:isolate; overflow:hidden; display:grid; place-items:center;
+  min-height:70svh; padding:98px 0 max(143px,14vw); text-align:center;
+}
+#cova-public .workspace-gate:before {
+  content:""; position:absolute; inset:0; z-index:-2; opacity:.82;
+  background:linear-gradient(180deg,#07090c,transparent 33%,transparent 81%,#07090c),var(--orbit) 50% 33% / cover no-repeat;
+}
+#cova-public .workspace-gate>.stars { z-index:-1; opacity:.6 }
+#cova-public .workspace-gate .wrap>svg { color:#a6c5ff; margin:auto }
+#cova-public .workspace-gate h1 { font:400 clamp(43px,6vw,108px)/1.12 var(--serif); letter-spacing:-.06em; margin:22px 0 16px }
+#cova-public .workspace-gate h1 em { color:#bad2f8 }
+#cova-public .workspace-gate p { font-size:clamp(16px,1.2vw,20px); line-height:1.52; color:#d2dded; text-wrap:balance }
+#cova-public .workspace-gate .hero-actions { justify-content:center; flex-wrap:wrap; gap:14px }
+@media(max-width:670px) {
+  #cova-public .workspace-gate:before { top:30% }
+  #cova-public .workspace-gate .hero-actions { gap:6px }
+}

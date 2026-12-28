@@ -205,3 +205,42 @@ dialog.cova-account-dialog.cova-settings-dialog { width: min(760px, calc(100% - 
   .cova-account-dialog .cova-profile-photo-actions button { --control-height: 44px; }
   .cova-account-dialog .cova-profile-dialog-footer { margin-top: 24px; }
 }
+
+/* Match the workspace rail while preserving modal focus, tabs and account controls. */
+dialog.cova-account-dialog.cova-settings-dialog {
+  --profile-canvas:#101114;
+  --profile-rail:#101114;
+  --profile-hover:#1c2028;
+  --profile-line:#2b3038;
+  --profile-text:#f6f7fb;
+  --profile-primary:#2161df;
+  --profile-focus:#accdff;
+}
+dialog.cova-settings-dialog .cova-profile-input {border-radius:10px;background:#101419}
+dialog.cova-settings-dialog .cova-profile-input:focus-within {border-color:var(--profile-focus)}
+dialog.cova-settings-dialog .cova-profile-avatar {background:#bfd7ff;color:#0b1c38}
+@media(min-width:621px){
+  dialog.cova-account-dialog.cova-settings-dialog {
+    width:min(1000px,calc(100vw - 64px)); --profile-pad:clamp(25px,3vw,44px);
+  }
+  .cova-account-dialog.cova-settings-dialog .cova-settings-layout {
+    grid-template-columns:clamp(171px,21vw,247px) minmax(0,1fr);
+    min-height:min(520px,68svh);
+  }
+  .cova-account-dialog.cova-settings-dialog .cova-settings-panel {padding:clamp(24px,3.2vw,47px)}
+  .cova-account-dialog.cova-settings-dialog .cova-settings-nav {gap:5px;padding:27px clamp(13px,2vw,26px)}
+  .cova-account-dialog.cova-settings-dialog [role=tab] {min-height:48px;--control-bg:transparent}
+  .cova-account-dialog.cova-settings-dialog [role=tab][aria-selected=true] {
+    --control-bg:#1d2129; --control-hover:#252b35;
+  }
+  .cova-account-dialog.cova-settings-dialog .cova-settings-heading h3 {
+    font:550 25px/1.2 Inter,sans-serif!important;letter-spacing:-.04em;
+  }
+  .cova-account-dialog.cova-settings-dialog .cova-profile-photo-row {
+    margin:25px 0 28px; padding-bottom:27px; border-bottom:1px solid var(--profile-line);
+  }
+}
+@media(max-width:620px){
+  .cova-account-dialog.cova-settings-dialog .cova-settings-nav {gap:0}
+  .cova-account-dialog.cova-settings-dialog [role=tab] {font-size:13px; padding-inline:6px}
+}

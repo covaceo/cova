@@ -26,7 +26,7 @@ test('sample labels, product boundaries, pricing and vendor notices remain', () 
   assert.ok(read('FeaturesShowcasePage.tsx').includes('They are not financial advice or trade calls.'));
   assert.ok(read('ResourcesQuickStartPage.tsx').includes('Nothing imports until you confirm the file.'));
   assert.ok(read('landing/RiskDeskFeature.tsx').includes('Sample trades · USD · gross before fees.'));
-  for (const text of ['price: "$0"', 'price: "$29"', '"month", "founding price"', '"No trade signals"', '"No auto-trading"', '"No brokerage order execution"', '"No payout guarantee"', '"No financial advice"']) assert.ok(read('PlanSections.tsx').includes(text), text);
+  for (const text of ['price: "$0"', 'price: "$10"', '"month", "founding price"', '"No trade signals"', '"No auto-trading"', '"No brokerage order execution"', '"No payout guarantee"', '"No financial advice"']) assert.ok(read('PlanSections.tsx').includes(text), text);
   for (const file of ['ProviderResources.tsx', 'landing/ResourceLogoCloud.tsx']) {
     assert.ok(read(file).includes('Paid link'));
     assert.ok(read(file).includes('NinjaTrader® is a registered trademark of NinjaTrader Group, LLC.'));

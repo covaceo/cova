@@ -13,10 +13,18 @@ const legalPages = read("src", "components", "LegalPages.tsx");
 const routes = read("src", "lib", "appRoutes.ts");
 const app = read("src", "App.tsx");
 const footer = read("src", "components", "PlanSections.tsx");
+const publicSite = read("src", "components", "publicSite", "PublicSite.tsx");
+const shared = read("src", "components", "publicSite", "Shared.tsx");
+assert.match(app, /<PublicSite section=\{section\}/);
+assert.match(shared,/href=\{.\#\$\{to\}/);
+assert.match(shared,/go\(to\)/);
+assert.match(publicSite,/policies\.map.+<Link key=\{to\} to=\{to\}/);
+assert.match(publicSite, /<InlineRiskDisclosures\s*\/>/);
 
 for (const route of ["privacy", "terms", "security"]) {
   assert.match(routes, new RegExp(`"${route}"`), `${route} should be a public route.`);
-  assert.match(app, new RegExp(`section === "${route}"`), `${route} should render from App.`);
+  assert.ok(publicSite.includes('case "' + route + '":return <'), route + " renders in the public router");
+  assert.ok(publicSite.includes('["'+route+'","'), route + " is a public footer link");
   if (route === "security") assert.ok(footer.includes('go("security")'), "Security remains reachable in the footer");
   else {
     assert.ok(footer.includes(`['${route}', '${route === 'terms' ? 'Terms' : 'Privacy'}']`), `${route} is a public footer link`);
@@ -125,7 +133,8 @@ assert.match(importDesk, /authorizedFetch/, "Trade History should use authentica
 assert.match(importPanels, /disconnectBroker/, "Connected users should have an in-product disconnect control.");
 assert.match(workspaceShell, /deleteAccount/, "Signed-in users should have an in-product account deletion control.");
 
-const marketingHero = read("src", "components", "MarketingHero.tsx");
+const marketingHero = read("src", "components", "publicSite", "reviews.ts");
+assert.match(read("src","components","publicSite","Home.tsx"),/reviews\.map/);
 const dashboardBriefs = read("src", "components", "DashboardBriefs.tsx");
 const workspaceSections = read("src", "components", "WorkspaceSections.tsx");
 const authEnvironment = read("src", "lib", "authEnvironment.ts");

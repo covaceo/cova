@@ -1,12 +1,17 @@
-import { useEffect, useRef, useState, type ComponentProps } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { WorkspaceMenuButton } from "./WorkspaceShell";
 import { ArrowUpRight, ChevronDown, LockKeyhole } from "lucide-react";
-import { formatMoney, formatPercent, formatR, type RiskRule } from "../lib/risk";
+import { analyze, formatMoney, formatPercent, formatR, type RiskRule, type Trade } from "../lib/risk";
 import type { Coach } from "./WorkspaceSections";
 import "../styles/insightsView.css";
+import "../styles/sessionInsight.css";
+import { filterTradesByRange, type ReviewRange } from "../lib/dashboardRangePresentation";
+import { sessionPattern } from "../lib/sessionPattern";
+import { PeriodButton } from "./DashboardReviewRange";
+import { SessionInsight } from "./SessionInsight";
 
 // Preserve the existing Coach contract and model semantics.
-type InsightsViewProps = ComponentProps<typeof Coach>;
+type InsightsViewProps = ComponentProps<typeof Coach> & { rules?:RiskRule[]; askCovaEnabled?:boolean };
 type Setup = InsightsViewProps["analysis"]["bySetup"][number];
 const finite = (value: number | null): value is number => value !== null && Number.isFinite(value);
 const money = (value: number) => finite(value) ? formatMoney(value) : "—";
@@ -40,8 +45,13 @@ function SetupComparison({ rows, label, scale, selected, legacySetups, onSelect 
   </div>;
 }
 
-export function InsightsView({ analysis, entitlements, go, upgradeToPro, accountControl }: InsightsViewProps) {
-  const [question, setQuestion] = useState("working");
+export function InsightsView({ analysis:source, entitlements, go, upgradeToPro, accountControl, rules, askCovaEnabled }: InsightsViewProps) {
+  const [range,setRange]=useState<ReviewRange>("all");
+  const analysis=useMemo(()=>!rules||range==="all"?source:analyze(filterTradesByRange(source.trades,range),rules),[source,rules,range]);
+  const canReview=entitlements.insightLimit>=3;
+  const review=useMemo(()=>canReview?sessionPattern(analysis):null,[canReview,analysis]);
+  const [picked,setQuestion]=useState(canReview?"session":"working");
+  const question=picked==="session"&&!review?"working":picked;
   const [setupChoice, setSelectedSetup] = useState<string | null | undefined>(undefined);
   const [tradeId, setTradeId] = useState<string | null>(null);
   const [reflect, setReflect] = useState(false);
@@ -143,9 +153,24 @@ export function InsightsView({ analysis, entitlements, go, upgradeToPro, account
   const statusLabel = !checked.length ? "Limits not checked" : brief.status === "locked" ? "Review needed" : brief.status === "ready" ? "Summary ready" : "Needs attention";
   const visible = ["finding", "setups", "status"].slice(0, entitlements.insightLimit);
   const locked = 3 - visible.length;
+  const questions = [
+    ...(review?[["session",review.pair?"After a loss":"Position size"]]:[]),
+    ["working","By setup"],["tripping","Limit checks"],["why","Trade notes"]
+  ];
+  const openRecord=(t?:Trade)=>{
+    setSelectedSetup(null);
+    setTradeId(t?.id??null);
+    setRecordsExpanded(!t);
+    setReflect(false);
+    setQuestion("why");
+  };
 
   return <section className="li-page insights-preview" aria-labelledby="ip-title">
-    <header className="li-header"><div className="workspace-page-title"><h1 id="ip-title">Insights</h1><WorkspaceMenuButton /></div>{accountControl}</header>
+    <header className="li-header"><div className="workspace-page-title"><h1 id="ip-title">Insights</h1><WorkspaceMenuButton /></div>
+        <div className="si-tools">{accountControl}
+          {rules&&source.tradeCount>0&&<PeriodButton trades={source.trades} range={range} onChange={setRange} cash={null}/>}
+        </div>
+      </header>
     {analysis.tradeCount === 0 ? <article className="li-panel ip-empty" data-insights-empty>
       <h2>Start with your trades</h2>
       <p className="li-muted">Import trades to compare setups and check your limits.</p>
@@ -153,10 +178,12 @@ export function InsightsView({ analysis, entitlements, go, upgradeToPro, account
     </article> : <>
 
       <div className="ip-questions" role="group" aria-label="Explore your history">
-        {[["working", "What’s working?"], ["tripping", "What’s tripping me up?"], ["why", "Why did I take that?"]].map(([id, label]) => <button key={id} type="button" className="ip-question" aria-pressed={question === id} aria-controls="ip-question-panel" onClick={() => { navigation.current = null; setMobileDetail(false); setQuestion(id); }}>{label}</button>)}
+        {questions.map(([id, label]) => <button key={id} type="button" className="ip-question" aria-pressed={question === id} aria-controls="ip-question-panel" onClick={() => { navigation.current = null; setMobileDetail(false); setQuestion(id); }}>{label}</button>)}
       </div>
       <div id="ip-question-panel" ref={workbench} className="ip-workbench" data-question={question} data-mobile-detail={mobileDetail} onFocusCapture={event => { lastFocus.current = event.target; }} onBlurCapture={event => { if (event.target.getClientRects().length) lastFocus.current = null; }}>
-          {question === "working" && visible.includes("setups") && <article className="ip-setups" data-insight="setups">
+          {question==="session"&&review&&<SessionInsight key={range} review={review} read={openRecord} seeTrades={()=>openRecord()}
+          openCovee={askCovaEnabled?()=>go("ask-cova"):undefined} openLimits={()=>go("rules")}/>}
+        {question === "working" && visible.includes("setups") && <article className="ip-setups" data-insight="setups">
             <h2>Your setups</h2>
             <p className="ip-setup-finding">{ranked.length > 1 && best ? <><strong>{best.name || "Untagged"}</strong> has the {tied ? "joint-highest" : "highest"} average R.</> : setupFinding}</p>
             {setups.length ? <SetupComparison legacySetups={legacySetups} selected={selectedSetup} rows={setups.slice(0, 4)} label="Setup comparison" scale={rScale} onSelect={selectSetup} /> : <p className="li-muted">No setup summaries are available for this history.</p>}

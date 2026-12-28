@@ -3,6 +3,7 @@
   position: fixed;
   inset-inline: 0;
   top: calc(88px + env(safe-area-inset-top, 0px));
+  @media(max-width:850px) { top:auto; bottom:calc(20px + env(safe-area-inset-bottom, 0px)); }
   z-index: 90;
   display: flex;
   justify-content: center;

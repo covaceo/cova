@@ -28,7 +28,10 @@ import { WorkspaceMenuButton } from './WorkspaceShell';
 import { SessionEntry } from './SessionEntry';
 import { validJournalDate } from '../lib/manualTrades';
 import { readJournalEditorDate, rememberJournalEditorDate } from '../lib/journalNavigation';
+import { journalSummary, moneyText } from '../lib/journalAccuracy';
+import { SessionWave } from './SessionWave';
 import './journalPage.css';
+import '../styles/sessionJournal.css';
 const formatDate = (s: string, long = false) =>
   new Date(s + 'T12:00:00Z').toLocaleDateString('en-US', {
     month: long ? 'long' : 'short',
@@ -397,25 +400,30 @@ export function JournalPage({
   actions,
   accountControl,
   initialDay,
+  accountName,
+  sizeLimit,
 }: {
   trades: Trade[];
   actions: JournalActions;
   accountControl?: ReactNode;
   initialDay?: string;
+  accountName?: string;
+  sizeLimit?: number;
 }) {
   const today = new Date().toLocaleDateString('en-CA'),
     scope = actions.draftKey ? `session-page:${actions.draftKey}` : undefined;
-  const [day, setDay] = useState(() => readJournalEditorDate(scope, initialDay ?? today)),
+  const [day, setDay] = useState(() => readJournalEditorDate(scope,
+    initialDay && validJournalDate(initialDay) && !actions.read(today) ? initialDay : today)),
     [query, setQuery] = useState(''),
     [limit, setLimit] = useState(8),
     [rowLimit, setRowLimit] = useState(12),
-    [selected, setSelected] = useState(''),
+    [selected, setSelected] = useState<{id:string;account:string}|null>(null),
     [modal, setModal] = useState(false),
     [, refresh] = useState(0);
   const [history, setHistory] = useState(false);
   const exhibitTitle = useRef<HTMLHeadingElement>(null);
-  const inspectTrade = (id: string) => {
-    setSelected(id);
+  const inspectTrade = (trade: Trade) => {
+    setSelected({id:trade.id,account:tradeAccountKey(trade)});
     requestAnimationFrame(() => {
       const title = exhibitTitle.current;
       if (!title) return;
@@ -442,13 +450,13 @@ export function JournalPage({
       return false;
     rememberJournalEditorDate(scope, next);
     setDay(next);
-    setSelected('');
+    setSelected(null);
     setRowLimit(12);
     return true;
   };
   const visitHistoryDay = (date: string) => {
     if (!changeDay(date)) return;
-    setSelected('');
+    setSelected(null);
     setHistory(false);
     requestAnimationFrame(() => {
       dayHeading.current?.focus({ preventScroll: true });
@@ -515,7 +523,19 @@ export function JournalPage({
   const linked = linkId ? entries.find((r) => r.t.id === linkId) : undefined;
   // A link created on Risk Desk may reference a different date. Keep its real date visible.
   const rows = linked && linked.t.date !== day ? [linked, ...dayRows] : dayRows;
-  const chosen = rows.find((r) => r.t.id === selected) ?? linked;
+  // A linked trade from another date can be inspected, but never enters this day's totals.
+  const daySummary = useMemo(() => {
+    const items = (grouped.get(day) ?? []).map(row=>row.t);
+    const {money}=journalSummary(items);
+    const warnings = sizeLimit == null ? [] : items.filter(t=>t.contracts>sizeLimit);
+    return {
+      pnl: money.status==="available" ? money.totalCents : null,
+      warnings,
+      hasParts: dayRows.some(r=>Boolean(r.part)),
+    };
+  }, [grouped,day,sizeLimit]);
+  // Never imply that an unlinked entry belongs to the first or most recent trade.
+  const chosen = rows.find(({t}) => t.id === selected?.id && tradeAccountKey(t) === selected.account) ?? linked;
   const calendar = <SessionCalendar day={day} today={today} choose={changeDay} records={grouped} />;
   const visible = rows.slice(0, rowLimit);
   if (chosen && !visible.includes(chosen)) visible.push(chosen);
@@ -585,7 +605,8 @@ export function JournalPage({
       </header>
       <article className="jw-day" data-trades={!!(rows.length && actions.reviewFor)} hidden={history}>
         <div className="jw-writing" data-cover="ridge">
-          <div className="jw-engraving" aria-hidden="true" />
+          <div className="jw-engraving" aria-hidden="true"><SessionWave count={48}/></div>
+          <div className="jw-session-label">Session entry{accountName && <> · {accountName}</>}</div>
           <header className="jw-date-head">
             <h2 ref={dayHeading} tabIndex={-1}>
               <label className="jw-date" title="Change session date">
@@ -615,14 +636,22 @@ export function JournalPage({
               </button>
             )}
           </header>
+          {dayRows.length>0&&<div className="jw-session-stats">
+            {daySummary.pnl!==null&&<><span data-outcome={daySummary.pnl<0?"loss":daySummary.pnl>0?"win":"flat"}>
+              {daySummary.pnl>0?"+":""}{moneyText(daySummary.pnl)}</span><i/></>}
+            <span>{dayRows.length} {daySummary.hasParts?"row":"trade"}{dayRows.length!==1?"s":""}</span>
+            {daySummary.warnings.length>0&&<><i/><button className="jw-size-alert" type="button" onClick={()=>inspectTrade(daySummary.warnings[0])}
+              title="Review the first trade over your size limit">{daySummary.warnings.length} size warning{daySummary.warnings.length===1?"":"s"}</button></>}
+          </div>}
           <SessionEntry
+            prompt={daySummary.warnings.length?"What led you to change your size?":dayRows.length?"What stood out about this session?":"What’s on your mind today?"}
             key={JSON.stringify([actions.draftKey, day])}
             day={day}
             actions={actions}
             choices={rows.map(choiceFor)}
             draftChoice={draftChoice}
             onSaved={() => {
-              setSelected('');
+              setSelected(null);
               refresh((x) => x + 1);
             }}
           />
@@ -638,12 +667,12 @@ export function JournalPage({
               launcher={(open) => (
                 <div className="jw-evidence" data-detail={!!chosen}>
                   <div className="jw-rail">
-                    {calendar}
                     <div className="jw-index">
                       <div className="jw-index-head">
                         <h3>Session trades</h3>
                         <span className="jw-trade-count">{rows.length}</span>
                       </div>
+                      <p className="jw-index-help">Select a trade to see its notes and chart.</p>
                       <ul className="jw-trades">
                         {visible.map(({ t, part, collision }) => (
                           <li key={t.id}>
@@ -651,7 +680,7 @@ export function JournalPage({
                               type="button"
                               data-journal-id={t.id}
                               aria-pressed={chosen?.t.id === t.id}
-                              onClick={() => inspectTrade(t.id)}
+                              onClick={() => inspectTrade(t)}
                             >
                               <span className="jw-row-main">
                                 <span className="jw-identity">
@@ -663,7 +692,9 @@ export function JournalPage({
                                 </span>
                                 <span className="jw-context">
                                   {t.date !== day ? `${formatDate(t.date)} · ` : ''}
-                                  {t.setup}
+                                  {t.source?.provider==="Tradovate"&&t.source.timeZone==="UTC"&&t.source.openedAt&&Number.isFinite(Date.parse(t.source.openedAt))?
+                                    new Date(t.source.openedAt).toISOString().slice(11,16)+" UTC · ":""}
+                                  {t.setup||"Untagged"}
                                 </span>
                                 {collision && <small>{t.id}</small>}
                               </span>
@@ -692,6 +723,7 @@ export function JournalPage({
                         </button>
                       )}
                     </div>
+                    {calendar}
                   </div>
                   {!chosen && (
                     <div className="jw-browse-hint">
@@ -726,6 +758,12 @@ export function JournalPage({
                         </div>
                         <TradeFacts trade={chosen.t} />
                       </div>
+                      {chosen.t.notes?.trim() && (
+                        <div className="jw-record-note">
+                          <h4>Trade note</h4>
+                          <p>{chosen.t.notes.trim()}</p>
+                        </div>
+                      )}
                       {access ? (
                         <Chart
                           key={JSON.stringify([chosen.t.id, access.key, access.mode])}

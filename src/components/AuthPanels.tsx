@@ -13,11 +13,10 @@ import {
   signInWithSupabasePassword,
   signUpWithSupabasePassword,
 } from "../lib/supabaseClient";
-import { GlassButton } from "./GlassButton";
-import { ImageAtmosphere } from "./LayoutShell";
-import { StartFreeButton } from "./StartFreeButton";
 import "../styles/authConnectionPolish.css";
 import "../styles/authEntryCard.css";
+import { FolioPaths } from "./publicSite/Folio";
+import { Stars } from "./publicSite/Shared";
 
 type AuthMode = "login" | "signup";
 type PlanTier = "free" | "pro";
@@ -74,42 +73,20 @@ type AuthSheetProps = {
 };
 
 export function AuthGate({ devPreviewEmail, openAuth, onDevPreview }: AuthGateProps) {
-  const reduceMotion = useReducedMotion();
   const showDevPreview = isDemoPreviewEnabled();
-
-
-  return (
-    <section className="auth-connection auth-gate relative min-h-screen overflow-hidden px-5 pb-24 pt-36 md:px-12 lg:px-20">
-      <ImageAtmosphere src="/media/cova-dashboard-plate.jpg" opacity="opacity-[0.22]" />
-      <div className="relative z-10 mx-auto grid min-h-[68vh] max-w-7xl place-items-center">
-        <motion.div
-          className="auth-connection-panel max-w-3xl rounded-[44px] p-7 text-center md:p-10"
-          initial={reduceMotion ? false : { opacity: 1, y: 8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: reduceMotion ? 0 : 0.2, ease: "easeOut" }}
-        >
-          <span className="mx-auto grid h-14 w-14 place-items-center rounded-full border border-white/12 bg-white/[0.045] text-[#6f96ff]">
-            <LockKeyhole className="h-6 w-6" />
-          </span>
-          <p className="mt-7 font-body text-xs uppercase tracking-[0.24em] text-[#b5c9ff]">Private workspace</p>
-          <h2 className="mt-4 font-heading text-5xl italic leading-[1.02] tracking-normal md:text-7xl">Sign in to view account stats.</h2>
-          <p className="mx-auto mt-5 max-w-xl font-body font-light leading-relaxed text-white/58">
-            Cova hides uploads, risk scores, limit warnings, and insights until you sign in.
-          </p>
-          <div className="mt-8 flex flex-wrap justify-center gap-3">
-            <GlassButton strong onClick={() => openAuth("login")}>Sign in</GlassButton>
-            <StartFreeButton compact onClick={() => openAuth("signup")} />
-            {showDevPreview && <GlassButton onClick={onDevPreview}>Dev preview</GlassButton>}
-          </div>
-          {showDevPreview && (
-            <p className="mx-auto mt-5 max-w-md font-body text-xs leading-relaxed text-white/55">
-              Demo preview: unlocks the sample workspace as {devPreviewEmail}. No live broker connection or real trade execution.
-            </p>
-          )}
-        </motion.div>
+  return <section className="workspace-gate" aria-labelledby="gate-title">
+    <Stars/>
+    <div className="wrap">
+      <LockKeyhole size={32} strokeWidth={1.5} aria-hidden="true"/>
+      <h1 id="gate-title">Your <em>workspace</em></h1>
+      <p>Sign in to review your trades, limits and journal.</p>
+      <div className="hero-actions">
+        <button type="button" className="btn white" onClick={() => openAuth("login")}>Sign in <ArrowRight size={17}/></button>
+        <button type="button" className="btn ghost" onClick={() => openAuth("signup")}>Start for free</button>
+        {showDevPreview && <button type="button" className="btn ghost" title={devPreviewEmail} onClick={onDevPreview}>Dev preview</button>}
       </div>
-    </section>
-  );
+    </div>
+  </section>;
 }
 
 export function AuthSheet({
@@ -545,7 +522,17 @@ export function AuthSheet({
             aria-modal="true"
             aria-label={dialogLabel}
           >
-            {entryCard && <div className="entry-brand"><img src="/cova-logo-minimal-white.svg" alt="" /><span>Cova</span></div>}
+            {entryCard && <div className="entry-sky">
+              <div className="entry-brand">
+                <svg viewBox="0 0 128 128" fill="currentColor" width="34" height="34" aria-hidden="true"><FolioPaths/></svg>
+                <img src="/media/orbit/logotype.webp" alt="Cova" width="102" height="24" />
+              </div>
+              <Stars/>
+              <div className="entry-welcome">
+                <p>{isSignup?<>Start with<br/>one session.</>:<>Back to your<br/>trading day.</>}</p>
+                <span>{isSignup?"Bring a trade file and see where you followed your rules and where you slipped.":"Your trades, notes and risk limits are all in one place."}</span>
+              </div>
+            </div>}
             <div className="auth-sheet-content relative rounded-[26px] border border-white/[0.07] bg-black/78 p-6 md:p-8">
               <button data-auth-mobile-initial-focus className="absolute right-4 top-4 z-20 grid h-10 w-10 place-items-center rounded-full border border-white/10 bg-white/[0.045] text-white/70 transition hover:border-white/20 hover:text-white" onClick={close} type="button" aria-label="Close">
                 <X className="h-4 w-4" />
@@ -653,14 +640,14 @@ export function AuthSheet({
                   <h2 className="font-body text-white">{isSignup ? "Create your account" : "Sign in to Cova"}</h2>
                   <p className="entry-intro">{isSignup
                     ? pricingProSignup
-                      ? "Create a free account first. After you verify your email and sign in, return to Pricing and choose Upgrade to Pro."
-                      : "Create a free account to save imports, limits, and review notes. No payment required."
-                    : "Enter your email and password to continue."}</p>
+                      ? "Cova Pro is $10 per month. Create a free account first. After you verify your email and sign in, return to Pricing and choose Upgrade to Pro."
+                      : "Free for up to 25 saved trades in total."
+                    : "Pick up where you left off."}</p>
                   <EmailField email={email} setEmail={setEmail} inputRef={emailInputRef} />
                   <PasswordField autoComplete={isSignup ? "new-password" : "current-password"} id="auth-password" label="Password" password={password} setPassword={setPassword} showPassword={showPassword} setShowPassword={setShowPassword}
                     action={!isSignup && <button className="entry-text-action" onClick={() => { setNotice(""); setView("forgot-password"); }} type="button">Forgot password?</button>} />
                   <button className="entry-primary cova-button cova-button-primary" disabled={authBusy} type="submit">
-                    {authBusy ? (isSignup ? "Creating account..." : "Signing in...") : isSignup ? "Create account" : "Sign in"}
+                    {authBusy ? (isSignup ? "Creating account..." : "Signing in...") : isSignup ? "Create free account" : "Sign in"}{!authBusy && <ArrowRight aria-hidden="true" size={17}/>}
                   </button>
                   {googleReady && (
                     <>

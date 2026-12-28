@@ -4476,6 +4476,13 @@ var BillingError = class extends Error {
 		this.statusCode = statusCode;
 	}
 };
+var LIVE_PRO = Object.freeze({
+	product: "prod_VLQwhXJOCpPMnL",
+	original: "price_1UKk4hCw7PIFg42nw0eFB7Tq",
+	monthly: "price_1UrkdVCw7PIFg42nwMoKPAHH",
+	monthlyCents: 1e3,
+	originalCents: 2900
+});
 function billingConfig(env = process.env) {
 	if (!env.COVA_BILLING_MODE) return null;
 	const mode = env.COVA_BILLING_MODE, live = mode === "live";
@@ -4497,13 +4504,17 @@ function billingConfig(env = process.env) {
 	}
 	if (origin.protocol !== "https:" || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash || (live ? origin.origin !== "https://covadesk.com" : ["covadesk.com", "www.covadesk.com"].includes(origin.hostname))) throw new BillingError(503, live ? "Use the canonical live billing origin." : "Use an isolated HTTPS billing preview.");
 	if (!/^acct_[a-zA-Z0-9]+$/.test(env.STRIPE_ACCOUNT_ID || "") || !/^price_[a-zA-Z0-9]+$/.test(env.STRIPE_PRO_PRICE_ID || "") || !/^bpc_[a-zA-Z0-9]+$/.test(env.STRIPE_PORTAL_CONFIGURATION_ID || "")) throw new BillingError(503, "Billing is not configured.");
+	if (live && ![LIVE_PRO.original, LIVE_PRO.monthly].includes(env.STRIPE_PRO_PRICE_ID)) throw new BillingError(503, "Unrecognized live Pro price.");
+	const legacyPriceId = live ? LIVE_PRO.original : null;
+	const priceId = live ? LIVE_PRO.monthly : env.STRIPE_PRO_PRICE_ID;
 	return {
 		mode,
-		amount: live ? 2900 : 3e3,
+		amount: live ? LIVE_PRO.monthlyCents : 3e3,
 		allowedUsers,
 		origin: origin.origin,
 		accountId: env.STRIPE_ACCOUNT_ID,
-		priceId: env.STRIPE_PRO_PRICE_ID,
+		priceId,
+		legacyPriceId,
 		portalId: env.STRIPE_PORTAL_CONFIGURATION_ID,
 		key: env.STRIPE_SECRET_KEY,
 		webhookSecret: env.STRIPE_WEBHOOK_SECRET || ""
@@ -4532,6 +4543,12 @@ function safeStripeUrl(raw, host) {
 	}
 	if (url.protocol !== "https:" || url.hostname !== host || url.username || url.password) throw new BillingError(503, "Stripe did not return a valid link.");
 	return url.href;
+}
+async function verifyCheckoutPrice(config, stripe) {
+	if (config.mode === "live" && config.priceId !== LIVE_PRO.monthly) throw new BillingError(503, "The monthly price is not configured.");
+	const price = await stripe.prices.retrieve(config.priceId);
+	if (price?.id !== config.priceId || price.livemode !== (config.mode === "live") || price.active !== true || config.mode === "live" && idOf(price.product) !== LIVE_PRO.product || price.unit_amount !== config.amount || price.currency !== "usd" || price.recurring?.interval !== "month" || price.recurring.interval_count !== 1 || price.recurring.usage_type === "metered" || price.transform_quantity || price.custom_unit_amount || price.billing_scheme === "tiered") throw new BillingError(503, "The monthly price could not be verified.");
+	return price;
 }
 function createBillingService({ config, stripe, store, now = Date.now }) {
 	const providerObject = (object) => {
@@ -4584,7 +4601,9 @@ function createBillingService({ config, stripe, store, now = Date.now }) {
 		const customer = providerObject(await stripe.customers.retrieve(row.customerId));
 		if (customer.deleted || customer.metadata?.cova_user_id !== user.id) throw new BillingError(409, "Billing ownership could not be verified.");
 	}
-	const matchingSubscriptions = (all) => all.filter((s) => s.items?.data?.length === 1 && idOf(s.items.data[0].price) === config.priceId && s.items.data[0].quantity === 1);
+	const subscriptionPrice = (sub) => idOf(sub.items.data[0].price);
+	const acceptedPrices = new Set([config.priceId, config.legacyPriceId].filter(Boolean));
+	const matchingSubscriptions = (all) => all.filter((s) => s.items?.data?.length === 1 && acceptedPrices.has(subscriptionPrice(s)) && s.items.data[0].quantity === 1);
 	const cancellableSubscriptions = (all) => matchingSubscriptions(all).filter((s) => [
 		"active",
 		"trialing",
@@ -4598,11 +4617,11 @@ function createBillingService({ config, stripe, store, now = Date.now }) {
 		accessSource: user.plan === "pro" ? "included" : state.plan === "pro" ? "subscription" : "free",
 		ownerId: user.id,
 		mode: config.mode,
-		amount: config.amount,
+		amount: state.amount ?? config.amount,
 		currency: "usd",
 		interval: "month"
 	});
-	const invoiceLine = (invoice, sub) => invoice.lines?.data?.find((l) => l.quantity === 1 && idOf(l.pricing?.price_details?.price || l.price) === config.priceId && idOf(l.parent?.subscription_item_details?.subscription || l.subscription) === sub.id);
+	const invoiceLine = (invoice, sub) => invoice.lines?.data?.find((l) => l.quantity === 1 && idOf(l.pricing?.price_details?.price || l.price) === subscriptionPrice(sub) && idOf(l.parent?.subscription_item_details?.subscription || l.subscription) === sub.id);
 	const paymentStatuses = /* @__PURE__ */ new Set([
 		"active",
 		"incomplete",
@@ -4630,7 +4649,9 @@ function createBillingService({ config, stripe, store, now = Date.now }) {
 			const all = await subscriptions(row.customerId);
 			state.canCheckout = !all.some((s) => !["canceled", "incomplete_expired"].includes(s.status));
 			const matching = matchingSubscriptions(all);
-			state.hasSubscription = matching.some((s) => !["canceled", "incomplete_expired"].includes(s.status));
+			const current = matching.filter((s) => !["canceled", "incomplete_expired"].includes(s.status));
+			state.hasSubscription = current.length > 0;
+			if (current.some((s) => subscriptionPrice(s) === config.legacyPriceId)) state.amount = LIVE_PRO.originalCents;
 			const cancellable = cancellableSubscriptions(all);
 			state.canCancel = cancellable.length === 1 && !scheduled(cancellable[0]);
 			state.cancelAtPeriodEnd = cancellable.length === 1 && scheduled(cancellable[0]);
@@ -4765,22 +4786,28 @@ function createBillingService({ config, stripe, store, now = Date.now }) {
 			await verifyAccount();
 			return store.withOwner(user.id, async (row, save) => {
 				if (row.deleting) throw new BillingError(409, "Account deletion is in progress.");
+				await verifyCheckoutPrice(config, stripe);
 				await ensureCustomer(row, save, user);
 				const existing = await subscriptions(row.customerId);
 				if (existing.some((s) => !["canceled", "incomplete_expired"].includes(s.status))) throw new BillingError(409, "A subscription already exists. Use Manage billing.");
 				if (row.checkoutAttempt?.sessionId) {
-					const previous = providerObject(await stripe.checkout.sessions.retrieve(row.checkoutAttempt.sessionId));
+					const previous = providerObject(await stripe.checkout.sessions.retrieve(row.checkoutAttempt.sessionId, config.mode === "live" ? { expand: ["line_items"] } : {}));
 					if (idOf(previous.customer) !== row.customerId) throw new BillingError(409, "Checkout ownership could not be verified.");
-					if (previous.status === "open") return { url: safeStripeUrl(previous.url, "checkout.stripe.com") };
-					if (previous.status === "complete") {
+					if (previous.status === "open") {
+						if (config.mode !== "live") return { url: safeStripeUrl(previous.url, "checkout.stripe.com") };
+						const lines = previous.line_items, item = lines?.data?.[0];
+						if (previous.id !== row.checkoutAttempt.sessionId || previous.client_reference_id !== user.id || previous.mode !== "subscription" || lines?.has_more !== false || lines.data?.length !== 1 || item?.quantity !== 1) throw new BillingError(409, "The previous checkout needs review.");
+						if (idOf(item.price) === config.priceId && previous.amount_total === config.amount && previous.currency === "usd") return { url: safeStripeUrl(previous.url, "checkout.stripe.com") };
+						if (!config.legacyPriceId || idOf(item.price) !== config.legacyPriceId) throw new BillingError(409, "The previous checkout price needs review.");
+						const closed = providerObject(await stripe.checkout.sessions.expire(previous.id));
+						if (closed.id !== previous.id || closed.status !== "expired") throw new BillingError(409, "The previous checkout needs review.");
+					} else if (previous.status === "complete") {
 						const linked = existing.find((s) => s.id === idOf(previous.subscription));
 						if (!linked || !["canceled", "incomplete_expired"].includes(linked.status)) throw new BillingError(409, "Your checkout is being confirmed. Refresh billing.");
 					} else if (previous.status !== "expired") throw new BillingError(409, "The previous checkout needs review.");
 					row.checkoutAttempt = null;
 					await save();
 				}
-				const price = providerObject(await stripe.prices.retrieve(config.priceId));
-				if (!price.active || price.unit_amount !== config.amount || price.currency !== "usd" || price.recurring?.interval !== "month" || price.recurring?.interval_count !== 1) throw new BillingError(503, "The monthly price could not be verified.");
 				row.checkoutAttempt ||= {
 					id: randomUUID(),
 					started: now()
@@ -4819,6 +4846,7 @@ function createBillingService({ config, stripe, store, now = Date.now }) {
 					payment_method_types: ["card"],
 					phone_number_collection: { enabled: false }
 				}, { idempotencyKey: `cova:${row.checkoutAttempt.id}` }));
+				if (config.mode === "live" && (session.amount_total !== config.amount || session.currency !== "usd" || idOf(session.customer) !== row.customerId)) throw new BillingError(503, "The checkout total could not be verified.");
 				row.checkoutAttempt.sessionId = session.id;
 				await save();
 				return { url: safeStripeUrl(session.url, "checkout.stripe.com") };

@@ -13,7 +13,7 @@ import { prepareAccountRemoval, commitAccountRemoval, recoverAccountRemoval, typ
 import { isManualAccountKey } from './lib/manualAccountKeys';
 import { useWorkspaceSync, WorkspaceSyncPanel } from './components/WorkspaceSync';
 import { persistTradingLedger, recordRecapIngestion } from './lib/recapVerification';
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { TradeAccountSelect } from "./components/TradeAccountSelect";
 import {
   ArrowUpRight,
@@ -57,19 +57,12 @@ import {
   verifySupabaseRecoveryIdentity,
 } from "./lib/supabaseClient";
 
-import { Hero } from "./components/MarketingHero";
-import { HomeLanding } from "./components/landing/HomeLanding";
-import { CsvExplainer } from "./components/CsvExplainer";
+import PublicSite from "./components/publicSite/PublicSite";
+import { PrivacyPage, RiskPage, SecurityPage, TermsPage } from "./components/LegalPages";
 import { GlassButton } from "./components/GlassButton";
-import { CtaFooter, PlanStrip, SiteFooter } from "./components/PlanSections";
-import { RiskDisclosureFooter, RiskDisclosuresPage } from "./components/RiskDisclosureFooter";
-import { ProviderResources } from "./components/ProviderResources";
 import "./styles/vendorCompliance.css";
-import { RouteFrame } from "./components/LayoutShell";
 import { AuthGate, AuthSheet } from "./components/AuthPanels";
 import { AccountDeleteConfirmation } from './components/AccountDeleteConfirmation';
-import { CommunityPage, FeaturesPage, PricingPage, ResourcesPage } from "./components/MarketingPages";
-import { PrivacyPage, SecurityPage, TermsPage } from "./components/LegalPages";
 import { Dashboard } from "./components/DashboardView";
 import { Navbar } from "./components/Navbar";
 import { OAuthConnectPage } from "./components/OAuthConnectPage";
@@ -197,9 +190,9 @@ export default function App() {
   // Auth sheets open this standalone document in another tab. Reading it must
   // never start the session observer or sign out the tab awaiting consent.
   const document = new URLSearchParams(window.location.search).get("read-policy");
-  const Document = document === "terms" ? TermsPage : document === "privacy" ? PrivacyPage : document === "security" ? SecurityPage : null;
-  if (Document) return <main><Document go={next => {
-    if (next === "terms" || next === "privacy" || next === "security") window.location.assign(`/?read-policy=${next}`);
+  const Document = document === "terms" ? TermsPage : document === "privacy" ? PrivacyPage : document === "security" ? SecurityPage : document === "disclosures" ? RiskPage : null;
+  if (Document) return <main id="cova-public"><Document go={next => {
+    if (next === "terms" || next === "privacy" || next === "security" || next === "disclosures") window.location.assign(`/?read-policy=${next}`);
     else window.close();
   }} /></main>;
   return <AuthEntry />;
@@ -355,7 +348,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   );
   const isSignedIn = Boolean(authSession);
   const entitlements = planEntitlements[authSession?.plan ?? "free"];
-  const proCheckoutAvailable = isBillingEnabled() || Boolean(getProCheckoutUrl()) || isDemoPreviewEnabled();
+  const proCheckoutAvailable = isBillingEnabled() || isDemoPreviewEnabled();
   const visibleTrades = useMemo(() => filterTradeAccount(trades, tradeAccount), [trades, tradeAccount]);
   const accountNames = useAccountNames(toImportPrincipalIdentity(authSession));
   const tradeAccounts = useMemo(() => [...new Set([...filterTradeAccount(trades, "all").map(tradeAccountKey), ...Object.keys(accountNames)])], [trades, accountNames]);
@@ -1556,8 +1549,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
       if (authSession?.source !== "supabase") { setAuthMode(signupEntry); return; }
       openBilling(); return;
     }
-    const checkoutUrl = getProCheckoutUrl();
-    if (!checkoutUrl && !isDemoPreviewEnabled()) {
+    if (!isDemoPreviewEnabled()) {
       announce("Pro checkout is not open yet. Keep using Free while billing is prepared.", "warning");
       return;
     }
@@ -1565,11 +1557,6 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
     if (!authSession) {
       setAuthMode(signupEntry);
       announce("Create a free account first, then choose Pro.", "info");
-      return;
-    }
-
-    if (checkoutUrl) {
-      window.location.assign(checkoutUrl);
       return;
     }
 
@@ -2169,11 +2156,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
   return (
     <BillingProvider enabled={isBillingEnabled()} key={authSession?.userId || "signed-out"} ownerId={authSession?.source === "supabase" ? authSession.userId : undefined} onPlan={(owner, plan) => { if(authSessionRef.current?.userId === owner) setAuthSession(current => current?.userId === owner ? {...current, plan, subscriptionStatus:plan === "pro" ? "active" : "none"} : current); }}>
     <UserProfileProvider userId={isSignedIn && authSession?.source === "supabase" ? authSession.userId : undefined} email={authSession?.email}>
-    <div className={`min-h-screen bg-black text-white ${isProtectedSection(section) ? "oa-dashboard-app" : ""}`}>
-      <div className="pointer-events-none fixed inset-0 z-0 bg-[radial-gradient(circle_at_70%_20%,rgba(255,255,255,0.055),transparent_30%),linear-gradient(180deg,#000,rgba(1,9,6,0.94))]" />
-      <div className="pointer-events-none fixed inset-0 z-0 bg-grid opacity-70" />
-
-      <Navbar
+    <div className={`min-h-screen bg-black text-white ${isProtectedSection(section) && isSignedIn ? "oa-dashboard-app" : "cova-public-app"}`}>
+      {isProtectedSection(section) && isSignedIn && <Navbar
         askCovaEnabled={askCovaEnabled}
         section={section}
         go={go}
@@ -2185,7 +2169,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
         riskScore={visibleRiskScore}
         signOut={signOut}
         deleteAccount={deleteAccount}
-      />
+      />}
       <AuthSheet
         authIntentKey={AUTH_INTENT_KEY}
         mode={authMode === "pricing-pro" ? "signup" : authMode}
@@ -2212,9 +2196,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
         onCancel={() => deleteDecision.settle(false)} onConfirm={() => deleteDecision.settle(true)} />}
       <HomeScreenInstall owner={authSession?.source === 'supabase' ? authSession.userId : undefined} eligible={workspaceSync.enabled && workspaceSync.phase === 'saved' && workspaceSync.hasWorkspace && workspaceSync.allowEdit && section === 'dashboard' && !mobileOpen && !authMode && !passwordRecoverySession && !pendingSupabaseSession && !toast} />
 
-      <main className="relative z-10">
-        {isProtectedSection(section) ? (
-          isSignedIn ? (
+      {isProtectedSection(section) && isSignedIn ? (
+        <main className="relative z-10">
             <WorkspaceShell covee={covee} setCoveeDock={setCoveeDock} setMobileMenuHost={setMobileMenuHost} closeMobileMenu={() => setMobileOpen(false)} searchRef={workspaceSearchRef} searchSource={workspaceSearchSource} brokerLabel={brokerLabel} deleteAccount={deleteAccount} email={authSession?.email} go={go} riskScore={visibleRiskScore} section={section} signOut={signOut}>
               {!inlineSave && <WorkspaceSyncPanel sync={workspaceSync} CompactStatus={CompactStatus} />}
               {cleanupOwner && cleanupWarning?.owner===cleanupOwner && <p role="alert" className="workspace-sync-panel">{cleanupWarning.message} <button type="button" className="button quiet" onClick={()=>location.reload()}>Reload this page</button></p>}
@@ -2224,8 +2207,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
               {workspaceSync.hasWorkspace && <div {...(!workspaceSync.allowEdit ? { inert: '' } as any : {})} aria-busy={!workspaceSync.allowEdit}>
               {section === "dashboard" && <Dashboard reviewRange={reviewRange} askCovaEnabled={askCovaEnabled} noteDraftOwner={dashboardPrincipal?.identity} key={`${authSession?.userId || authSession?.email}:${tradeAccount}`} analysis={analysis} rules={rules} go={go} accountControl={ <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} onSaveTradeNote={saveTradeNote} journalActions={journalActions} onConfirmManualNet={confirmManualNetRows} onAddManualTrade={addManualTrade} onDeleteManualTrade={deleteManualTrade} manualAccounts={[...new Set([...tradeAccounts,"local"])]} selectedAccount={tradeAccount} rithmicSyncAvailable={brokerStatus?.provider === "Rithmic" && brokerStatus.status === "imported"} />}
               <Suspense key={section} fallback={<p role="status">Opening workspace…</p>}>
-              {section === "journal" && <JournalPage key={journalActions.draftKey} trades={analysis.trades} actions={journalActions} accountControl={<div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} />}
-              {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={async () => {
+              {section === "journal" && <JournalPage key={journalActions.draftKey} trades={analysis.trades} actions={journalActions} accountName={accountDisplayName(tradeAccount,accountNames)} sizeLimit={rules.find(r=>r.metric==="maxContracts"&&r.enabled)?.limit} initialDay={analysis.trades[analysis.trades.length-1]?.date} accountControl={<div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div>} />}
+              {section === "import" && <ImportDesk accountManager={<ManualAccountManager accounts={accountMenuAccounts} trades={trades} activeAccount={tradeAccount} names={accountNames} onCreate={createManualAccount} onRename={renameManualAccount} onPrepareRemove={prepareRemoveAccount} onRemove={removeTradingAccount} onOpen={account => { selectTradeAccount(account); go("dashboard"); }} />} key={authSession?.userId || authSession?.email} owner={toImportPrincipalIdentity(authSession)} accounts={tradeAccounts} trades={trades} selectedAccount={tradeAccount} selectStopHistoryAccount={selectTradeAccount} entitlements={entitlements} importCsv={importCsv} prepareImportCsv={prepareImportCsv} openFirmOAuth={openFirmOAuth} status={status} reset={authSession?.source !== "local-preview" ? undefined : async () => {
                 const key = ledgerKeyNow(); if (!key) return;
                 if (workspaceSync.enabled) { announce("Keep sample trades separate from your saved account workspace.", "info"); return; }
                 const demoTrades = entitlements.plan === "free" ? sampleTrades.slice(0, entitlements.maxStoredTrades) : sampleTrades;
@@ -2237,8 +2220,8 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
                 setStatus("Demo trades restored."); announce("Demo trades restored.", "success");
               }} upgradeToPro={upgradeToPro} />}
               {section === "oauth" && <OAuthConnectPage firmId={oauthFirmId} onApprove={completeFirmOAuth} onCancel={cancelFirmOAuth} />}
-              {section === "rules" && <RulesEngine analysis={analysis} entitlements={entitlements} rules={rules} setRules={next => { if (ledgerKeyNow() && workspaceSync.canEditNow()) setRules(next); }} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
-              {section === "coach" && <Coach analysis={analysis} entitlements={entitlements} go={go} upgradeToPro={upgradeToPro} accountControl={tradeAccounts.some(account => account !== "local") ? <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
+              {section === "rules" && <RulesEngine key={tradeAccount} analysis={analysis} entitlements={entitlements} rules={rules} setRules={next => { if (ledgerKeyNow() && workspaceSync.canEditNow()) setRules(next); }} go={go} upgradeToPro={upgradeToPro} accountControl={accountMenuAccounts.length ?  <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
+              {section === "coach" && <Coach key={tradeAccount} rules={rules} askCovaEnabled={askCovaEnabled} analysis={analysis} entitlements={entitlements} go={go} upgradeToPro={upgradeToPro} accountControl={accountMenuAccounts.length ?  <div data-account-switcher><TradeAccountSelect key={toImportPrincipalIdentity(authSession)} owner={toImportPrincipalIdentity(authSession)} accounts={accountMenuAccounts} value={tradeAccount} onChange={selectTradeAccount} /></div> : undefined} />}
               </Suspense>
               {section === "ask-cova" && (askCovaEnabled && authSession?.userId ? (
                 <section className="ask-cova-workspace" aria-label="Covee workspace" ref={setCoveeHost}>
@@ -2253,64 +2236,14 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
               ))}
               </div>}
             </WorkspaceShell>
-          ) : <AuthGate devPreviewEmail={DEV_PREVIEW_EMAIL} openAuth={openAuth} onDevPreview={signInAsDevPreview} />
-        ) : (
-          <AnimatePresence mode="wait">
-          {section === "overview" && (
-            <RouteFrame key="overview">
-              <HomeLanding go={go}>
-                            <Hero go={go} openAuth={openAuth} isSignedIn={isSignedIn} />
-              <PlanStrip currentPlan={authSession?.plan ?? null} go={go} openAuth={openAuth} proCheckoutAvailable={proCheckoutAvailable} upgradeToPro={upgradeToPro} />
-              <ProviderResources compact />
-              <CtaFooter go={go} isSignedIn={isSignedIn} openAuth={openAuth} />
-              </HomeLanding>
-            </RouteFrame>
-          )}
-          {section === "features" && (
-            <RouteFrame key="features" sky>
-              <FeaturesPage go={go} openAuth={openAuth} isSignedIn={isSignedIn} />
-            </RouteFrame>
-          )}
-          {section === "pricing" && (
-            <RouteFrame key="pricing" sky>
-              <PricingPage currentPlan={authSession?.plan ?? null} go={go} openAuth={openAuth} proCheckoutAvailable={proCheckoutAvailable} upgradeToPro={upgradeToPro} />
-            </RouteFrame>
-          )}
-          {section === "resources" && (
-            <RouteFrame key="resources" sky>
-              <ResourcesPage go={go} openAuth={openAuth} />
-              <ProviderResources />
-            </RouteFrame>
-          )}
-          {section === "community" && (
-            <RouteFrame key="community" sky>
-              <CommunityPage go={go} />
-            </RouteFrame>
-          )}
-          {section === "privacy" && (
-            <RouteFrame key="privacy">
-              <PrivacyPage go={go} />
-            </RouteFrame>
-          )}
-          {section === "terms" && (
-            <RouteFrame key="terms">
-              <TermsPage go={go} />
-            </RouteFrame>
-          )}
-          {section === "security" && (
-            <RouteFrame key="security">
-              <SecurityPage go={go} />
-            </RouteFrame>
-          )}
-          {section === "disclosures" && (
-            <RouteFrame key="disclosures">
-              <RiskDisclosuresPage />
-            </RouteFrame>
-          )}
-          </AnimatePresence>
-        )}
-        {!(isProtectedSection(section) && isSignedIn) && (section === "disclosures" ? <RiskDisclosureFooter /> : <SiteFooter go={go} />)}
-      </main>
+        </main>
+      ) : (
+        <PublicSite section={section} go={go} openAuth={openAuth} upgradeToPro={upgradeToPro}
+          checkoutAvailable={proCheckoutAvailable} plan={authSession?.plan ?? null}
+          covered={Boolean(authMode || passwordRecoverySession || pendingSupabaseSession)}>
+          {isProtectedSection(section) ? <AuthGate devPreviewEmail={DEV_PREVIEW_EMAIL} openAuth={openAuth} onDevPreview={signInAsDevPreview} /> : null}
+        </PublicSite>
+      )}
     </div>
     </UserProfileProvider>
     </BillingProvider>
@@ -2356,11 +2289,6 @@ async function settleWithin<T>(promise: Promise<T>, timeoutMs: number): Promise<
 function isBillingEnabled() {
   const env = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
   return env.VITE_COVA_BILLING_ENABLED === "true";
-}
-
-function getProCheckoutUrl() {
-  const env = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {});
-  return env.VITE_STRIPE_PRO_PAYMENT_LINK || env.VITE_STRIPE_CHECKOUT_URL || "";
 }
 
 function initialTradesForSession(savedTrades: Trade[] | undefined, source: AuthSession["source"]) {

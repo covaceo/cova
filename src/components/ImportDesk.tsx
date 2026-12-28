@@ -9,7 +9,8 @@ import { canRedirectToTradovate } from "../lib/tradovateConnect";
 import { authorizedFetch } from "../lib/apiClient";
 import { fetchHistoryJson, HistoryRunGuard, readHistorySummary, saveHistorySummary, recentHistoryWindow, validateTradovateHistory, type HistoryAccount } from "../lib/tradovateHistory";
 import { SectionShell } from "./LayoutShell";
-import { BrokerConnectPanel, CsvExportGuide, CsvPreview, CsvUploadPanel } from "./ImportPanels";
+import { CsvReview } from "./CsvReview";
+import { BrokerConnectPanel, CsvExportGuide, CsvUploadPanel } from "./ImportPanels";
 import { TradovateStopHistoryCheck } from "./TradovateStopHistoryCheck";
 
 
@@ -81,9 +82,17 @@ function brokerStatusFromTradovate(data: TradovateStatusResponse): BrokerStatus 
   };
 }
 
-export function ImportDesk({ entitlements, importCsv, prepareImportCsv, openFirmOAuth, status, reset, upgradeToPro, owner="", accounts=[], accountManager, trades=[], selectedAccount="", selectStopHistoryAccount }: { accountManager?: ReactNode; owner?: string; accounts?: string[]; trades?: readonly Trade[]; selectedAccount?: string; selectStopHistoryAccount?: (account: string) => void; entitlements: ImportEntitlements; importCsv: ImportCommit; prepareImportCsv: PrepareImportCsv; openFirmOAuth: (firm: PropFirmId) => void; status: string; reset: () => void; upgradeToPro: () => void }) {
+import { ArrowUpRight as GuideArrow, FileSpreadsheet as SheetIcon, Upload as UploadIcon } from "lucide-react";
+import "../styles/accountSpread.css";
+
+export function ImportDesk({ entitlements, importCsv, prepareImportCsv, openFirmOAuth, reset, upgradeToPro, owner="", accounts=[], accountManager, trades=[], selectedAccount="", selectStopHistoryAccount }: { accountManager?: ReactNode; owner?: string; accounts?: string[]; trades?: readonly Trade[]; selectedAccount?: string; selectStopHistoryAccount?: (account: string) => void; entitlements: ImportEntitlements; importCsv: ImportCommit; prepareImportCsv: PrepareImportCsv; openFirmOAuth: (firm: PropFirmId) => void; status: string; reset?: () => void; upgradeToPro: () => void }) {
 
   const csvDialog=useRef<HTMLDialogElement>(null);
+  const fileRead = useRef(0);
+  const [reading,setReading] = useState(false);
+  const [reviewing,setReviewing] = useState(false);
+  const [fileError,setFileError] = useState("");
+  const [importing,setImporting] = useState(false);
   const displayNames=readAccountNames(owner);
   const accountLabels={local:accountDisplayName("local",displayNames),tradovate:accounts.filter(k=>k.startsWith("Tradovate:")).map(k=>accountDisplayName(k,displayNames)),rithmic:accounts.filter(k=>k.startsWith("Rithmic:")).map(k=>accountDisplayName(k,displayNames))};
   const [text, setText] = useState("");
@@ -233,13 +242,27 @@ export function ImportDesk({ entitlements, importCsv, prepareImportCsv, openFirm
     if (!file) {
       return;
     }
+    const request = ++fileRead.current;
+    setFileError("");
+    setReading(false);
     if (file.size > MAX_CSV_FILE_BYTES) {
       setFileName(`${file.name} exceeds the 2 MB CSV limit.`);
       setText("");
       return;
     }
     setFileName(file.name);
-    setText(await file.text());
+    setText("");
+    setReading(true);
+    try {
+      const content=await file.text();
+      if(request!==fileRead.current)return;
+      if(!content.trim())setFileError("The file is empty. Choose a CSV with completed trades.");
+      setText(content);
+    } catch {
+      if(request===fileRead.current)setFileError("Couldn’t read that file. Try exporting it again.");
+    } finally {
+      if(request===fileRead.current)setReading(false);
+    }
   }
 
   async function syncTradovate(connectionHint?: string, automatic = false) {
@@ -515,7 +538,17 @@ export function ImportDesk({ entitlements, importCsv, prepareImportCsv, openFirm
 
     >
       <div className="accounts-page">
-        {accountManager}
+        <div className="ac-spread">
+          {accountManager}
+          <article className="ac-file accounts-csv-row">
+            <span aria-hidden="true"><SheetIcon size={26}/></span>
+            <h3>Import a trade file</h3>
+            <p>Review your completed trades before importing them.</p>
+            <button className="accounts-button accounts-button-primary" type="button" aria-haspopup="dialog"
+              onClick={()=>csvDialog.current?.showModal()}><UploadIcon size={16}/>Import CSV</button>
+            <a href="#resources">Read the import guide <GuideArrow size={15}/></a>
+          </article>
+        </div>
         <BrokerConnectPanel
           accountLabels={accountLabels}
           onOpenCsv={()=>csvDialog.current?.showModal()}
@@ -562,26 +595,37 @@ export function ImportDesk({ entitlements, importCsv, prepareImportCsv, openFirm
 
         <a className="text-sm underline underline-offset-4" href="#stop-history">Read-only stop-history check</a>
 
-        <dialog ref={csvDialog} className="utility-dialog accounts-csv-dialog" aria-labelledby="csv-dialog-title"><div className="utility-dialog-heading"><h3 id="csv-dialog-title">Import CSV</h3><button aria-label="Close CSV import" type="button" onClick={()=>csvDialog.current?.close()}>×</button></div>
-        <div className="accounts-csv-grid">
+        <dialog ref={csvDialog} className="utility-dialog accounts-csv-dialog" data-review={reviewing}
+          aria-labelledby="csv-dialog-title" onCancel={e=>{if(importing)e.preventDefault();}}
+          onClose={()=>{setReviewing(false);setMode("append");setDragActive(false);}}>
+          <div className="utility-dialog-heading">
+            <h3 id="csv-dialog-title">{reviewing?"Review your file":"Import CSV"}</h3>
+            <button aria-label="Close CSV import" type="button" disabled={importing} onClick={()=>csvDialog.current?.close()}>×</button>
+          </div>
+          {reviewing ? <CsvReview key={JSON.stringify([mode,trades.length,entitlements.plan])}
+            parsed={parsed} fileName={fileName} replacing={mode==="replace"} existing={trades.length}
+            maxStored={entitlements.maxStoredTrades} maxPerFile={entitlements.maxTradesPerImport}
+            back={()=>{setReviewing(false);requestAnimationFrame(()=>csvDialog.current?.querySelector<HTMLButtonElement>(".accounts-csv-actions button")?.focus());}}
+            upgrade={()=>{csvDialog.current?.close();upgradeToPro();}}
+            commit={async()=>{setImporting(true);try{return await importCsv(text,mode);}finally{setImporting(false);}}}
+          /> : <div className="accounts-csv-grid">
           <div className="accounts-csv-main">
             <CsvUploadPanel
               dragActive={dragActive}
               entitlements={entitlements}
               fileName={fileName}
-              importCsv={importCsv}
+              review={()=>setReviewing(true)}
+              reading={reading}
               mode={mode}
               parsed={parsed}
               readFile={readFile}
               reset={reset}
               setDragActive={setDragActive}
               setMode={setMode}
-              status={status}
               text={text}
-              upgradeToPro={upgradeToPro}
             />
 
-            {text.trim() && <CsvPreview parsed={parsed} />}
+            {fileError && <p className="accounts-warning" role="alert">{fileError}</p>}
           </div>
 
           <div className="accounts-csv-help">
@@ -590,12 +634,12 @@ export function ImportDesk({ entitlements, importCsv, prepareImportCsv, openFirm
             <textarea
               aria-label="CSV text" className="accounts-csv-text"
               value={text}
-              onChange={(event) => setText(event.target.value)}
+              onChange={event=>{fileRead.current++;setReading(false);setFileName("");setFileError("");setText(event.target.value);}}
               spellCheck={false}
             />
             </details>
           </div>
-        </div>
+        </div>}
         </dialog>
       </div>
     </SectionShell>

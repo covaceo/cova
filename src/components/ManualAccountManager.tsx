@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowRight, Layers3, Plus, X } from 'lucide-react';
+import { useMemo } from 'react';
+import type { Trade } from '../lib/risk';
+import { filterTradeAccount } from '../lib/tradovateHistory';
+import { SessionWave } from './SessionWave';
 import { accountDisplayName, type AccountNames } from '../lib/accountNames';
 import { isManualAccountKey } from '../lib/manualAccountKeys';
 import type { AccountRemovalPreview } from '../lib/accountRemoval';
 import '../styles/manualAccounts.css';
-type Props = { accounts: string[]; names: AccountNames; onCreate: (name: string) => string | null; onRename: (key: string, name: string) => string | null; onOpen: (key: string) => void; onPrepareRemove: (key: string) => AccountRemovalPreview | null; onRemove: (preview: AccountRemovalPreview) => Promise<string | null> };
-export function ManualAccountManager({ accounts, names, onCreate, onRename, onOpen, onPrepareRemove, onRemove }: Props) {
+type Props = { activeAccount?: string; trades?: readonly Trade[]; accounts: string[]; names: AccountNames; onCreate: (name: string) => string | null; onRename: (key: string, name: string) => string | null; onOpen: (key: string) => void; onPrepareRemove: (key: string) => AccountRemovalPreview | null; onRemove: (preview: AccountRemovalPreview) => Promise<string | null> };
+export function ManualAccountManager({ accounts, activeAccount, trades, names, onCreate, onRename, onOpen, onPrepareRemove, onRemove }: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ preview: AccountRemovalPreview; name: string } | null>(null);
   const [error, setError] = useState('');
@@ -17,11 +21,46 @@ export function ManualAccountManager({ accounts, names, onCreate, onRename, onOp
     const name = accountDisplayName(key, names);
     return <article className="manual-account-row" key={key}><div className="manual-account-copy"><h4>{name}</h4><span>{manual ? 'No connection required' : 'Saved trade history'}</span></div><div className="manual-account-actions"><button type="button" className="accounts-button" onClick={() => onOpen(key)}>Open account</button>{manual && <button type="button" className="accounts-button" aria-label={`Rename ${name}`} onClick={() => setEditing(key)}>Rename</button>}<button type="button" className="accounts-button account-remove-button" aria-label={`Remove ${name}`} onClick={() => remove(key, name)}>Remove</button></div></article>;
   };
-  const imported = accounts.filter(key => key !== 'local' && !isManualAccountKey(key));
+  const featured=activeAccount&&accounts.includes(activeAccount)?activeAccount:accounts[0];
+  const manual=featured==='local'||(featured&&isManualAccountKey(featured));
+  const name=featured?accountDisplayName(featured,names):'';
+  const summary=useMemo(()=>{
+    if(!trades||!featured)return null;
+    const rows=filterTradeAccount([...trades],featured);
+    const last=rows.reduce((date,row)=>row.date>date?row.date:date,'');
+    return {
+      count:rows.length,
+      instrument:rows.every(t=>t.market===rows[0].market)?rows[0]?.market:'',
+      date:last&&Number.isFinite(Date.parse(last))?new Date(last+'T12:00:00Z').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):null
+    };
+  },[trades,featured]);
+  const others=accounts.filter(key=>key!==featured);
+  const imported=others.filter(key => key !== 'local' && !isManualAccountKey(key));
+  const manuals=others.filter(key=>key==='local'||isManualAccountKey(key));
   return <section className="manual-accounts" aria-labelledby="manual-accounts-title">
-    <div className="manual-accounts-heading"><h3 id="manual-accounts-title" tabIndex={-1}>Manual accounts</h3><button type="button" className="accounts-button" onClick={() => setEditing('new')}>Add manual account</button></div>
+    <div className="manual-accounts-heading"><h3 id="manual-accounts-title" tabIndex={-1}>Trade history</h3>{featured && <button type="button" className="accounts-button accounts-button-primary" onClick={() => setEditing('new')}><Plus size={16}/>Add manual account</button>}</div>
     {error && <p role="alert">{error}</p>}
-    <div className="manual-account-list">{accounts.filter(key => key === 'local' || isManualAccountKey(key)).map(key => row(key, true))}</div>
+    <article className="ac-highlight">
+      <SessionWave seed={3} count={42}/>
+      <span className="ac-kind">{!featured?'Getting started':manual?'Manual account':'Imported account'}</span>
+      <div className="ac-identity">
+        <span aria-hidden="true"><Layers3 size={24}/></span>
+        <div><h4>{featured?name:"Your first account"}</h4>
+          <p>{!featured?"Create an account to start logging trades.":summary?.count?
+            <>{summary.count.toLocaleString('en-US')} {summary.instrument} trade{summary.count===1?'':'s'}</>:"No trades yet"}</p>
+        </div>
+      </div>
+      <div className="ac-actions">
+        <span>{summary?.date?"Last session · "+summary.date:manual?"No connection required":""}</span>
+        {featured?<button type="button" className="accounts-button" onClick={()=>onOpen(featured)}>Open Risk Desk <ArrowRight size={16}/></button>:
+          <button type="button" className="accounts-button" onClick={()=>setEditing("new")}>Add manual account <Plus size={16}/></button>}
+      </div>
+      {featured&&<div className="ac-manage">
+        {manual&&<button type="button" aria-label={`Rename ${name}`} onClick={()=>setEditing(featured)}>Rename</button>}
+        <button type="button" aria-label={`Remove ${name}`} onClick={()=>remove(featured,name)}>Remove</button>
+      </div>}
+    </article>
+    {manuals.length>0&&<div className="manual-account-list"><h3>Manual accounts</h3>{manuals.map(key => row(key, true))}</div>}
     {imported.length > 0 && <div className="imported-account-history"><h3>Imported accounts</h3><div className="manual-account-list">{imported.map(key => row(key, false))}</div></div>}
     {editing && <AccountNameEditor key={editing} title={editing === 'new' ? 'Add manual account' : 'Rename account'} initial={editing === 'new' ? '' : names[editing] || ''} submitLabel={editing === 'new' ? 'Create account' : 'Save name'} onSave={name => editing === 'new' ? onCreate(name) : onRename(editing, name)} onClose={() => setEditing(null)} />}
     {removing && <AccountRemovalDialog name={removing.name} preview={removing.preview} onRemove={onRemove} onClose={() => setRemoving(null)} />}

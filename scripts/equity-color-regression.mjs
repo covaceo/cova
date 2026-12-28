@@ -42,7 +42,7 @@ test('net broker fees can turn gross profit red and funding never turns it green
 });
 test('gross P&L heading omits unsolicited fee-unavailability wording',()=>{
  storage();const html=dashboard(tradesFor([100,200]));
- assert.match(html,/<div class="astra-stat-label">Gross P&amp;L<\/div>/);
+ assert.match(html,/<div class="astra-stat-label">Gross P&amp;L<button[^>]*aria-label="Gross P&amp;L details"/);
  assert.doesNotMatch(html,/Gross P&amp;L · fees unavailable/);
  assert.match(html,/Cumulative gross \/ reported P&amp;L/);
 });

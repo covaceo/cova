@@ -732,7 +732,7 @@ function dedupeFlags(flags: BehaviorFlag[]) {
   });
 }
 
-function evaluateRule(rule: RiskRule, trades: Trade[], sessions: SessionSummary[], metrics: { profitFactor: number; avgR: number | null; worstLossStreak: number }): RuleStatus {
+export function evaluateRule(rule: RiskRule, trades: Trade[], sessions: SessionSummary[], metrics: { profitFactor: number; avgR: number | null; worstLossStreak: number }): RuleStatus {
   let breached = false;
   let summary = "Looks within your limits.";
   let evidence: string[] = [];

@@ -1,0 +1,71 @@
+.dashboard-ask-content>.first-session { grid-column:1/-1; min-width:0 }
+/* First session. The paper illustration contains no workspace data. */
+.first-session .fs-horizon {
+  isolation:isolate; position:relative; overflow:hidden;
+  background:radial-gradient(ellipse 57% 112% at 78% 54%,#202f48,#0e141f 74%,#10151e);
+  border:1px solid #2a313e; border-radius:20px;
+  display:grid; grid-template-columns:1fr .87fr; align-items:center; gap:5%;
+  padding:clamp(54px,6vw,102px) clamp(35px,6.5vw,108px);
+}
+.fs-horizon::before {
+  content:""; position:absolute; inset:-30% -21% -20% 2%; pointer-events:none; z-index:-1;
+  background:url('/media/cova-risk-desk-orbit.webp') 53% 76% / cover no-repeat;
+  transform:rotate(-7deg); opacity:.6; mask-image:linear-gradient(90deg,transparent 12%,#000);
+}
+.fs-intro>span { font:550 11px/1.6 Inter,sans-serif; letter-spacing:.11em; text-transform:uppercase; color:#b8d6fc }
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-intro h2 {
+  font:500 clamp(50px,4.94vw,86px)/1.015 Inter,sans-serif;
+  letter-spacing:-.067em; color:#f7f9ff; margin:23px 0;
+}
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-intro p { font:400 clamp(15px,1.12vw,18px)/1.54 Inter,sans-serif; color:#c2cee2; max-width:27em; margin:0 }
+.fs-options { display:flex; align-items:center; gap:6px 25px; flex-wrap:wrap; margin-top:31px }
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session button {
+  display:flex!important; align-items:center!important; border:0!important; background:none!important; padding:0!important; gap:8px!important;
+  text-align:left!important; font:500 14px/1.4 Inter,sans-serif!important; color:#f4f7ff!important; min-height:45px!important; height:auto!important; box-shadow:none!important;
+}
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-options button:first-child { margin:0!important; padding-inline:17px!important; background:#2061e1!important; border-radius:10px!important}
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-options button:first-child:hover { background:#2169f5!important}
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-options button+button:hover { color:#a6c8ff!important}
+.fs-stack { position:relative; width:clamp(195px,16vw,292px); aspect-ratio:1/1.18; justify-self:center; transform:rotate(6deg) }
+.fs-stack::before,.fs-stack::after,.fs-sheet { position:absolute; inset:0; border-radius:20px; border:1px solid #a3c3ff42 }
+.fs-stack::before { content:""; transform:translate(-15%,4%) rotate(-21deg); background:#283a5d }
+.fs-stack::after { content:""; transform:translate(-8%,2%) rotate(-11deg); background:linear-gradient(168deg,#5982ca,#2a3e62) }
+.fs-sheet {
+  z-index:1; background:linear-gradient(142deg,#273755,#121b2a 65%); padding:13% 12%;
+  box-shadow:0 17px 50px #04081666; display:flex; flex-direction:column; justify-content:space-between;
+}
+.fs-sheet span { display:flex; justify-content:space-between; align-items:center; color:#b5c9ed; font-size:12px; font-weight:600; letter-spacing:.08em }
+.fs-sheet strong { color:#e8f2ff; font-size:clamp(16px,1.32vw,22px); letter-spacing:-.04em; font-weight:500; margin:7% 0 9% }
+.fs-sheet div { display:grid; grid-template-columns:1fr 1.2fr .9fr; gap:11%; padding-block:4%; border-top:1px solid #313c4c }
+.fs-sheet i { background:#a3b8d0; opacity:.44; height:4px; border-radius:3px }
+.fs-sheet i:last-child { background:#70c5fd; opacity:.9; justify-self:end }
+.fs-paths { display:grid; grid-template-columns:repeat(3,1fr); gap:25px; margin-top:27px }
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-paths button {
+  padding:21px 5px!important; border-bottom:1px solid #2a2e34!important; gap:17px!important; color:#a4b0c2!important;
+  font:400 13px/1.5 Inter,sans-serif!important; border-radius:0!important;
+}
+#root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-paths button:hover { border-color:#6680a0!important}
+.fs-paths svg { flex:none; color:#b2cef9 }
+.fs-paths svg:last-child { margin-left:auto; color:#9ba8bb }
+.fs-paths strong { display:block; font:520 16px/1.5 Inter,sans-serif; color:#f8faff; letter-spacing:-.026em }
+@media(max-width:1050px){
+  .first-session .fs-horizon { padding:54px 45px; gap:4%; grid-template-columns:1.35fr 1fr }
+  .fs-paths { gap:12px }
+  .fs-paths svg:last-child { display:none }
+  .fs-paths strong { font-size:15px }
+}
+@media(max-width:750px){
+  .first-session .fs-horizon { display:block; padding:32px 26px 22px; border-radius:16px }
+  .fs-horizon::before { inset:-12% -20% -13% 0; opacity:.45; mask-image:linear-gradient(90deg,transparent,black) }
+  #root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-intro h2 { font-size:clamp(34px,8vw,49px); margin:19px 0 16px }
+  .fs-stack { display:none }
+  .fs-options { margin-top:24px; gap:5px 20px }
+  .fs-paths { display:grid; grid-template-columns:1fr; gap:0; margin-top:11px }
+  #root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-paths button { padding:17px 6px!important}
+  .fs-paths svg:last-child { display:block }
+}
+@media(max-width:380px){
+  .first-session .fs-horizon { padding:30px 19px 24px }
+  #root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-intro h2 { font-size:32px }
+  #root .cm-workspace[data-workspace-section=dashboard] .dashboard-ask-content .first-session .fs-options button { font-size:13px!important}
+}

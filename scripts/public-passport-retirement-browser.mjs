@@ -58,7 +58,7 @@ try {
     await checkSurface('pricing');
     const offers = await page.locator('[data-pricing-page]').innerText();
     assert.doesNotMatch(offers, /ask cova/i);
-    for (const kept of ['25 stored trades total', 'Unlimited trade imports', 'Full editable risk limits', 'No trade signals', '$29']) assert.ok(offers.includes(kept), kept);
+    for (const kept of ['25 stored trades total', 'Unlimited trade imports', 'Full editable risk limits', 'No trade signals', '$10']) assert.ok(offers.includes(kept), kept);
     await open('resources', '.resources-oa-board');
     const paidLink = page.getByRole('link', { name: 'Visit NinjaTrader (paid link, opens in a new tab)' });
     assert.ok((await paidLink.getAttribute('rel')).split(' ').includes('sponsored'));

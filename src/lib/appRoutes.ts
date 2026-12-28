@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-export const sections = ["overview", "features", "pricing", "resources", "community", "privacy", "terms", "security", "disclosures", "dashboard", "journal", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const;
+export const sections = ["overview", "features", "covee", "pricing", "resources", "community", "privacy", "terms", "security", "disclosures", "dashboard", "journal", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const;
 const protectedSections = ["dashboard", "journal", "import", "oauth", "rules", "coach", "ask-cova", "stop-history"] as const satisfies readonly Section[];
 export type Section = (typeof sections)[number];
 export function isWorkspaceNavActive(section: Section, itemId: Section) {
@@ -29,7 +29,13 @@ function readHashSection(): HashSection {
   if (sections.includes(raw as Section)) {
     return { section: raw as Section, documentAnchor: null };
   }
-  const legalAnchor = raw.match(/^legal-(privacy|terms|security)-\d+$/);
+  if (raw === "plans" || raw === "guide") {
+    return {section:raw === "plans" ? "pricing" : "resources",documentAnchor:null};
+  }
+  if (/^(reviews|example|chapters|review-(journal|limits|insights))$/.test(raw)) {
+    return {section:"overview",documentAnchor:raw.startsWith("review-") ? "chapters" : raw};
+  }
+  const legalAnchor = raw.match(/^legal-(privacy|terms|security|disclosures)-\d+$/);
   if (legalAnchor) {
     return { section: legalAnchor[1] as Section, documentAnchor: raw };
   }

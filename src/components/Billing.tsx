@@ -3,6 +3,12 @@ import {ArrowUpRight,CreditCard,RefreshCw,X} from "lucide-react";
 
 
 export type BillingState={ownerId:string;plan:"free"|"pro";accessSource?:"included"|"subscription"|"free";mode:"sandbox"|"live";status:string;paidUntil:string|null;cancelAtPeriodEnd:boolean;hasSubscription?:boolean;canCancel?:boolean;paymentRequired?:boolean;canRecoverPayment?:boolean;canManage:boolean;canCheckout:boolean;amount:number;currency:string;interval:string};
+// Only a current subscription can carry its original $29 renewal price.
+function matchesPlanPrice(state:BillingState){
+ if(state.currency!=="usd"||state.interval!=="month")return false;
+ if(state.mode==="sandbox")return state.amount===3000;
+ return state.mode==="live"&&(state.amount===1000||(state.amount===2900&&state.hasSubscription===true&&state.canCheckout===false));
+}
 type BillingAction="checkout"|"portal"|"cancel"|"recover";
 type Request=(action?:BillingAction,signal?:AbortSignal)=>Promise<BillingState|{url:string}>;
 
@@ -21,7 +27,7 @@ export function BillingProvider({ownerId,children,onPlan,enabled=false,request=r
  const refresh=useCallback(async()=>{
   if(!enabled||!ownerId||acting.current||(active.current&&!active.current.signal.aborted))return;const controller=new AbortController();active.current=controller;const epoch=generation.current;setLoading(true);setError("");
   try{const data=await requestRef.current(undefined,controller.signal);if(controller.signal.aborted||epoch!==generation.current)return;
-   if(!("ownerId" in data)||data.ownerId!==ownerId||!["free","pro"].includes(data.plan)||!["sandbox","live"].includes(data.mode)||data.currency!=="usd"||data.interval!=="month"||data.amount!==(data.mode==="live"?2900:3000))throw Error("Your billing account could not be verified.");
+   if(!("ownerId" in data)||data.ownerId!==ownerId||!["free","pro"].includes(data.plan)||!matchesPlanPrice(data))throw Error("Your billing account could not be verified.");
    if(data.plan==="pro"&&data.hasSubscription===true&&data.accessSource!=="included"&&(!data.paidUntil||!Number.isFinite(Date.parse(data.paidUntil))||Date.parse(data.paidUntil)<=Date.now()))throw Error("Your paid period ended. Refresh billing to verify a renewal.");
    setState(data);onPlanRef.current(ownerId,data.plan);
   }catch(caught){if(!controller.signal.aborted&&epoch===generation.current)setError(caught instanceof Error?caught.message:"Billing is unavailable. Try again.");}
@@ -55,7 +61,7 @@ export function BillingProvider({ownerId,children,onPlan,enabled=false,request=r
   if(acting.current||!enabled||!ownerId)return false;acting.current=true;generation.current++;active.current?.abort();active.current=null;setLoading(false);setBusy(true);setError("");const epoch=generation.current;
   try{const data=await requestRef.current(action);if(epoch!==generation.current)return false;
    if(action==="cancel"){
-    if(!("ownerId"in data)||data.ownerId!==ownerId||!data.cancelAtPeriodEnd||data.canCancel!==false||!["free","pro"].includes(data.plan)||!["sandbox","live"].includes(data.mode)||data.currency!=="usd"||data.interval!=="month"||data.amount!==(data.mode==="live"?2900:3000))throw Error("Cancellation could not be verified. Refresh billing.");
+    if(!("ownerId"in data)||data.ownerId!==ownerId||!data.cancelAtPeriodEnd||data.canCancel!==false||!["free","pro"].includes(data.plan)||!matchesPlanPrice(data))throw Error("Cancellation could not be verified. Refresh billing.");
     if(data.plan==="pro"&&data.hasSubscription===true&&data.accessSource!=="included"&&(!data.paidUntil||!Number.isFinite(Date.parse(data.paidUntil))||Date.parse(data.paidUntil)<=Date.now()))throw Error("Your paid period ended. Refresh billing to verify a renewal.");
    setState(data);onPlanRef.current(ownerId,data.plan);return true;
    }

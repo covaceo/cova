@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useId, useMemo, useRef, useState, type PointerEvent, type MouseEvent, type KeyboardEvent, type CSSProperties } from "react";
 import { buildEquityGeometry, signedMoney } from "../lib/dashboardPresentation";
 
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import type { Trade } from '../lib/risk';
 import { signedCents, type DeskObservation } from './deskTradeMoney';
 import { deskCurveSeries } from './deskCurveSeries';
@@ -15,6 +16,7 @@ function dateLabel(value: string) {
 }
 
 type Props = {compact?: boolean; points: Point[]; basis?: 'trades' | 'daily-net'; accountPnlCents?: number | null;
+  sizeLimit?: number; onOpenRow?: (row: Trade) => void;
   desk?: boolean; rows?: readonly Trade[]; verifiedRows?: boolean; matchedRows?: boolean; grouped?: boolean};
 export function AstraEquityCurve(props: Props) {
   if (props.desk && props.basis==='daily-net' && !props.points.length) {
@@ -26,13 +28,14 @@ export function AstraEquityCurve(props: Props) {
   }
   return <EquityChart {...props}/>;
 }
-function EquityChart({ points, basis = "trades", accountPnlCents = null, compact = false, desk = false, rows, verifiedRows, matchedRows, grouped }: Props) {
+function EquityChart({ points, basis = "trades", accountPnlCents = null, compact = false, desk = false, rows, verifiedRows, matchedRows, grouped, sizeLimit, onOpenRow }: Props) {
   const dailyNet = basis === "daily-net";
   const endpoint = points[points.length - 1];
   const result = Number.isSafeInteger(accountPnlCents) ? endpoint?.cumulativeCents ?? Math.round((endpoint?.value ?? 0) * 100) : null;
   const tone = result === null || result === 0 ? "neutral" : result < 0 ? "loss" : "profit";
 
   const svgRef = useRef<SVGSVGElement>(null);
+  const rowRef = useRef<HTMLButtonElement>(null);
   const tooltipRef = useRef<HTMLOutputElement>(null);
   const [width, setWidth] = useState(680);
   // Keep the approved plot's type and padding proportions at its *card* width;
@@ -57,7 +60,7 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
   useEffect(() => { gesture.current = null; setSelected(null); setPinned(false); }, [points, basis]);
   useEffect(() => {
     function dismissOutside(event: globalThis.PointerEvent) {
-      if (event.target instanceof Node && !svgRef.current?.contains(event.target)) {
+      if (event.target instanceof Node && !svgRef.current?.contains(event.target) && !rowRef.current?.contains(event.target)) {
         setSelected(null); setPinned(false);
       }
     }
@@ -125,6 +128,23 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
   const row = selected && !dailyNet && rows?.length===points.length-1 ? rows[selected-1] : undefined;
   const trade = row && row.id && row.id === observation?.rowId && row.date === observation.label ? row : undefined;
   const observationName = matchedRows ? 'Row' : grouped ? 'Close' : 'Trade';
+  // Keep the selected row tied to exactly the same identity and order as the
+  // curve. Daily broker totals cannot be attributed to one trade.
+  const featured = useMemo(() => {
+    if (!desk || dailyNet || !onOpenRow || !verifiedRows || !rows?.length || rows.length + 1 !== points.length) return 0;
+    if (sizeLimit !== undefined) {
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].contracts > sizeLimit) return i + 1;
+      }
+    }
+    return rows.length;
+  }, [desk, dailyNet, onOpenRow, verifiedRows, rows, points.length, sizeLimit]);
+  const pick = pinned && trade ? selected! : featured;
+  const pickRow = pick && featured ? rows?.[pick-1] : undefined;
+  const pickPoint = points[pick];
+  const linked = pickRow && pickRow.id && pickRow.id === pickPoint?.rowId && pickRow.date === pickPoint.label ? pickRow : null;
+  const overSize = linked && sizeLimit !== undefined && linked.contracts > sizeLimit;
+  const marker = linked && !active ? chart.points[pick] : null;
   const baseline = active?.label==='Start';
   const showObservationLabels = dailyNet && chart.points.length > 1 && (chart.width - chart.left - chart.right) / (chart.points.length - 1) >= 85;
   const fallbackIndices = showObservationLabels ? chart.points.map((_, index) => index) : [...new Set(chart.points.length <= 2 ? [0, chart.points.length - 1] : [dailyNet ? 0 : 1, Math.floor((chart.points.length - 1) / 2), chart.points.length - 1])];
@@ -157,7 +177,7 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
     setPinned(true);
     setSelected(event.key === "Home" ? 0 : event.key === "End" ? chart.points.length - 1 : Math.max(0, Math.min(chart.points.length - 1, (selected ?? 0) + (event.key === "ArrowRight" ? 1 : -1))));
   }
-  return <><div className="astra-chart-main" data-curve-basis={basis} data-equity-tone={tone} data-equity-history={historyTone} style={{ "--astra-equity-accent": linePaint } as CSSProperties} data-chart-selected={selected ?? ""} data-chart-pinned={pinned}>
+  return <><div className="astra-chart-main" data-curve-basis={basis} data-equity-tone={tone} data-equity-history={historyTone} style={{ "--astra-equity-accent": linePaint } as CSSProperties} data-chart-selected={selected ?? ""} data-chart-pinned={pinned} data-show-closes={!!linked && points.length<=32 || undefined}>
     <svg ref={svgRef} className="astra-chart-svg" style={{ touchAction: "pan-y" }} viewBox={`0 0 ${chart.width} ${chart.height}`} role="img" tabIndex={0}
       aria-label={`${dailyNet ? "Daily cumulative net P&L" : "Cumulative reported P&L equity curve"}, ending ${desk ? endpointLabel.replace(/^\+/,'') : money(last.value)}. Curve interpolated between recorded results. ${result === null ? "Account color unavailable." : "Red below the displayed zero P&L baseline for the selected range; green above. Dots mark recorded results."} Arrow keys explore ${dailyNet ? "days" : matchedRows ? "matched rows" : grouped ? "individual closes" : "trades"}, Enter pins a point, Escape clears.`}
       onPointerDown={event => {
@@ -229,6 +249,11 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
       </g>}
       {dateIndices.map((index, position) => <text key={index} x={position === 0 ? chart.left : position === dateIndices.length - 1 ? chart.width - chart.right : chart.points[index].x} y={chart.height - 3} textAnchor={position === 0 ? "start" : position === dateIndices.length - 1 ? "end" : "middle"}>{dateLabel(chart.points[index].label)}</text>)}
 
+      {marker && <g aria-hidden="true" pointerEvents="none" stroke={overSize ? "#f4b968" : pointAccent(marker.value)}>
+        <line x1={marker.x} x2={marker.x} y1={marker.y} y2={chart.height - chart.bottom} strokeDasharray="3 4" opacity=".72"/>
+        <circle cx={marker.x} cy={marker.y} r="7" strokeWidth="2" fill="#141518"/>
+        <circle cx={marker.x} cy={marker.y} r="3" fill={overSize ? "#f4b968" : pointAccent(marker.value)}/>
+      </g>}
       {active && <g aria-hidden="true" pointerEvents="none"><line x1={active.x} x2={active.x} y1={chart.top} y2={chart.height - chart.bottom} className="astra-crosshair" /><circle cx={active.x} cy={active.y} r="4" fill="#e8eeff" /></g>}
     </svg>
     {active && desk && observation && <output ref={tooltipRef} className="astra-chart-tooltip desk-tip" aria-live="polite" data-trade-id={trade?.id}>
@@ -248,5 +273,15 @@ function EquityChart({ points, basis = "trades", accountPnlCents = null, compact
     </output>}
   </div>{desk && <div className="desk-legend" aria-label="Chart series"><span data-key="net" data-tone={historyTone}>{dailyNet?'Daily net P&L':'Running P&L'}</span>
     {companions.map(s=><span key={s.key} data-key={s.key}>{s.key==='won'?'Total won':'Total lost'}</span>)}
-  </div>}</>;
+  </div>}
+  {linked && onOpenRow && <button ref={rowRef} type="button" className="curve-trade" data-over={overSize || undefined}
+    onClick={() => { onOpenRow(linked); setPinned(false); setSelected(null); }}>
+    <span className="curve-number"><span className="sr-only">Open {observationName} </span>{String(pick).padStart(2,"0")}</span>
+    <span className="curve-id"><strong>{dateLabel(linked.date)}</strong> <span>{linked.market} · {linked.side}</span></span>
+    <span className="curve-size">{overSize && <TriangleAlert aria-hidden="true" size={15}/>}
+      {linked.contracts} contract{linked.contracts===1?"":"s"}{overSize && <span className="sr-only">, over the limit of {sizeLimit}</span>}
+    </span>
+    <strong className="curve-delta" data-sign={Math.sign(pickPoint.deltaCents!)}>{signedCents(pickPoint.deltaCents!)}</strong>
+    <ChevronRight size={16} aria-hidden="true"/>
+  </button>}</>;
 }
