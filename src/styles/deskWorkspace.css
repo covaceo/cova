@@ -306,10 +306,26 @@ body:has(.cm-workspace) .cova-account-menu-content [data-account-check-indicator
 }}
 @media(max-width:850px){
  #root .cm-workspace{--gap:14px;--measure:calc(100% - 40px);
-  --cm-toolbar-height:63px;
-  & .cm-inner{display:flex;gap:6px;justify-content:space-between}
+  --cm-toolbar-height:113px;
+  & .cm-inner{grid-template-columns:minmax(0,1fr) auto;grid-template-rows:58px 54px;gap:0}
+  & .cm-brand-block{grid-column:1;grid-row:1}
+  & .cm-utilities{grid-column:2;grid-row:1}
+  & .cm-top .cm-inner nav{
+    display:grid;grid-template-columns:repeat(5,minmax(0,1fr));grid-row:2;grid-column:1/-1;
+    gap:0;justify-content:space-between;width:100%;height:54px;
+  }
+  & .cm-top .cm-inner nav button{
+    min-width:0!important;padding:0!important;margin:0!important;
+    display:flex!important;flex-direction:column;align-items:center;
+    justify-content:center;gap:5px!important;
+    font:500 clamp(10px,2.85vw,13px)/1.15 Inter,sans-serif!important;
+    letter-spacing:-.025em!important;white-space:nowrap;
+  }
+  & .cm-top .cm-inner nav button svg{display:block;width:17px;height:17px;flex-shrink:0}
+  & .cm-top .cm-inner nav button i{inset:auto 8% -1px}
+  & .cm-top .cm-inner nav button:hover svg{translate:none!important}
   & [data-covee-dock]{margin-left:7px}
-  & .cm-top nav,& .cm-top .cm-brand,& .cm-utilities .cm-line,& .cm-person .cova-profile-trigger>svg{display:none!important}
+  & .cm-top .cm-brand,& .cm-utilities .cm-line,& .cm-person .cova-profile-trigger>svg{display:none!important}
   & .cm-top .cm-brand-block :is(.workspace-mobile-menu-host,.cm-mobile-home){display:inline-flex!important;position:static!important;min-height:44px!important;align-items:center!important;justify-content:center!important;padding:0!important;border:0!important;margin:0!important;box-shadow:none!important;background:none!important;height:44px!important;width:auto!important;transform:none!important}
   & .cm-top .cm-brand-block .operator-mobile-menu-toggle{display:inline-flex!important;background:none!important;padding:0!important;box-shadow:none!important;border:none!important;height:44px!important;width:42px!important;min-width:42px!important;margin:0 0 0 -9px!important;color:#d6d9df!important;transform:none!important}
   & .cm-top .cm-brand-block .operator-mobile-menu-toggle svg{width:19px!important;height:19px!important}
@@ -661,3 +677,60 @@ body:has(.cm-workspace) .cova-account-menu-content [data-account-check-indicator
  & #equity-curve .cm-data .cm-data-content .astra-source-label{letter-spacing:0!important;text-transform:none!important;font:400 13px/1.4 Inter,sans-serif!important;color:#cbd0dd!important}
 }
 @media(max-width:1050px){#root .cm-workspace[data-workspace-section=dashboard] #recent-trades[data-expanded=false] td .ledger-more{margin:0!important}}
+
+/* Open the trade behind a plotted close, including by keyboard. */
+#root .cm-workspace[data-workspace-section=dashboard] #overview-widgets #equity-curve {
+  & [data-show-closes] .astra-chart-svg .astra-observation:not([data-observation-index="0"]) {opacity:1!important}
+  & .curve-trade {
+    grid-column:1/-1;
+    display:grid!important;
+    grid-template-columns:auto minmax(0,1fr) auto auto 17px;
+    align-items:center;
+    gap:6px 13px;
+    width:100%!important;
+    min-width:0!important;
+    height:auto!important;
+    min-height:49px!important;
+    border:none!important;
+    border-top:1px solid #2b2e33!important;
+    padding:13px 0 1px!important;
+    margin:13px 0 0!important;
+    border-radius:0!important;
+    font:400 13px/1.45 Inter, sans-serif!important;
+    background:none!important;
+    color:#c4cad6!important;
+    box-shadow:none!important;
+    text-align:left!important;
+    white-space:normal!important;
+    overflow-wrap:anywhere;
+    font-variant-numeric:tabular-nums;
+  }
+  & .curve-number {font-size:12px; padding:4px 6px; background:#262a32; border-radius:6px}
+  & .curve-trade strong {color:#f5f7fb; font-size:14px; font-weight:550}
+  & .curve-id strong {margin-right:6px}
+  & .curve-trade:hover .curve-id strong {color:#a9caff}
+  & .curve-trade:hover>svg {color:white}
+  & .curve-size {display:flex; align-items:center; justify-content:flex-end; gap:6px}
+  & .curve-trade[data-over] .curve-size {color:#ffc07c}
+  & .curve-delta {text-align:right}
+  & .curve-delta[data-sign="1"] {color:#59dfbb}
+  & .curve-delta[data-sign="-1"] {color:#ff8990}
+}
+@container (max-width:480px) {
+  #root .cm-workspace[data-workspace-section=dashboard] #overview-widgets #equity-curve {
+    & .curve-trade {grid-template-columns:auto minmax(0,1fr) minmax(0,1fr) 16px; gap:2px 7px}
+    & .curve-number {grid-area:1/1/3/2}
+    & .curve-id {display:flex; flex-direction:column; grid-area:1/2/3/3; gap:2px}
+    & .curve-delta {grid-area:1/3}
+    & .curve-size {grid-area:2/3; font-size:12px; gap:3px; text-align:right}
+    & .curve-trade>svg {grid-area:1/4/3/5}
+  }
+}
+
+#root .cm-workspace[data-workspace-section=dashboard] #recent-trades[data-expanded=false] {
+  & td[data-field=pnl] {white-space:normal!important;overflow-wrap:anywhere;line-height:1.35!important}
+  & .ledger-unit {
+    display:block!important; white-space:normal!important; color:#b6becc;
+    font:400 12px/1.23 Inter,sans-serif!important; margin-top:2px;
+  }
+}

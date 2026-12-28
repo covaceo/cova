@@ -1,6 +1,13 @@
 # Cova live billing release
 
-Raf approved real customer billing at **USD 29 per month** on September 28, 2026. This is separate from the existing USD 30 sandbox price and its isolated provider account and records.
+This release offers Cova Pro for **$10 USD per month** to new subscribers. It preserves existing $29 subscriptions and the separate $30 test account.
+
+## Price change
+
+- New checkouts use the monthly Stripe price `price_1UrkdVCw7PIFg42nwMoKPAHH` on Cova Pro product `prod_VLQwhXJOCpPMnL`. The server verifies a total of 1,000 USD cents for one month before returning the checkout link.
+- Keep the production environment unchanged during the rollout. The server recognizes the original Stripe price and the new one. It matches each invoice to the exact price on that subscription. Changing a product default or rewriting customer subscriptions is unnecessary.
+- When an owner restarts checkout with an open session at the old price, the server verifies ownership and expires that session before creating another. Existing subscriptions keep their original rate until they end.
+- Before releasing, check the configured price against `LIVE_PRO` in `api/_lib/billing.js` and run `npm run test:billing`. After deploying, verify the authenticated checkout shows $10 per month before payment. No charge is needed.
 
 ## Activation contract
 
@@ -12,7 +19,7 @@ Production billing is opt-in and fails closed. Required production settings:
 - `VERCEL_ENV=production` (provided by Vercel)
 - `STRIPE_SECRET_KEY`: a live secret/restricted key, stored as sensitive
 - `STRIPE_ACCOUNT_ID`: the verified live account, with charges enabled
-- `STRIPE_PRO_PRICE_ID`: active, live USD 2900 monthly recurring price, interval count 1
+- Keep `STRIPE_PRO_PRICE_ID` set to the original Cova Pro price for compatibility with the previous release. This build accepts either verified ID in `LIVE_PRO` and sells only the $10 price.
 - `STRIPE_PORTAL_CONFIGURATION_ID`: the live portal configuration
 - `STRIPE_WEBHOOK_SECRET`: the live endpoint signing secret, stored as sensitive
 - `VITE_COVA_BILLING_ENABLED=true`

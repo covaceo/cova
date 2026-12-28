@@ -1,7 +1,7 @@
 import { FileUp } from "lucide-react";
 import { useRef, useState } from "react";
 import { BrokerBrand } from "./BrokerBrand";
-import { type CsvParseResult, formatMoney, type TradeMergeResult } from "../lib/risk";
+import { type CsvParseResult } from "../lib/risk";
 import { type PropFirmId } from "../lib/propFirms";
 import { type RithmicCredentials, type RithmicSyncResult } from "./RithmicLogin";
 import { RithmicLoginDialog } from "./RithmicLoginDialog";
@@ -10,40 +10,30 @@ type ImportMode = "append" | "replace" | "merge";
 type ImportEntitlements = { canUseDirectSync: boolean; maxStoredTrades: number; maxTradesPerImport: number; plan: "free" | "pro" };
 type BrokerStatus = { provider: string; status: string; connected: boolean; linked?: boolean; mode?: "linked" | "ephemeral"; connectionId?: string; message: string; updatedAt: string };
 
-export function CsvUploadPanel({ dragActive, entitlements, fileName, importCsv, mode, parsed, readFile, reset, setDragActive, setMode, status, text }: {
+export function CsvUploadPanel({ dragActive, entitlements, fileName, review, mode, parsed, readFile, reset, setDragActive, setMode, text, reading }: {
   dragActive: boolean; entitlements: ImportEntitlements; fileName: string;
-  importCsv: (text: string, mode?: ImportMode) => TradeMergeResult["receipt"] | null | Promise<TradeMergeResult["receipt"] | null>;
-  mode: ImportMode; parsed: CsvParseResult; readFile: (file?: File) => Promise<void>; reset: () => void;
-  setDragActive: (active: boolean) => void; setMode: (mode: ImportMode) => void; status: string; text: string; upgradeToPro: () => void;
+  review: () => void; reading: boolean;
+  mode: ImportMode; parsed: CsvParseResult; readFile: (file?: File) => Promise<void>; reset?: () => void;
+  setDragActive: (active: boolean) => void; setMode: (mode: ImportMode) => void; text: string;
 }) {
   return <section className="accounts-panel accounts-csv" data-csv-import data-csv-primary>
-    <div className="accounts-section-heading"><h3>CSV upload</h3>{entitlements.plan === "free" && <span>Up to {entitlements.maxTradesPerImport} trades per file</span>}</div>
-    <p>Upload a trade export from your platform.</p>
+    <p>Choose an export of completed trades. You’ll review the rows before saving.</p>
+    {entitlements.plan === "free" && <p>Free holds up to {entitlements.maxStoredTrades} trades.</p>}
     <label className={`accounts-dropzone ${dragActive ? "is-dragging" : ""}`}
       onDragEnter={event => { event.preventDefault(); setDragActive(true); }}
       onDragOver={event => { event.preventDefault(); setDragActive(true); }}
       onDragLeave={() => setDragActive(false)}
       onDrop={event => { event.preventDefault(); setDragActive(false); void readFile(event.dataTransfer.files[0]); }}>
-      <FileUp aria-hidden="true" /><span>{fileName || "Choose a CSV or drop it here"}<small>CSV files up to 2 MB</small></span>
-      <input className="sr-only" aria-label="Choose CSV file" type="file" accept=".csv,text/csv" onChange={event => void readFile(event.target.files?.[0])} />
+      <FileUp aria-hidden="true" /><span>{reading ? "Reading your file…" : fileName || "Choose a CSV or drop it here"}<small>CSV files up to 2 MB</small></span>
+      <input className="sr-only" aria-label="Choose CSV file" type="file" accept=".csv,text/csv" onChange={event => {void readFile(event.target.files?.[0]);event.target.value="";}} />
     </label>
     <div className="accounts-csv-actions">
       <label className="accounts-field">Import as<select aria-label="CSV import mode" value={mode} onChange={event => setMode(event.target.value as ImportMode)}><option value="append">Add trades</option><option value="replace">Replace all trades</option></select></label>
-      <button className="accounts-button accounts-button-primary" type="button" disabled={!text.trim() || !parsed.trades.length} onClick={() => importCsv(text, mode)}>Review trades</button>
+      <button className="accounts-button accounts-button-primary" type="button" disabled={reading || !text.trim()} onClick={review}>Review trades</button>
     </div>
     {mode === "replace" && <p className="accounts-warning">This replaces all saved trade history. Use Add trades to keep your existing trades.</p>}
-    {text.trim() && <p className="accounts-file-status">{parsed.trades.length} trades found{parsed.issues.length ? ` · ${parsed.issues.length} issues to check` : ""}</p>}
-    {status && <p className="accounts-file-status" role="status">{status}</p>}
-    <details className="accounts-help"><summary>Sample data</summary><p>Replace all saved trade history with sample trades.</p><button className="accounts-button" type="button" onClick={reset}>Reset demo</button></details>
-  </section>;
-}
-
-export function CsvPreview({ parsed }: { parsed: CsvParseResult }) {
-  return <section className="accounts-preview" aria-label="CSV preview">
-    <h3>File preview</h3>
-    {parsed.issues.length > 0 && <div className="accounts-warning" role="status"><p>{parsed.issues.length} issues to check</p>{parsed.issues.slice(0, 3).map(issue => <p key={`${issue.row}-${issue.message}`}>Row {issue.row}: {issue.message}</p>)}</div>}
-    <div className="accounts-preview-rows">{parsed.trades.slice(0, 5).map(trade => <div className="accounts-preview-row" key={trade.id}><span>{trade.date.slice(5)}</span><span>{trade.market}</span><span className="accounts-preview-setup">{trade.setup}</span><span>{formatMoney(trade.pnl)}</span></div>)}</div>
-    {!parsed.trades.length && <p>No valid trades to preview.</p>}
+    {text.trim() && <p className="accounts-file-status">{parsed.trades.length} {parsed.trades.length===1 ? "trade" : "trades"} found{parsed.issues.length ? ` · ${parsed.issues.length} issues to check` : ""}</p>}
+    {reset && <details className="accounts-help"><summary>Development data</summary><p>Replace local history with practice trades.</p><button className="accounts-button" type="button" onClick={reset}>Reset demo</button></details>}
   </section>;
 }
 
@@ -78,7 +68,7 @@ export function BrokerConnectPanel({ brokerBusy, brokerNotice, brokerStatus, can
   }
   function connectRithmic(){if(!rithmicStatusChecked||!rithmicAvailable||!entitlements.canUseDirectSync||busy)return;picker.current?.close();setBrokerNotice("");setSelectedFirmId("rithmic");}
   return <section className="accounts-connections" aria-label="Trading platforms">
-    <div className="accounts-add-heading"><button className="accounts-button accounts-button-primary" type="button" aria-haspopup="dialog" onClick={()=>picker.current?.showModal()}>Connect platform</button></div>
+    <div className="accounts-add-heading"><div><h3>Platform connections</h3><p>Direct sync depends on your plan and platform setup.</p></div><button className="accounts-button accounts-button-primary" type="button" aria-haspopup="dialog" onClick={()=>picker.current?.showModal()}>Connect platform</button></div>
     <div className="accounts-platforms">
       <article className="accounts-panel accounts-platform" data-platform="tradovate" data-broker-lifecycle>
         <div className="accounts-section-heading"><h3><BrokerBrand provider="tradovate"/></h3><span className="accounts-connection-status">{!tradovateStatusChecked?"Checking…":!tradovateAvailable?"Sync unavailable":reconnectRequired?"Reconnect to sync":connected?"Connected":"Not connected"}</span></div>
@@ -100,7 +90,6 @@ export function BrokerConnectPanel({ brokerBusy, brokerNotice, brokerStatus, can
           {rithmicStatusChecked&&!rithmicAvailable&&<button className="accounts-button" type="button" onClick={useCsv} data-rithmic-unavailable>Use CSV</button>}
         </div>
       </article>
-      <article className="accounts-panel accounts-platform accounts-csv-row"><div className="accounts-section-heading"><h3>CSV upload</h3><span>File import</span></div><p>{accountLabels.local || "Manual account"}</p><div className="accounts-actions"><button className="accounts-button" type="button" onClick={useCsv}>Import CSV</button></div></article>
     </div>
     <dialog ref={picker} className="utility-dialog" aria-labelledby="account-picker-title"><div className="utility-dialog-heading"><h3 id="account-picker-title">Connect platform</h3><button aria-label="Close account picker" type="button" onClick={()=>picker.current?.close()}>×</button></div><div className="utility-picker">
       <button type="button" disabled={busy||!tradovateStatusChecked||!tradovateAvailable} onClick={()=>{if(!entitlements.canUseDirectSync){picker.current?.close();upgradeToPro()}else if(ready)connect();else useCsv()}}><BrokerBrand provider="tradovate"/></button>

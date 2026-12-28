@@ -207,7 +207,7 @@ async function pricingColorState(width, height) {
   assert.equal(state.card.background,'rgb(23, 23, 23)');assert.equal(state.card.border,'rgb(54, 54, 56)');
   assert.equal(state.action.background,'rgb(250, 250, 250)');assert.equal(state.action.color,'rgb(20, 20, 20)');
   assert.equal(state.freeAction.background,'rgb(32, 32, 32)');assert.equal(state.glowPointer,'none');
-  assert(state.freeText.includes('25 stored trades total'));assert(state.proText.includes('$29'));
+  assert(state.freeText.includes('25 stored trades total'));assert(state.proText.includes('$10'));
   assert.doesNotMatch(JSON.stringify(state),/(?:168, 239, 211|185, 245, 223|172, 109, 65|239, 184, 141)/,'Approved pricing must not retain mint or copper chrome');
 
   await evaluate("document.activeElement?.blur()");

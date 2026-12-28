@@ -1,0 +1,114 @@
+/* Account cards use the existing account manager and CSV review dialog. */
+#root .cm-workspace .accounts-page .ac-spread {
+  --ac-edge:#292e37;
+  display:grid;
+  grid-template-columns:minmax(0,1.16fr) minmax(0,1fr);
+  gap:20px;
+  align-items:stretch;
+  margin-bottom:42px;
+}
+#root .cm-workspace .accounts-page .ac-spread>.manual-accounts {display:contents}
+.ac-spread .manual-accounts-heading,.ac-spread .manual-account-list,.ac-spread .imported-account-history,.ac-spread [role=alert] {grid-column:1/-1}
+#root .cm-workspace .ac-spread .manual-accounts-heading {margin:0;gap:15px;align-items:center}
+#root .cm-workspace .ac-spread .manual-accounts-heading>h3 {
+  position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;
+}
+#root .cm-workspace .ac-spread .manual-accounts-heading>button {margin-left:auto}
+#root .cm-workspace .ac-spread .accounts-button {gap:8px;min-height:41px;border-radius:10px!important}
+#root .cm-workspace .ac-spread .ac-highlight,
+#root .cm-workspace .ac-spread .ac-file {
+  display:flex;
+  position:relative;
+  flex-direction:column;
+  isolation:isolate;
+  overflow:hidden;
+  border-radius:17px;
+  color:#f4f6fb;
+  border:1px solid #2c3b51;
+  min-width:0;
+  min-height:305px;
+  padding:clamp(24px,2.8vw,42px);
+  background:radial-gradient(ellipse 76% 116% at 78% 0%,#22344e88,transparent 90%),#121820;
+  letter-spacing:-.015em;
+  grid-row:2;
+}
+#root .cm-workspace .ac-spread .ac-highlight {grid-column:1;justify-content:space-between;gap:28px}
+.ac-highlight .waves {
+  position:absolute;right:-3%;top:9%;height:83%;width:70%;stroke:#86b9ff;stroke-width:.9;
+  z-index:-1;fill:none;pointer-events:none;mask-image:linear-gradient(to right,transparent 4%,#000 96%);
+}
+.ac-highlight .ac-kind {font:500 11px/1.6 Inter,sans-serif;text-transform:uppercase;letter-spacing:.12em;color:#b6d4ff}
+.ac-highlight .ac-identity,.ac-highlight .ac-actions,.ac-highlight .ac-manage {
+  display:flex;align-items:center;gap:16px;min-width:0;
+}
+.ac-highlight .ac-identity>span,.ac-file>span {
+  display:grid;place-items:center;width:54px;height:54px;flex-shrink:0;
+  border-radius:15px;color:#cee1ff;background:#263f64;
+}
+.ac-highlight .ac-identity svg,.ac-file>span svg {stroke-width:1.55}
+.ac-highlight .ac-identity>div {min-width:0;max-width:72%}
+#root .cm-workspace .ac-spread .ac-highlight h4 {
+  font:550 clamp(24px,2.2vw,36px)/1.17 Inter,sans-serif!important;letter-spacing:-.049em!important;
+  margin:0;color:#f6f8ff;overflow-wrap:anywhere;
+}
+#root .cm-workspace .ac-spread .ac-highlight p,
+#root .cm-workspace .ac-spread .ac-file p,
+#root .cm-workspace .accounts-connections .accounts-add-heading p {
+  font:400 15px/1.55 Inter,sans-serif!important;color:#c0cbdd!important;margin:7px 0 0;overflow-wrap:anywhere;
+}
+.ac-highlight .ac-actions {justify-content:space-between;flex-wrap:wrap;gap:8px;color:#c4cede;font-size:14px}
+#root .cm-workspace .ac-spread .ac-actions button {font-size:14px!important;background:#202e42!important;border:1px solid #334560!important;color:white!important}
+#root .cm-workspace .ac-spread .ac-actions button:hover {background:#2d4160!important}
+.ac-highlight .ac-manage {position:absolute;right:clamp(19px,2.3vw,32px);top:clamp(13px,1.9vw,29px);gap:7px}
+.ac-highlight .ac-manage button {
+  color:#b9c7df;min-height:40px;padding:5px;background:transparent;border:0;font:450 13px/1.25 Inter,sans-serif;
+}
+.ac-highlight .ac-manage button:hover {color:white}
+.ac-highlight .ac-manage button[aria-label^="Remove"]:hover {color:#ffa2aa}
+#root .cm-workspace .ac-spread .ac-file {
+  grid-column:2;background:#101215!important;
+  border:1px dashed #303844!important;align-items:center;justify-content:center;text-align:center;
+}
+#root .cm-workspace .ac-spread .ac-file:only-child {grid-column:1/-1}
+.ac-file>span {background:#1e2838;color:#a8c9ff;margin-bottom:17px}
+#root .cm-workspace .ac-spread .ac-file h3 {
+  font:550 22px/1.25 Inter,sans-serif!important;
+  color:#f6f8ff;margin:0;letter-spacing:-.035em!important;
+}
+#root .cm-workspace .ac-spread .ac-file button {margin:21px 0 6px}
+.ac-file a {font-size:14px;color:#b6c9e5;display:flex;align-items:center;gap:8px;min-height:35px}
+.ac-file a:hover {color:white}
+#root .cm-workspace .accounts-connections .accounts-add-heading {
+  display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 22px;
+}
+#root .cm-workspace .accounts-connections .accounts-add-heading h3 {font:550 22px/1.3 Inter,sans-serif;letter-spacing:-.04em;color:#f6f8ff}
+#root .cm-workspace .accounts-platforms .accounts-platform {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;
+  align-items:center;gap:4px 20px;border-top:1px solid #242930!important;
+  padding:24px 6px!important;
+}
+#root .cm-workspace .accounts-platform .accounts-section-heading {margin:0;gap:20px;grid-area:1/1}
+#root .cm-workspace .accounts-platform .accounts-actions {grid-area:1/2/3/3;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px}
+#root .cm-workspace .accounts-platforms .accounts-platform p {margin:0;max-width:100%;overflow-wrap:anywhere}
+@media(min-width:851px) {
+  #root .cm-workspace .accounts-page .ac-spread:has(.manual-accounts-heading>button) {margin-top:-63px}
+  #root .cm-workspace .ac-spread .manual-accounts-heading {pointer-events:none}
+  #root .cm-workspace .ac-spread .manual-accounts-heading>button {pointer-events:auto;position:relative;z-index:1}
+}
+@media(max-width:850px) {
+  #root .cm-workspace .accounts-page .ac-spread {grid-template-columns:minmax(0,1fr);gap:16px;margin-bottom:29px}
+  #root .cm-workspace .ac-spread .ac-file {grid-column:1;grid-row:3;min-height:258px}
+  #root .cm-workspace .ac-spread .ac-highlight {min-height:250px}
+  #root .cm-workspace .accounts-platforms .accounts-platform {display:flex;flex-direction:column;align-items:stretch;gap:12px;padding:20px 0!important}
+  #root .cm-workspace .accounts-platform .accounts-actions {justify-content:flex-start}
+  #root .cm-workspace .ac-spread .accounts-button,.ac-file a {min-height:44px}
+}
+@media(max-width:460px) {
+  #root .cm-workspace .ac-spread .manual-accounts-heading>button {margin:0}
+  #root .cm-workspace .ac-spread .ac-highlight {padding:22px 18px;gap:26px}
+  .ac-highlight .ac-kind {font-size:10px}
+  .ac-highlight .ac-identity>span {width:44px;height:44px;border-radius:12px}
+  .ac-highlight .ac-actions {flex-direction:column;align-items:flex-start}
+  .ac-highlight .ac-manage {right:12px;top:10px;gap:3px}
+  .ac-highlight .ac-manage button {font-size:12px;min-height:44px}
+}

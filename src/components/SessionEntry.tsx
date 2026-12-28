@@ -18,6 +18,7 @@ const conflictMessage =
 const unavailableChoice = ' ';
 type Choice = { id: string; account: string; label: string };
 type Props = {
+  prompt?: string;
   day: string;
   actions: JournalActions;
   choices: Choice[];
@@ -32,6 +33,7 @@ export function SessionEntry(props: Props) {
   return <SessionEntryEditor key={epoch} {...props} scope={scope} epoch={epoch} />;
 }
 function SessionEntryEditor({
+  prompt,
   day,
   actions,
   choices: dayChoices,
@@ -120,12 +122,13 @@ function SessionEntryEditor({
       {writing ? (
         <>
           <label className="jw-write">
+            {prompt&&<span className="jw-prompt">{prompt}</span>}
             <textarea
               ref={area}
               aria-label="Your entry"
               maxLength={2000}
               rows={3}
-              placeholder="How did you feel today? What did you trade or notice?"
+              placeholder="Write what you noticed in this session…"
               value={draft?.note ?? saved}
               onChange={(e) => edit({ note: e.target.value })}
             />

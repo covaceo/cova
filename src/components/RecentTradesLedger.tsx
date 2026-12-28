@@ -17,6 +17,10 @@ type Props = {
 const rangeNames: Record<ReviewRange,string> = { all:'All trades', week:'Last 7 days', today:'Latest session' };
 const rowKey = (trade: Trade) => JSON.stringify([tradeAccountKey(trade), trade.id]);
 
+function compactPnl(value: string) {
+  const suffix = value.indexOf(" (");
+  return suffix < 0 ? value : <>{value.slice(0, suffix)} <small className="ledger-unit">{value.slice(suffix+1)}</small></>;
+}
 function formatR(value:string){return /^[+-]?\d+(?:\.\d+)?$/.test(value)?`${Number(value)>0?'+':''}${value}R`:value}
 function RowActions({trade,onView}: Pick<Props,'onView'> & {trade: Trade}) {
   const trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
@@ -95,7 +99,7 @@ export function RecentTradesLedger({exportSlot,trades,range,money,countRows,onVi
         {visibleColumns.map(([field])=><td key={field} data-field={field} data-sign={field==='pnl'?(t.pnl>0?'positive':t.pnl<0?'negative':undefined):undefined}>
           {field==='market'?<button className="ledger-market astra-trade-link" data-symbol={t.market} type="button" onClick={()=>onView(t)} title={ledgerSource(t)} aria-label={`Review ${t.market} trade from ${t.date}, ${ledgerSource(t)}`}><i aria-hidden="true"><CandlestickChart /></i><strong>{t.market}</strong>{(expanded||mixed)&&<small className={t.manual ? 'astra-manual-tag' : undefined}>{ledgerSource(t)}</small>}</button>
             :field==='side'?<span className="ledger-side" data-side={t.side}>{t.side || '—'}</span>
-            :field==='date'?<time dateTime={t.date} title={ledgerDisplay(t,field)}>{expanded||yearVaries?ledgerDisplay(t,field):ledgerDisplay(t,field).replace(/, \d{4}$/, '')}</time>:field==='r'&&!expanded?formatR(ledgerDisplay(t,field)):ledgerDisplay(t,field)}</td>)}
+            :field==='date'?<time dateTime={t.date} title={ledgerDisplay(t,field)}>{expanded||yearVaries?ledgerDisplay(t,field):ledgerDisplay(t,field).replace(/, \d{4}$/, '')}</time>:field==='r'&&!expanded?formatR(ledgerDisplay(t,field)):field==='pnl'&&!expanded?compactPnl(ledgerDisplay(t,field)):ledgerDisplay(t,field)}</td>)}
         <td><RowActions trade={t} onView={onView}/></td></tr>)}{!list.length&&<tr><td colSpan={11}>No trades in this range.</td></tr>}</tbody></table></div>
     <footer className="ledger-foot" hidden={!expanded}><label className="ledger-size"><span aria-live="polite">{list.length?`Showing ${start+1}–${Math.min(start+size,list.length)} of ${list.length}`:'Showing 0 of 0'}</span><ChevronDown />
       <select aria-label="Trades per page" value={size} onChange={e=>{setSize(Number(e.target.value));setPage(0);}}>{[2,4].map(n=><option value={n} key={n}>{n} trades per page</option>)}</select></label>

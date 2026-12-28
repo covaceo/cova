@@ -22,7 +22,7 @@ function DiscordMark({ className = "" }: { className?: string }) {
   );
 }
 
-const socialDestinations = [
+export const socialDestinations = [
   { name: "Instagram", handle: "@covadesk", action: "Follow on Instagram", href: "https://www.instagram.com/covadesk/", Mark: Instagram },
   { name: "Discord", handle: "Cova", action: "Join Discord", href: COVA_DISCORD_INVITE_URL, Mark: DiscordMark },
   { name: "X", handle: "@covadesk", action: "Follow on X", href: "https://x.com/covadesk", Mark: XMark },

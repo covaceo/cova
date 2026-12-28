@@ -37,7 +37,7 @@ const planOptions = [
   {
     id: "pro",
     name: "Cova Pro",
-    price: "$29",
+    price: "$10",
     priceNote: ["month", "founding price"],
     badge: "Active trader",
     index: "COVA / 02",

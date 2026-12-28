@@ -1,5 +1,8 @@
 import { FUTURES_RISK_DISCLOSURE, HYPOTHETICAL_PERFORMANCE_DISCLOSURE } from "../lib/vendorCompliance";
 
+export const REVIEW_CONTEXT = "Cova’s marketing charts and performance displays are hypothetical, not actual account results. Member reviews depend on the history supplied and are not independently audited. Cova does not execute trades or provide trading signals.";
+export const TESTIMONIAL_CONTEXT = "Testimonials appearing on this website may not be representative of other clients or customers and is not a guarantee of future performance or success.";
+
 // Ordinary pages use plain, expanded text inside the original site footer.
 // The dedicated risk page below retains its approved markup and styling.
 export function InlineRiskDisclosures() {
@@ -7,8 +10,8 @@ export function InlineRiskDisclosures() {
     <section className="cova-risk-disclosures" aria-label="Risk Disclosure">
       <p><strong>Futures risk disclosure.</strong> {FUTURES_RISK_DISCLOSURE}</p>
       <p><strong>CFTC hypothetical performance disclosure.</strong> {HYPOTHETICAL_PERFORMANCE_DISCLOSURE}</p>
-      <p>Cova’s marketing charts and performance displays are hypothetical, not actual account results. Member reviews depend on the history supplied and are not independently audited. Cova does not execute trades or provide trading signals.</p>
-      <p>Testimonials appearing on this website may not be representative of other clients or customers and is not a guarantee of future performance or success.</p>
+      <p>{REVIEW_CONTEXT}</p>
+      <p>{TESTIMONIAL_CONTEXT}</p>
     </section>
   );
 }
@@ -27,8 +30,8 @@ export function RiskDisclosureFooter() {
             <p>{HYPOTHETICAL_PERFORMANCE_DISCLOSURE}</p>
           </section>
         </div>
-        <p className="cova-risk-context">Cova’s marketing charts and performance displays are hypothetical, not actual account results. Member reviews depend on the history supplied and are not independently audited. Cova does not execute trades or provide trading signals.</p>
-        <p className="cova-risk-context">Testimonials appearing on this website may not be representative of other clients or customers and is not a guarantee of future performance or success.</p>
+        <p className="cova-risk-context">{REVIEW_CONTEXT}</p>
+        <p className="cova-risk-context">{TESTIMONIAL_CONTEXT}</p>
         <nav aria-label="Risk, legal and support">
           <a href="#disclosures">Risk Disclosure</a>
           <a href="#privacy">Privacy</a>

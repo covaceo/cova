@@ -41,7 +41,7 @@ The app now has a small entitlement layer, so plan copy and behavior stay aligne
 - **Free:** manual CSV import/paste, up to 25 stored trades, starter limits, and two insight notes.
 - **Cova Pro:** unlimited imports/history, advanced limits, full insight notes, and direct sync eligibility when connectors are live.
 
-Recommended early pilot price: **$29/month** for funded futures traders. Free is for a small trade sample; Pro supports reviewing a longer trade history.
+Cova Pro founding price: **$10/month** for funded futures traders. Free is for a small trade sample; Pro supports reviewing a longer trade history.
 
 For Stripe, set one of these client-visible redirect targets:
 

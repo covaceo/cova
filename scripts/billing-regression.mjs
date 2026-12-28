@@ -68,7 +68,7 @@ test('in-page cancellation stops renewal, preserves paid access, and is idempote
 
 for(const mode of ['sandbox','live'])test(`${mode} cancellation rejects unlinked, wrong-owner, wrong-mode, ambiguous and scheduled-plan targets`,async()=>{
  const {createBillingService,billingConfig}=await import(path),stripe=provider(),store=memoryStore(),live=mode==='live';
- const config={...billingConfig(env),mode,amount:live?2900:3000};stripe.accounts.retrieve=async()=>({id:'acct_fixture',charges_enabled:true});
+ const config={...billingConfig(env),mode,amount:live?1000:3000};stripe.accounts.retrieve=async()=>({id:'acct_fixture',charges_enabled:true});
  stripe.customers.retrieve=async()=>({id:'cus_fixture',livemode:live,metadata:{cova_user_id:OWNER}});
  let updates=0;stripe.subscriptions.update=async(id)=>{updates++;sub.cancel_at_period_end=true;return sub;};
  const service=createBillingService({config,stripe,store});const granted=await service.status({id:OWNER,plan:'pro'});assert.equal(granted.hasSubscription,false);assert.equal(granted.canCancel,false);assert.equal(granted.plan,'pro');

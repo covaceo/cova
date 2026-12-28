@@ -1,4 +1,6 @@
-import { ArrowUpRight, LockKeyhole, Scale, ShieldCheck } from "lucide-react";
+import { ArrowUp, ArrowUpRight } from "lucide-react";
+import { FUTURES_RISK_DISCLOSURE, HYPOTHETICAL_PERFORMANCE_DISCLOSURE } from "../lib/vendorCompliance";
+import { REVIEW_CONTEXT, TESTIMONIAL_CONTEXT } from "./RiskDisclosureFooter";
 import type { ReactNode } from "react";
 import type { Section } from "../lib/appRoutes";
 import "../styles/publicPolish.css";
@@ -7,7 +9,7 @@ const EFFECTIVE_DATE = "July 22, 2026";
 const PRIVACY_EFFECTIVE_DATE = "December 9, 2026";
 const SUPPORT_EMAIL = "support@covadesk.com";
 
-type LegalRoute = "privacy" | "terms" | "security";
+type LegalRoute = "privacy" | "terms" | "security" | "disclosures";
 type LegalSection = {
   title: string;
   body: ReactNode;
@@ -27,92 +29,59 @@ function LegalList({ children }: { children: ReactNode }) {
 
 function LegalDocument({
   active,
-  icon,
   intro,
   sections,
   title,
   go,
 }: {
   active: LegalRoute;
-  icon: ReactNode;
   intro: ReactNode;
   sections: LegalSection[];
   title: string;
   go: (section: Section) => void;
 }) {
-  const links: { id: LegalRoute; label: string }[] = [
-    { id: "privacy", label: "Privacy" },
-    { id: "terms", label: "Terms" },
-    { id: "security", label: "Security" },
-  ];
-
+  const standalone = new URLSearchParams(window.location.search).has("read-policy");
+  const labels = [["privacy", "Privacy"], ["terms", "Terms"], ["security", "Security"], ["disclosures", "Risk Disclosure"]] as const;
+  const number = (i:number) => String(i+1).padStart(2,"0");
   return (
-    <section className="public-legal-page relative min-h-screen overflow-hidden px-5 pb-20 pt-32 md:px-12 md:pb-28 md:pt-40 lg:px-20">
-      <div aria-hidden="true" className="legal-atmosphere pointer-events-none absolute inset-x-0 top-0 h-[520px]" />
-      <div className="relative mx-auto max-w-7xl">
-        <div className="grid gap-7 border-b border-white/10 pb-10 lg:grid-cols-[1fr_auto] lg:items-end">
-          <div>
-            <div aria-hidden="true" className="mb-6 flex items-center">
-              <span className="legal-icon grid h-11 w-11 place-items-center border">{icon}</span>
-            </div>
-            <h1 className="max-w-4xl text-5xl leading-[0.96] tracking-[-0.055em] md:text-7xl lg:text-8xl">{title}</h1>
-            <div className="legal-intro mt-6 max-w-3xl text-base leading-8">{intro}</div>
-            <p className="legal-meta mt-5 text-xs uppercase tracking-[0.18em]">Effective {active === "privacy" ? PRIVACY_EFFECTIVE_DATE : EFFECTIVE_DATE}</p>
-          </div>
-          <nav className="flex flex-wrap gap-2" aria-label="Legal pages">
-            {links.map((link) => (
-              <button
-                className="legal-nav-button min-h-11 border px-4 text-sm"
-                key={link.id}
-                onClick={() => go(link.id)}
-                type="button"
-                aria-current={active === link.id ? "page" : undefined}
-              >
-                {link.label}
-              </button>
-            ))}
-          </nav>
+    <section className="library-page outer">
+      <div className="wrap">
+        <nav className="policy-links" aria-label="Cova policies">
+          {labels.map(([id,name]) => <a key={id} href={standalone ? `/?read-policy=${id}` : `#${id}`} aria-current={active===id?"page":undefined}>{name}</a>)}
+        </nav>
+        <div className="read-title">
+          <h1>{title}</h1><p>{intro}</p>
+          {active!=="disclosures" && <span className="label">Effective {active==="privacy"?PRIVACY_EFFECTIVE_DATE:EFFECTIVE_DATE}</span>}
         </div>
-
-        <div className="mt-10 grid gap-10 lg:grid-cols-[240px_minmax(0,1fr)] lg:items-start">
-          <aside className="legal-toc border border-white/10 p-5 lg:sticky lg:top-28">
-            <p className="legal-meta text-xs uppercase tracking-[0.2em]">On this page</p>
-            <ol className="mt-5 grid gap-3">
-              {sections.map((section, index) => (
-                <li key={section.title}>
-                  <a className="legal-toc-link flex gap-3 text-sm leading-5" href={`#legal-${active}-${index + 1}`}>
-                    <span className="legal-meta text-[11px]">{String(index + 1).padStart(2, "0")}</span>
-                    <span>{section.title}</span>
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </aside>
-
-          <article className="legal-article min-w-0 border border-white/10 px-5 py-2 md:px-9">
-            {sections.map((section, index) => (
-              <section className="scroll-mt-32 border-b border-white/10 py-8 last:border-b-0 md:py-10" id={`legal-${active}-${index + 1}`} key={section.title}>
-                <div className="grid gap-5 md:grid-cols-[48px_minmax(0,1fr)]">
-                  <span className="legal-meta text-xs">{String(index + 1).padStart(2, "0")}</span>
-                  <div>
-                    <h2 className="text-2xl tracking-[-0.025em] md:text-3xl">{section.title}</h2>
-                    <div className="legal-body mt-4">{section.body}</div>
-                  </div>
-                </div>
-              </section>
-            ))}
+        <div className="reading">
+          <aside><h2>On this page</h2><div>
+            {sections.map(({title},i)=><a key={title} className="legal-toc-link" href={`#legal-${active}-${i+1}`}>
+              <span>{number(i)}</span>{title}</a>)}
+          </div></aside>
+          <article className="longtext">
+            {sections.map(({title,body},i)=><section id={`legal-${active}-${i+1}`} key={title}>
+              <h2><span>{number(i)}</span>{title}</h2>{body}
+            </section>)}
+            <div className="lineup">
+              <a className="link blue" href={`mailto:${SUPPORT_EMAIL}`}>Contact support <ArrowUpRight size={16}/></a>
+              <button type="button" className="link" onClick={()=>go(active)}>Back to top <ArrowUp size={16}/></button>
+            </div>
           </article>
         </div>
-
-        <footer className="legal-footer mt-12 flex flex-col gap-5 border-t border-white/10 pt-7 md:flex-row md:items-center md:justify-between">
-          <span>© 2026 Cova. Questions: <ContactLink /></span>
-          <button className="legal-return inline-flex w-fit items-center gap-2" onClick={() => go("overview")} type="button">
-            Return to Cova <ArrowUpRight className="h-3.5 w-3.5" />
-          </button>
-        </footer>
       </div>
     </section>
   );
+}
+
+export function RiskPage({go}:LegalPageProps) {
+  return <LegalDocument active="disclosures" go={go} title="Risk Disclosure"
+    intro="Read these disclosures before relying on trading performance information. Cova is for retrospective review, not a promise of future results."
+    sections={[
+      {title:"Futures risk disclosure",body:<p>{FUTURES_RISK_DISCLOSURE}</p>},
+      {title:"CFTC hypothetical performance disclosure",body:<p>{HYPOTHETICAL_PERFORMANCE_DISCLOSURE}</p>},
+      {title:"Marketing charts and member reviews",body:<p>{REVIEW_CONTEXT}</p>},
+      {title:"Testimonials",body:<p>{TESTIMONIAL_CONTEXT}</p>}
+    ]}/>;
 }
 
 export function PrivacyPage({ go }: LegalPageProps) {
@@ -173,7 +142,7 @@ export function PrivacyPage({ go }: LegalPageProps) {
     },
   ];
 
-  return <LegalDocument active="privacy" icon={<LockKeyhole className="h-5 w-5" />} intro={<>What Cova processes, why it is needed, where it stays, and how to exercise control over it.</>} sections={sections} title="Privacy Policy" go={go} />;
+  return <LegalDocument active="privacy" intro={<>What Cova processes, why it is needed, where it stays, and how to exercise control over it.</>} sections={sections} title="Privacy Policy" go={go} />;
 }
 
 export function TermsPage({ go }: LegalPageProps) {
@@ -252,7 +221,7 @@ export function TermsPage({ go }: LegalPageProps) {
     },
   ];
 
-  return <LegalDocument active="terms" icon={<Scale className="h-5 w-5" />} intro={<>The rules for using Cova, the limits of the service, and the responsibilities that stay with the trader.</>} sections={sections} title="Terms of Service" go={go} />;
+  return <LegalDocument active="terms" intro={<>The rules for using Cova, the limits of the service, and the responsibilities that stay with the trader.</>} sections={sections} title="Terms of Service" go={go} />;
 }
 
 export function SecurityPage({ go }: LegalPageProps) {
@@ -299,5 +268,5 @@ export function SecurityPage({ go }: LegalPageProps) {
     },
   ];
 
-  return <LegalDocument active="security" icon={<ShieldCheck className="h-5 w-5" />} intro={<>How Cova handles local journal data, authentication, provider tokens, infrastructure, deletion, and incident reports.</>} sections={sections} title="Security & Data Handling" go={go} />;
+  return <LegalDocument active="security" intro={<>How Cova handles local journal data, authentication, provider tokens, infrastructure, deletion, and incident reports.</>} sections={sections} title="Security & Data Handling" go={go} />;
 }

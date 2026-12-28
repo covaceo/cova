@@ -1,5 +1,7 @@
+import { filterTradesByRange } from "../lib/dashboardRangePresentation";
 import type { ConfirmManualNet } from '../lib/manualTrades';
-import { ArrowUpRight, FileUp, Plus, Upload, Info } from "lucide-react";
+import { FirstSession } from "./FirstSession";
+import { Plus, Upload, Info } from "lucide-react";
 import '../styles/askCovaPanel.css';
 import { useReviewRange } from '../lib/useReviewRange';
 import type { Section } from '../lib/appRoutes';
@@ -35,7 +37,7 @@ import { signedMoney } from "../lib/dashboardPresentation";
 export { signedMoney } from "../lib/dashboardPresentation";
 
 const IMPORT_PROVIDER_HINT_KEY = "cova-import-provider-v1";
-type TimeRange = "today" | "week" | "all";
+
 type Analysis = ReturnType<typeof analyze>;
 
 
@@ -107,13 +109,7 @@ export function Dashboard({ noteDraftOwner, reviewRange, analysis, rules, go, ri
     <div className="dashboard-ask-content">
 
 
-    {!hasTradeHistory ? <section className="dashboard-empty-state" data-dashboard-empty="true" aria-labelledby="dashboard-empty-title">
-      <div className="dashboard-empty-panel">
-        <span className="dashboard-empty-icon" aria-hidden="true"><FileUp /></span>
-        <h2 id="dashboard-empty-title">Import trades to see your results</h2>
-        <button className="dashboard-empty-action" onClick={() => go("import")} type="button">Import trade history <ArrowUpRight aria-hidden="true" /></button>
-      </div>
-    </section> : <>
+    {!hasTradeHistory ? <FirstSession go={go} addTrade={onAddManualTrade ? () => setManualOpen(true) : undefined}/> : <>
       <div id="overview-widgets" className="desk-overview" data-cash-history={!journalReview && allCash.status === 'available' || undefined}>
         <DashboardTradeSummary analysis={scopedAnalysis} cash={cash} tradovateOnly={tradovateOnly} trades={analysis.trades} range={range} journal={journalReview ? journal : undefined} money={money} />
         <section id="equity-curve" className="astra-panel astra-chart-panel" aria-labelledby="astra-equity-title">
@@ -137,7 +133,10 @@ export function Dashboard({ noteDraftOwner, reviewRange, analysis, rules, go, ri
       </div>
           </div>
           <DashboardReviewRange trades={analysis.trades} range={range} onChange={setRange} cash={netCash} />
-          {!netCash && money.status === 'unavailable' ? <div className="desk-unavailable-chart"><p className="desk-curve-empty" role="status">{money.reason}</p><div className="desk-legend">Curve unavailable</div></div> : <AstraEquityCurve key={JSON.stringify([noteDraftOwner,selectedAccount,range])} compact desk rows={netCash ? undefined : journal.rows} grouped={grouped} verifiedRows={journal.money.status==='available'} matchedRows={journalReview} accountPnlCents={accountEquityPnlCents(analysis.trades, netCash ? allCash : { status: "unavailable", reason: "Reported trade basis" })} basis={netCash ? "daily-net" : "trades"} points={netCash ? netCash.points : money.status === 'available' ? money.points : []} />}
+          {!netCash && money.status === 'unavailable' ? <div className="desk-unavailable-chart"><p className="desk-curve-empty" role="status">{money.reason}</p><div className="desk-legend">Curve unavailable</div></div> : <AstraEquityCurve key={JSON.stringify([noteDraftOwner,selectedAccount,range])} compact desk
+            onOpenRow={netCash ? undefined : openTrade}
+            sizeLimit={rules.find(rule => rule.enabled && rule.metric === 'maxContracts')?.limit}
+            rows={netCash ? undefined : journal.rows} grouped={grouped} verifiedRows={journal.money.status==='available'} matchedRows={journalReview} accountPnlCents={accountEquityPnlCents(analysis.trades, netCash ? allCash : { status: "unavailable", reason: "Reported trade basis" })} basis={netCash ? "daily-net" : "trades"} points={netCash ? netCash.points : money.status === 'available' ? money.points : []} />}
         </section>
       </div>
       {hasRithmicSource && <div className="dashboard-attribution-row"><RithmicAttribution compact /></div>}
@@ -177,15 +176,4 @@ function DisciplineReview({ analysis, go }: { analysis: Analysis; go: (section: 
 function shortDate(date: string) {
   const parsed = new Date(`${date}T12:00:00Z`);
   return Number.isNaN(parsed.getTime()) ? date : parsed.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric", timeZone: "UTC" });
-}
-
-function filterTradesByRange(trades: Trade[], range: TimeRange) {
-  if (range === "all" || trades.length <= 1) return trades;
-  const sorted = [...trades].sort((a, b) => a.date.localeCompare(b.date));
-  const latestDate = sorted[sorted.length - 1]?.date;
-  if (!latestDate) return sorted;
-  if (range === "today") return sorted.filter((trade) => trade.date === latestDate);
-  const end = new Date(`${latestDate}T00:00:00`);
-  const start = new Date(end); start.setDate(start.getDate() - 6);
-  return sorted.filter((trade) => { const date = new Date(`${trade.date}T00:00:00`); return date >= start && date <= end; });
 }
