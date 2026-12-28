@@ -2239,7 +2239,7 @@ function TradingApp({ googleProof, googleFailure, clearGoogleFailure }: { google
         </main>
       ) : (
         <PublicSite section={section} go={go} openAuth={openAuth} upgradeToPro={upgradeToPro}
-          checkoutAvailable={proCheckoutAvailable} plan={authSession?.plan ?? null}
+          checkoutAvailable={proCheckoutAvailable} plan={authSession?.plan ?? null} canOpenCovee={askCovaEnabled}
           covered={Boolean(authMode || passwordRecoverySession || pendingSupabaseSession)}>
           {isProtectedSection(section) ? <AuthGate devPreviewEmail={DEV_PREVIEW_EMAIL} openAuth={openAuth} onDevPreview={signInAsDevPreview} /> : null}
         </PublicSite>
