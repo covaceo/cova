@@ -1,11 +1,11 @@
 # Cova live billing release
 
-This release offers Cova Pro for **$10 USD per month** to new subscribers. It preserves existing $29 subscriptions and the separate $30 test account.
+Cova Pro has one live price, **$10 USD per month**. The separate Stripe sandbox remains limited to approved test accounts.
 
 ## Price change
 
 - New checkouts use the monthly Stripe price `price_1UrkdVCw7PIFg42nwMoKPAHH` on Cova Pro product `prod_VLQwhXJOCpPMnL`. The server verifies a total of 1,000 USD cents for one month before returning the checkout link.
-- Keep the production environment unchanged during the rollout. The server recognizes the original Stripe price and the new one. It matches each invoice to the exact price on that subscription. Changing a product default or rewriting customer subscriptions is unnecessary.
+- The $10 price is the live product default. The $29 price, the duplicate $30 product and its $30 price are archived. Keep the historical IDs available for matching past subscriptions and invoices.
 - When an owner restarts checkout with an open session at the old price, the server verifies ownership and expires that session before creating another. Existing subscriptions keep their original rate until they end.
 - Before releasing, check the configured price against `LIVE_PRO` in `api/_lib/billing.js` and run `npm run test:billing`. After deploying, verify the authenticated checkout shows $10 per month before payment. No charge is needed.
 
@@ -19,7 +19,7 @@ Production billing is opt-in and fails closed. Required production settings:
 - `VERCEL_ENV=production` (provided by Vercel)
 - `STRIPE_SECRET_KEY`: a live secret/restricted key, stored as sensitive
 - `STRIPE_ACCOUNT_ID`: the verified live account, with charges enabled
-- Keep `STRIPE_PRO_PRICE_ID` set to the original Cova Pro price for compatibility with the previous release. This build accepts either verified ID in `LIVE_PRO` and sells only the $10 price.
+- `STRIPE_PRO_PRICE_ID=price_1UrkdVCw7PIFg42nwMoKPAHH` in production. Match this value to `LIVE_PRO.monthly`. The checkout service always selects the $10 price, even if an older deployment setting is present.
 - `STRIPE_PORTAL_CONFIGURATION_ID`: the live portal configuration
 - `STRIPE_WEBHOOK_SECRET`: the live endpoint signing secret, stored as sensitive
 - `VITE_COVA_BILLING_ENABLED=true`
@@ -46,7 +46,7 @@ Webhook endpoint: `https://covadesk.com/api/billing?webhook=1`. Configure the sa
 
 The original deployed sandbox hosted checkout, paid Pro grant, portal cancellation, terminal revocation and old-event replay were exercised separately. Those results do not claim a live payment occurred.
 
-At creation of this document, production billing is not published. A read-only build of the existing deployed main commit confirmed that the saved Production Stripe key was a test key. Raf was asked to replace only that Production value with the live key. Remaining launch gates are provider readiness/configuration, the final candidate's full checks, normal merge/deploy and canonical-domain authenticated checkout/portal verification. Do not charge the owner or any customer merely to generate a launch-test receipt.
+The December 28, 2026 release verified the production price setting, active Stripe catalog, webhook configuration and public signup flow on covadesk.com. Checkout tests used a simulated payment provider. An authenticated live checkout and a real payment were outside those checks. Never charge a customer to produce test evidence.
 
 ## Customer lifecycle contract
 
