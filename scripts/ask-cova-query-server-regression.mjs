@@ -205,6 +205,57 @@ test('custom follow-ups still reach the planner and starter errors still fail cl
  assert.deepEqual(f.events.filter(e=>['permit','count','generate','release'].includes(e)),['permit','count','generate','release']);
 });
 
+test('a failed drawdown explanation returns only replayable calculation proof',async t=>{
+ const choices = [
+  ['provider rejects request',()=>new Response('not available',{status:503})],
+  ['incomplete generation',()=>Response.json({...envelope({}),status:'incomplete'})],
+  ['literal amount in provider text',()=>Response.json(envelope({version:'ask-cova-answer-v2',
+    paragraphs:[{text:'your drawdown was $999.',evidence:['observation_0']}],detail:[]}))],
+  ['unsupported citation',()=>Response.json(envelope({version:'ask-cova-answer-v2',
+    paragraphs:[{text:'{{f:cell_1}}',evidence:['forged']}],detail:[]}))],
+  ['wrong metric for the decline',()=>Response.json(envelope({version:'ask-cova-answer-v2',
+    paragraphs:[{text:'your drawdown was {{f:cell_0}}.',evidence:['observation_0']}],detail:[]}))],
+  ['count fails',null],
+ ];
+ for (const [name,generate] of choices) await t.test(name,async()=>{
+  const f = await fixture({account:'Tradovate:71',conversation:{message:'Explain my drawdown',history:[]},
+   snapshot:{...snapshot,workspaceRecords:[record,...importedRows()]},fetchImpl:async url=>
+    !generate ? new Response('unavailable') : String(url).endsWith('/input_tokens')
+      ? Response.json({object:'response.input_tokens',input_tokens:100}) : generate()});
+  const {status,payload} = await f.invoke();
+  assert.equal(status,200);
+  assert.equal(payload.status,'calculated');
+  assert.equal(payload.aiResponseUsed,false);
+  assert.equal(payload.answer,null);
+  assert.equal(payload.plan.decision.queries[0].metric,'reported_drawdown');
+  const result = await load('src/lib/askCovaQuery.ts').executeAskCovaQuery(f.context,payload.plan);
+  assert.equal(result.cells.find(c=>c.field==='reported_drawdown').value,'110.00');
+  assert.equal(result.resultDigest,payload.resultDigest);
+  assert.equal(result.planDigest,payload.planDigest);
+  assert.equal(payload.snapshotDigest,f.context.snapshotDigest);
+  assert.doesNotMatch(JSON.stringify(payload),/\$999|forged|not available|SAVED NOTE|tradovate-71:/);
+  assert.deepEqual(f.events.filter(e=>['permit','count','generate','release','released','response'].includes(e)),
+    ['permit','count',...(generate?['generate']:[]),'release','released','response']);
+ });
+});
+
+test('a calculated drawdown cannot bypass a denied permit, a changed workspace or the free-text planner',async()=>{
+ const scope = {account:'Tradovate:71',conversation:{message:'Explain my drawdown',history:[]},
+  snapshot:{...snapshot,workspaceRecords:importedRows()}};
+ const denied = await fixture({...scope,acquirePermit:async()=>({allowed:false,reason:4})});
+ assert.equal((await denied.invoke()).payload.error,'daily_limit');
+ assert.equal(denied.requests.length,0);
+ const changed = await fixture({...scope,fetchImpl:async url=>{
+  if (String(url).endsWith('/input_tokens')) return Response.json({object:'response.input_tokens',input_tokens:100});
+  changed.setRevision(2);
+  return Response.json({status:'incomplete'});
+ }});
+ assert.deepEqual(await changed.invoke(),{status:409,payload:{status:'unavailable',error:'context_changed'}});
+ assert.equal(changed.events.filter(e=>e==='release').length,1);
+ const custom = await fixture({...scope,conversation:{message:'Explain my drawdown by market',history:[]}});
+ assert.equal((await custom.invoke()).payload.error,'token_count_unavailable');
+});
+
 async function twoStage(options={}){
  let counts=0,generations=0,authored;
  const selectedPlan=options.plan||plan,tokenCounts=options.tokenCounts||[8192,19904];

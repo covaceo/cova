@@ -3998,6 +3998,26 @@ function parseAskCovaQueryPlan(raw) {
 	}
 }
 //#endregion
+//#region src/lib/askCovaDrawdown.ts
+var label = (text) => text.trim().toLowerCase().replace(/\?$/, "");
+function askCovaStarterId(message) {
+	const key = label(message);
+	return ASK_COVA_QUESTIONS.find((question) => label(question.label) === key)?.id;
+}
+var drawdownQuery = freezeData({
+	id: "explain_drawdown",
+	op: "sequence",
+	source: "trades",
+	where: [],
+	metric: "reported_drawdown",
+	order: "verified_close",
+	mode: "complete",
+	limit: 1
+});
+function isDrawdownStarterPlan(message, plan) {
+	return askCovaStarterId(message) === drawdownQuery.id && plan.decision.kind === "query" && canonicalAskCovaData(plan.decision.queries) === canonicalAskCovaData([drawdownQuery]);
+}
+//#endregion
 //#region src/lib/askCovaQueryAnswer.ts
 var paragraph = {
 	type: "object",
@@ -4142,6 +4162,12 @@ function renderAskCovaQueryAnswer(result, raw) {
 		return null;
 	}
 }
+function askCovaQueryHistoryText(result, raw) {
+	const rendered = renderAskCovaQueryAnswer(result, raw);
+	if (!rendered) return null;
+	const text = [...rendered.paragraphs, ...rendered.scopeNotices].join("\n");
+	return text.length <= 4800 ? text : null;
+}
 //#endregion
 //#region server/askCovaQueryProvider.ts
 function checkedAskCovaStage(raw, countedInput, stage) {
@@ -4235,7 +4261,6 @@ function serializeAskCovaStage(stage, messages, schema) {
 	});
 }
 var PROVIDER_URL = "https://api.openai.com/v1/responses";
-var starterLabel = (text) => text.trim().toLowerCase().replace(/\?$/, "");
 function builtIn(query, guidance = "") {
 	return {
 		plan: parseAskCovaQueryPlan({
@@ -4249,18 +4274,8 @@ function builtIn(query, guidance = "") {
 	};
 }
 function starterFor(message) {
-	const label = starterLabel(message);
-	const id = ASK_COVA_QUESTIONS.find((question) => starterLabel(question.label) === label)?.id;
-	if (id === "explain_drawdown") return builtIn({
-		id,
-		op: "sequence",
-		source: "trades",
-		where: [],
-		metric: "reported_drawdown",
-		order: "verified_close",
-		mode: "complete",
-		limit: 1
-	}, "Explain the largest drop in cumulative closed-trade P&L using the reported_drawdown fact and its peak and trough. These are changes from the start of the range, not account balances. For no_decline say there was no drop. If unavailable, explain the supplied reason in plain language. For ambiguous_chronology the recorded dates and closing times do not establish trade order. Never guess the order or insert a null cell.");
+	const id = askCovaStarterId(message);
+	if (id === "explain_drawdown") return builtIn(drawdownQuery, "Explain the largest drop in cumulative closed-trade P&L using the reported_drawdown fact and its peak and trough. These are changes from the start of the range, not account balances. For no_decline say there was no drop. If unavailable, explain the supplied reason in plain language. For ambiguous_chronology the recorded dates and closing times do not establish trade order. Never guess the order or insert a null cell.");
 	if (id !== "review_results" && id !== "what_stands_out") return;
 	const measures = [{
 		id: "trade_records",
@@ -4443,11 +4458,15 @@ function createAskCovaQueryHandler({ acquirePermit = acquireAskCovaPermit, fetch
 			if (plan.decision.kind === "unsupported") dataFail(422, plan.decision.reason === "missing_source" ? "account_data_unavailable" : plan.decision.reason === "needs_narrowing" ? "needs_narrowing" : "query_invalid");
 			const result = await deadline.run(() => executeAskCovaQuery(context, plan), 1e4);
 			deadline.check();
+			const drawdown = isDrawdownStarterPlan(conversation.message, plan);
+			const decline = drawdown && result.cells.find((cell) => cell.field === "reported_drawdown");
+			const requiredSlot = decline && decline.value !== null ? "{{f:" + decline.id + "}}" : null;
+			const guidance = requiredSlot ? starter.guidance + " Use " + requiredSlot + " for the drawdown amount in the main answer. Cite " + result.observations[0].id + " in evidence. Use cell IDs for slots, never field names or literal amounts." : starter?.guidance;
 			const projection = askCovaQueryModelPayload(result);
 			const final = serializeAskCovaStage("answer", [
 				{
 					role: "developer",
-					content: starter?.guidance ? ANSWER_PROMPT + "\n" + starter.guidance : ANSWER_PROMPT
+					content: guidance ? ANSWER_PROMPT + "\n" + guidance : ANSWER_PROMPT
 				},
 				{
 					role: "developer",
@@ -4466,15 +4485,21 @@ function createAskCovaQueryHandler({ acquirePermit = acquireAskCovaPermit, fetch
 					content: conversation.message
 				}
 			], ASK_COVA_QUERY_ANSWER_SCHEMA);
-			const c2 = await count(final);
-			if (c1 + c2 > 28096) dataFail(422, "context_too_large");
-			const answer = await generate(final, c2, "answer");
-			if (!renderAskCovaQueryAnswer(result, answer)) dataFail(502, "provider_unavailable");
+			let answer = null;
+			try {
+				const c2 = await count(final);
+				if (c1 + c2 > 28096) dataFail(422, "context_too_large");
+				const candidate = parseAskCovaQueryAnswer(await generate(final, c2, "answer"));
+				if (!candidate || !askCovaQueryHistoryText(result, candidate) || requiredSlot && !candidate.paragraphs.some((p) => p.text.includes(requiredSlot))) dataFail(502, "provider_unavailable");
+				answer = candidate;
+			} catch (error) {
+				if (!drawdown || !(error instanceof AskCovaDataFailure) || !["provider_unavailable", "token_count_unavailable"].includes(error.code)) throw error;
+			}
 			await saved.recheck();
 			deadline.check();
 			responseBody = {
-				status: "ok",
-				aiResponseUsed: true,
+				status: answer ? "ok" : "calculated",
+				aiResponseUsed: answer !== null,
 				protocolVersion: "ask-cova-v4",
 				requestId: body.requestId,
 				snapshotDigest: context.snapshotDigest,

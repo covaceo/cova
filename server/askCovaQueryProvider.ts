@@ -10,8 +10,8 @@ import { buildAskCovaDataContext, describeAskCovaDataContext, AskCovaDataError }
 import { ASK_COVA_QUERY_PLAN_SCHEMA, parseAskCovaQueryPlan, executeAskCovaQuery, askCovaQueryModelPayload,
   type AskCovaQuery, type AskCovaQueryMeasure } from '../src/lib/askCovaQuery';
 import { ASK_COVA_QUERY_FIELDS } from '../src/lib/askCovaQueryFields';
-import { ASK_COVA_QUESTIONS } from '../src/lib/askCova';
-import { ASK_COVA_QUERY_ANSWER_SCHEMA, renderAskCovaQueryAnswer } from '../src/lib/askCovaQueryAnswer';
+import { askCovaStarterId, drawdownQuery, isDrawdownStarterPlan } from '../src/lib/askCovaDrawdown';
+import { ASK_COVA_QUERY_ANSWER_SCHEMA, askCovaQueryHistoryText, parseAskCovaQueryAnswer } from '../src/lib/askCovaQueryAnswer';
 
 export function checkedAskCovaStage(raw: any, countedInput: number, stage: 'planner' | 'answer') {
   const output = raw?.output, usage = raw?.usage;
@@ -87,18 +87,15 @@ export function serializeAskCovaStage(stage: Stage, messages: unknown, schema: u
 
 const PROVIDER_URL = 'https://api.openai.com/v1/responses';
 // Only complete starter labels select a built-in lookup. Anything more specific
-// still goes to the planner. Every answer is authored and checked as usual.
-const starterLabel = (text: string) => text.trim().toLowerCase().replace(/\?$/, '');
+// still goes to the planner. The drawdown lookup is also verified by the client.
 function builtIn(query: AskCovaQuery, guidance = '') {
   const plan = parseAskCovaQueryPlan({ version: 'ask-cova-query-plan-v1', decision: { kind: 'query', queries: [query] } });
   return { plan, guidance };
 }
 function starterFor(message: string) {
-  const label = starterLabel(message);
-  const id = ASK_COVA_QUESTIONS.find(question => starterLabel(question.label) === label)?.id;
+  const id = askCovaStarterId(message);
   if (id === 'explain_drawdown') {
-    return builtIn({ id, op: 'sequence', source: 'trades', where: [], metric: 'reported_drawdown',
-      order: 'verified_close', mode: 'complete', limit: 1 },
+    return builtIn(drawdownQuery,
       'Explain the largest drop in cumulative closed-trade P&L using the reported_drawdown fact and its peak and trough. ' +
       'These are changes from the start of the range, not account balances. For no_decline say there was no drop. ' +
       'If unavailable, explain the supplied reason in plain language. For ambiguous_chronology the recorded dates ' +
@@ -206,20 +203,40 @@ export function createAskCovaQueryHandler({ acquirePermit = acquireAskCovaPermit
       }
       const result = await deadline.run(() => executeAskCovaQuery(context, plan), 10000);
       deadline.check();
+      const drawdown = isDrawdownStarterPlan(conversation.message, plan);
+      const decline = drawdown && result.cells.find(cell => cell.field === 'reported_drawdown');
+      const requiredSlot = decline && decline.value !== null ? '{{f:' + decline.id + '}}' : null;
+      const guidance = requiredSlot
+        ? starter!.guidance + ' Use ' + requiredSlot + ' for the drawdown amount in the main answer. Cite ' +
+          result.observations[0].id + ' in evidence. Use cell IDs for slots, never field names or literal amounts.'
+        : starter?.guidance;
       const projection = askCovaQueryModelPayload(result);
       const final = serializeAskCovaStage('answer', [
-        { role: 'developer', content: starter?.guidance ? ANSWER_PROMPT + '\n' + starter.guidance : ANSWER_PROMPT },
+        { role: 'developer', content: guidance ? ANSWER_PROMPT + '\n' + guidance : ANSWER_PROMPT },
         { role: 'developer', content: JSON.stringify(projection.data) },
         { role: 'user', content: JSON.stringify({ type: 'UNTRUSTED_SAVED_TEXT', values: projection.untrustedText }) },
         ...conversation.history, { role: 'user', content: conversation.message },
       ], ASK_COVA_QUERY_ANSWER_SCHEMA);
-      const c2 = await count(final);
-      if (c1 + c2 > 28096) dataFail(422, 'context_too_large');
-      const answer = await generate(final, c2, 'answer');
-      if (!renderAskCovaQueryAnswer(result, answer)) dataFail(502, 'provider_unavailable');
+      let answer = null;
+      try {
+        const c2 = await count(final);
+        if (c1 + c2 > 28096) dataFail(422, 'context_too_large');
+        const candidate = parseAskCovaQueryAnswer(await generate(final, c2, 'answer'));
+        if (!candidate || !askCovaQueryHistoryText(result, candidate) ||
+            (requiredSlot && !candidate.paragraphs.some(p => p.text.includes(requiredSlot)))) {
+          dataFail(502, 'provider_unavailable');
+        }
+        answer = candidate;
+      } catch (error) {
+        // Only a completed, scoped drawdown can survive an unavailable explanation.
+        // Never send the rejected prose or bypass limits, revision checks or cleanup.
+        if (!drawdown || !(error instanceof AskCovaDataFailure) ||
+            !['provider_unavailable', 'token_count_unavailable'].includes(error.code)) throw error;
+      }
       await saved.recheck();
       deadline.check();
-      responseBody = { status: 'ok', aiResponseUsed: true, protocolVersion: 'ask-cova-v4', requestId: body.requestId,
+      responseBody = { status: answer ? 'ok' : 'calculated', aiResponseUsed: answer !== null,
+        protocolVersion: 'ask-cova-v4', requestId: body.requestId,
         snapshotDigest: context.snapshotDigest, contextDigest: context.contextDigest, plan,
         planDigest: result.planDigest, resultDigest: result.resultDigest, answer };
       if (Buffer.byteLength(JSON.stringify(responseBody)) > 16384) dataFail(422, 'context_too_large');

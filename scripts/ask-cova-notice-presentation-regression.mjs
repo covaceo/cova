@@ -3,6 +3,17 @@ import assert from 'node:assert/strict';
 import load from './helpers/load-ts.cjs';
 const {askCovaVisibleNotices: visible}=load('src/lib/askCovaNoticePresentation.ts');
 const generic=['Saved all range: 2026-10-20 to 2026-10-21; recorded dates, not live broker history.','Saved source completeness does not certify broker truth or field completeness.'];
+test('verified drawdown summaries keep their source and compact only known, already explained notices',()=>{
+ const sequence='Sequence unit: trade records, not journal groups or completed positions. The sequence uses only matched records after query filters; excluded intervening records do not participate. Recorded dates order different days; same-day records require distinct source closing instants matching their UTC recorded dates. No ID, creation time or storage order breaks ties.';
+ const drawdown='Reported drawdown starts at initial zero before the matched range, not your account balance; it excludes price changes while trades were open and is not intratrade drawdown.';
+ const unavailable='explain_drawdown: sequence unavailable (ambiguous_chronology); no partial path or invented ordering is reported.';
+ const unknown=unavailable.replace('ambiguous_chronology','unrecognized_gap');
+ const source='Calculated from saved trades.',checked='Checked against saved trades.';
+ assert.deepEqual(visible([source,sequence,drawdown]),[source,'P&L starts at zero for this range and updates at each close.']);
+ const warnings=Object.freeze([checked,sequence,drawdown,unavailable,unknown]);
+ assert.deepEqual(visible(warnings),[checked,unknown]);
+ assert.equal(warnings[3],unavailable);
+});
 test('only exact generic templates collapse; original array is never changed',()=>{
  const notices=Object.freeze([...generic,'net: self-reported net.','wins: self-reported net.']);
  assert.deepEqual(visible(notices),['Self-reported net.']);assert.deepEqual(notices,[...generic,'net: self-reported net.','wins: self-reported net.']);

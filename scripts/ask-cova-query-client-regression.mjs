@@ -27,6 +27,73 @@ async function proof(core,snap=snapshot,query=plan,request=input){
  const answer={version:'ask-cova-answer-v2',paragraphs:[{text:'Saved count: {{f:cell_0}}.',evidence:['observation_0']}],detail:[]};
  return {wire:{status:'ok',aiResponseUsed:true,protocolVersion:'ask-cova-v4',requestId:request.requestId,snapshotDigest:context.snapshotDigest,contextDigest:context.contextDigest,plan:query,planDigest:result.planDigest,resultDigest:result.resultDigest,answer},result};
 }
+const drawdownRequest={...input,account:'Tradovate:71',conversation:{message:'Explain my drawdown',history:[]}};
+const drawdownPlan={version:plan.version,decision:{kind:'query',queries:[{
+ id:'explain_drawdown',op:'sequence',source:'trades',where:[],metric:'reported_drawdown',order:'verified_close',mode:'complete',limit:1,
+}]}};
+function importedSnapshot(amounts) {
+ const records=amounts.map((pnl,i)=>{
+  const date='2026-11-02', at=date+'T10:0'+i+':00.000Z', id='tradovate-71:'+String(101+i*2)+':'+String(102+i*2);
+  const source={provider:'Tradovate',accountId:'71',closedAt:at,timeZone:'UTC',pnlBasis:'gross_before_fees'};
+  return {kind:'trade',accountId:'Tradovate:71',recordId:id,createdAt:at,updatedAt:at,schemaVersion:1,revision:1,deletedAt:null,
+   payload:{id,market:'MNQ',side:'Long',date,pnl,contracts:1,risk:0,entry:20000,exit:20000+pnl/2,notes:'',setup:'Imported',source}};
+ });
+ return {...snapshot,workspaceRecords:records.reverse()};
+}
+async function calculatedRequest(snap, {request=drawdownRequest,query=drawdownPlan,mutate}={}) {
+ const core=await subject(), {wire}=await proof(core,snap,query,request);
+ Object.assign(wire,{status:'calculated',aiResponseUsed:false,answer:null});
+ mutate?.(wire);
+ let calls=0;
+ const response=await core.requestAskCovaQuery(request,new AbortController().signal,
+  async()=>Response.json(++calls===1?snap:wire),()=>true);
+ assert.equal(calls,2);
+ return response;
+}
+test('a calculation uses exact local amounts, scope notices, history and evidence without AI prose',async()=>{
+ const snap=importedSnapshot([150,-45,-65,220,-50,125,45]);
+ const r=await calculatedRequest(snap);
+ assert.equal(r.status,'ok');
+ assert.deepEqual(r.reply.paragraphs,['Your largest drawdown was $110 before fees. Cumulative P&L fell from $150 to $40.']);
+ assert.equal(r.reply.scopeNotices[0],'Calculated from saved trades.');
+ assert.match(r.historyText,/Calculated from saved trades\.[\s\S]*\$110 before fees/);
+ assert.deepEqual([...r.reply.tradeIds].sort(),snap.workspaceRecords.map(row=>row.recordId).sort());
+ const negative=await calculatedRequest(importedSnapshot([-45,-30.50,25]));
+ assert.match(negative.reply.paragraphs[0],/\$75\.50 before fees.*\$0 to −\$75\.50/);
+ const zero=await calculatedRequest(importedSnapshot([0,20,60]));
+ assert.match(zero.reply.paragraphs[0],/\$0 before fees.*never fell/);
+ assert.doesNotMatch(zero.reply.paragraphs[0],/fell from/);
+});
+test('unavailable drawdown explains the evidence gap without claiming zero',async()=>{
+ const tied=importedSnapshot([10,-20]);
+ tied.workspaceRecords[0].payload.source.closedAt=tied.workspaceRecords[1].payload.source.closedAt;
+ const missing=importedSnapshot([10,-20]);
+ delete missing.workspaceRecords[1].payload.source.closedAt;
+ const currency=importedSnapshot([10]);
+ delete currency.workspaceRecords[0].payload.source.pnlBasis;
+ for(const [snap,reason] of [[snapshot,/no saved trades/],[tied,/closing times/],[missing,/closing times/],[currency,/unconfirmed currency/]]){
+  const r=await calculatedRequest(snap);
+  assert.equal(r.status,'ok');
+  assert.match(r.reply.paragraphs[0],reason);
+  assert.doesNotMatch(r.reply.paragraphs[0],/\$|\bzero\b|\{\{/);
+ }
+});
+test('calculation mode accepts only an exact starter, complete verified-close plan and intact proof',async()=>{
+ const snap=importedSnapshot([10,-20]);
+ for (const mutate of [w=>w.answer={text:'injected'},w=>w.aiResponseUsed=true,w=>w.status='ok',
+  w=>w.resultDigest='0'.repeat(64),w=>w.planDigest='0'.repeat(64),w=>w.snapshotDigest='0'.repeat(64),
+  w=>w.contextDigest='0'.repeat(64),w=>w.requestId='33333333-3333-4333-8333-333333333333',w=>w.amount=500]){
+  assert.equal((await calculatedRequest(snap,{mutate})).status,'unavailable',String(mutate));
+ }
+ const filtered=structuredClone(drawdownPlan);
+ filtered.decision.queries[0].where=[[{field:'market',op:'eq',value:{type:'text',value:'MNQ'}}]];
+ for (const query of [plan,filtered]) assert.equal((await calculatedRequest(snap,{query})).status,'unavailable');
+ for (const message of ['Explain my drawdown by date','What stands out?','Review my results']){
+  const request={...drawdownRequest,conversation:{message,history:[]}};
+  assert.equal((await calculatedRequest(snap,{request})).status,'unavailable');
+ }
+});
+
 test('actual shared executor independently replays proof and renders locally issued count',async()=>{
  const core=await subject(),{wire}=await proof(core);let calls=0;
  const answer=await core.requestAskCovaQuery(input,new AbortController().signal,async()=>new Response(JSON.stringify(++calls===1?snapshot:wire)),()=>true);
