@@ -47,6 +47,8 @@ function failureMessage(status: number, data: unknown): string | undefined {
   if (value.status !== 'unavailable') return;
   const messages: Record<string, [number[], string]> = {
     account_data_unavailable: [[422, 503], 'The saved account data needed for this answer is unavailable. Your data is unchanged.'],
+    provider_unavailable: [[502], "Covee couldn't finish this answer. Try again in a moment."],
+    token_count_unavailable: [[503], "Covee couldn't prepare this question. Try again in a moment."],
     query_invalid: [[422], "That query isn't supported in this saved-data view. Try asking for a simpler comparison or specific saved fields."],
     needs_narrowing: [[422], 'There is too much saved data for this answer. Narrow the account, date range, or fields, then send again.'],
     context_too_large: [[422], 'This request is too large. Narrow the question or saved-data range, then send again.'],

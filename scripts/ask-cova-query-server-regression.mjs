@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import load from './helpers/load-ts.cjs';
+import { parsePerformanceReport } from '../api/_lib/tradovate-performance.js';
 const server=existsSync('server/askCovaQueryProvider.ts')?load('server/askCovaQueryProvider.ts'):{};
 const data=load('server/askCovaDataServer.ts');
 const A='11111111-1111-4111-8111-111111111111',B='22222222-2222-4222-8222-222222222222',requestId='33333333-3333-4333-8333-333333333333';
@@ -12,7 +13,8 @@ const record={kind:'trade',recordId:trade.id,accountId:'local',schemaVersion:1,p
 const snapshot={version:'ask-cova-data-v2',owner:A,workspaceRevision:1,workspaceRecords:[record],complete:{workspace:true}};
 const conversation={message:'whats my most traded symbol',history:[]};
 async function fixture(options={}){
- const context=await load('src/lib/askCovaData.ts').buildAskCovaDataContext({snapshot:options.snapshot||snapshot,account:'local',range:'all',conversation:options.conversation||conversation});
+ const {account='local',range='all'}=options;
+ const context=await load('src/lib/askCovaData.ts').buildAskCovaDataContext({snapshot:options.snapshot||snapshot,account,range,conversation:options.conversation||conversation});
  const events=[],requests=[];let revision=1;
  const rest=options.rest||async function(path,o){events.push(path);assert.equal(o.query.owner_id,'eq.'+A);assert.equal(o.body,undefined);
   if(path==='workspace_settings')return[{disclosure_version:'workspace-cloud-v1',revision,pending_manifest:null}];
@@ -23,7 +25,7 @@ async function fixture(options={}){
  const fetchImpl=async(url,o)=>{const stage=String(url).endsWith('/input_tokens')?'count':'generate';events.push(stage);requests.push({url:String(url),...o});return options.fetchImpl?options.fetchImpl(url,o):new Response('invalid synthetic count');};
  const ask=server.createAskCovaQueryHandler({acquirePermit,fetchImpl});
  const handler=load('server/workspace.ts').createWorkspaceHandler({enabled:()=>true,environment:()=>env,auth:async()=>({id:A}),rest,askCovaQuery:ask,...options.workspace});
- const body={action:'ask_cova',protocolVersion:'ask-cova-v4',owner:A,requestId,snapshotDigest:context.snapshotDigest,contextDigest:context.contextDigest,account:'local',range:'all',conversation:options.conversation||conversation,...options.body};
+ const body={action:'ask_cova',protocolVersion:'ask-cova-v4',owner:A,requestId,snapshotDigest:context.snapshotDigest,contextDigest:context.contextDigest,account,range,conversation:options.conversation||conversation,...options.body};
  const invoke=async(request=body)=>{let status,payload;await handler({method:'POST',url:'/api/workspace',body:request},{setHeader(){},status(n){status=n;return this;},json(p){events.push('response');payload=p;return this;}});return{status,payload};};
  return{context,events,requests,body,invoke,setRevision:v=>{revision=v;}};
 }
@@ -78,6 +80,129 @@ test('Review my results uses scoped recorded P&L even when the model would rejec
  assert.deepEqual(f.events.filter(e=>['permit','count','generate','release'].includes(e)),['permit','count','generate','release']);
  assert.ok(f.requests.every(x=>JSON.parse(x.body).text.format.name==='cova_query_answer'));
  for(const {body} of f.requests){const [{content}]=JSON.parse(body).input;assert.match(content,/^COVA_PERSONALITY_VERSION: cova-personality-v3/);assert.match(content,/Skip unavailable metrics unless the person asked/);}
+});
+
+// Parse a synthetic broker report, including two losses below the same peak.
+// Keep ingestion order different from close order.
+function importedRows(amounts = [150, -45, -65, 220, -50, 125, 45]) {
+ const header = 'symbol,_priceFormat,_priceFormatType,_tickSize,buyFillId,sellFillId,qty,buyPrice,sellPrice,pnl,boughtTimestamp,soldTimestamp,duration';
+ const lines = amounts.map((pnl, i) => {
+  const start = '11/0' + (i < 3 ? 2 : 3) + '/2026 ' + (10 + i) + ':00:';
+  const money = pnl < 0 ? '$(' + (-pnl).toFixed(2) + ')' : '$' + pnl.toFixed(2);
+  return ['MNQZ6', -2, 0, 0.25, 101 + i*2, 102 + i*2, 1, 20000, 20000 + pnl/2, money, start+'00', start+'10', '10sec'].join(',');
+ });
+ const window = {startDate:'2026-11-01', endDate:'2026-11-04', timeZone:'UTC', timezoneOffset:0};
+ const report = parsePerformanceReport([header, ...lines, ''].join('\r\n'), '71', window);
+ const {trades} = load('src/lib/tradovateHistory.ts').validateTradovateHistory({
+  status:'history_ready', coverage:'bounded_matched_fill_pairs', provider:'Tradovate', pnlBasis:'gross_before_fees', window,
+  accounts:[{account:{id:'71',name:'Private test'},status:amounts.length?'ready':'empty',...report}],
+ });
+ return trades.reverse().map(payload => ({...record, accountId:'Tradovate:71', recordId:payload.id, payload}));
+}
+
+// Exercise the real v4 route with a provider that cannot plan either starter.
+// Only the answer stage can succeed, and its citations must replay in the shared core.
+async function askStarter(message, {rows=importedRows(), range='all', history=[], field, prose}={}) {
+ const account = 'Tradovate:71';
+ const f = await fixture({account, range, conversation:{message,history},
+  snapshot:{...snapshot,workspaceRecords:[record,...rows]}, fetchImpl:async(url,opt)=>{
+   const wire = JSON.parse(opt.body);
+   if (String(url).endsWith('/input_tokens')) return Response.json({object:'response.input_tokens',input_tokens:500});
+   if (wire.text.format.name==='cova_query_planner') {
+    if (/drawdown/i.test(message)) return Response.json({status:'incomplete'});
+    return Response.json(envelope({version:'ask-cova-query-plan-v1',decision:{kind:'unsupported',reason:'unsupported_operation'}},500,48));
+   }
+   const {cells,observations} = JSON.parse(wire.input[1].content);
+   const fact = cells.find(c=>c.field===field);
+   const text = prose ?? 'the result is {{f:'+fact.id+'}} before fees.';
+   return Response.json(envelope({version:'ask-cova-answer-v2',paragraphs:[{text,evidence:[observations[0].id]}],detail:[]},500,48));
+  }});
+ const r = await f.invoke();
+ assert.equal(r.status,200,JSON.stringify(r.payload));
+ assert.deepEqual(f.events.filter(e=>['permit','count','generate','release'].includes(e)),['permit','count','generate','release']);
+ for (const {body} of f.requests) {
+  const wire = JSON.parse(body);
+  assert.equal(wire.text.format.name,'cova_query_answer');
+  assert.deepEqual(wire.input.slice(-1-history.length),[...history,{role:'user',content:message}]);
+  assert.doesNotMatch(body,/tradovate-71|Tradovate:71|manual-one|SAVED NOTE|SAVED SETUP|11111111/);
+ }
+ const result = await load('src/lib/askCovaQuery.ts').executeAskCovaQuery(f.context,r.payload.plan);
+ assert.equal(r.payload.planDigest,result.planDigest);
+ assert.equal(r.payload.resultDigest,result.resultDigest);
+ const renderer = load('src/lib/askCovaQueryAnswer.ts');
+ const rendered = renderer.renderAskCovaQueryAnswer(result,r.payload.answer);
+ assert.ok(rendered);
+ assert.ok(!rendered.tradeIds.includes(record.recordId));
+ const historyText = renderer.askCovaQueryHistoryText(result,r.payload.answer);
+ assert.ok(historyText);
+ return {cell:name=>result.cells.find(c=>c.field===name), rendered, historyText, query:r.payload.plan.decision.queries[0]};
+}
+
+test('What stands out? uses checked best and worst imported results in the selected scope',async()=>{
+ const {cell,rendered} = await askStarter('What stands out?', {field:'highest_trade_pnl'});
+ assert.equal(cell('trade_records').value,'7');
+ assert.equal(cell('total_reported_pnl').value,'380.00');
+ assert.equal(cell('highest_trade_pnl').value,'220.00');
+ assert.equal(cell('lowest_trade_pnl').value,'-65.00');
+ assert.equal(cell('highest_trade_pnl').basis,'gross, before fees');
+ assert.equal(rendered.tradeIds.length,7);
+ assert.deepEqual(rendered.paragraphs,['the result is $220 before fees.']);
+});
+
+test('Explain my drawdown uses verified closes and a multi-trade peak-to-trough decline',async()=>{
+ const {cell,rendered,query} = await askStarter('Explain my drawdown',{field:'reported_drawdown'});
+ assert.equal(query.order,'verified_close');
+ assert.equal(cell('record_count').value,'7');
+ assert.equal(cell('drawdown_peak').value,'150.00');
+ assert.equal(cell('drawdown_trough').value,'40.00');
+ assert.equal(cell('reported_drawdown').value,'110.00');
+ assert.equal(cell('reported_drawdown').basis,'gross, before fees');
+ assert.equal(rendered.tradeIds.length,7);
+ assert.deepEqual(rendered.paragraphs,['the result is $110 before fees.']);
+});
+
+test('the three starters replay the same selected day and keep the actual conversation',async()=>{
+ const history = [];
+ for (const [message,field,value] of [
+  ['Review my results','total_reported_pnl','340.00'],
+  ['What stands out?','lowest_trade_pnl','-50.00'],
+  ['Explain my drawdown','reported_drawdown','50.00'],
+ ]) {
+  const {cell,rendered,historyText} = await askStarter(message,{field,range:'today',history});
+  assert.equal(cell(field).value,value);
+  assert.equal(rendered.tradeIds.length,4);
+  history.push({role:'user',content:message},{role:'assistant',content:historyText});
+ }
+});
+
+test('no decline, unclear close order and no trades stay distinct',async()=>{
+ const rising = await askStarter('explain my drawdown?',{rows:importedRows([50,0,20]),field:'reported_drawdown'});
+ assert.equal(rising.cell('reported_drawdown').value,'0.00');
+ for (const kind of ['tied','missing','empty']) {
+  const rows = importedRows(kind==='empty'?[]:[50,-20]);
+  if (kind==='tied') rows[0].payload.source.closedAt = rows[1].payload.source.closedAt;
+  if (kind==='missing') delete rows[0].payload.source.closedAt;
+  const prose = rows.length ? "i can't determine the order of these trades." : "there are no trades in this range.";
+  const {cell,rendered} = await askStarter('Explain my drawdown',{rows,prose});
+  assert.equal(cell('reported_drawdown').value,null);
+  assert.equal(cell('reported_drawdown').unavailableReason,rows.length?'ambiguous_chronology':'empty_population');
+  assert.deepEqual(rendered.paragraphs,[prose]);
+ }
+});
+
+test('custom follow-ups still reach the planner and starter errors still fail closed',async()=>{
+ for (const message of ['What stands out about my shorts?', 'Explain my drawdown by day']) {
+  const f = await fixture({conversation:{message,history:[]}});
+  assert.equal((await f.invoke()).payload.error,'token_count_unavailable');
+  const payload = JSON.parse(f.requests[0].body);
+  assert.equal(payload.text.format.name,'cova_query_planner');
+  assert.equal(payload.input.at(-1).content,message);
+ }
+ const f = await fixture({conversation:{message:'What stands out?',history:[]},fetchImpl:async url=>
+  String(url).endsWith('/input_tokens') ? Response.json({object:'response.input_tokens',input_tokens:100})
+   : Response.json(envelope({version:'ask-cova-answer-v2',paragraphs:[{text:'{{f:cell_999}}',evidence:['observation_0']}],detail:[]}))});
+ assert.deepEqual(await f.invoke(),{status:502,payload:{status:'unavailable',error:'provider_unavailable'}});
+ assert.deepEqual(f.events.filter(e=>['permit','count','generate','release'].includes(e)),['permit','count','generate','release']);
 });
 
 async function twoStage(options={}){

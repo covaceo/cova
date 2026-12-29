@@ -84,7 +84,12 @@ test('fresh remote saved-data changes revoke old chat before paid dispatch',asyn
 });
 test('allowlisted failures distinguish missing sources, unsupported queries, narrowing and changed saved data',async()=>{
  const core=await subject();
- for(const [status,error,expected] of [[503,'account_data_unavailable',/saved.*data.*unavailable/i],[422,'query_invalid',/query.*supported/i],[422,'needs_narrowing',/narrow/i],[409,'context_changed',/changed.*sync/i],[429,'budget_exhausted',/usage limit/i]]){
+ for(const [status,error,expected] of [
+  [502,'provider_unavailable',/Covee couldn't finish this answer/],
+  [503,'token_count_unavailable',/Covee couldn't prepare this question/],
+  [503,'account_data_unavailable',/saved.*data.*unavailable/i],[422,'query_invalid',/query.*supported/i],
+  [422,'needs_narrowing',/narrow/i],[409,'context_changed',/changed.*sync/i],[429,'budget_exhausted',/usage limit/i],
+ ]){
   let calls=0;const response=await core.requestAskCovaQuery(input,new AbortController().signal,async()=>++calls===1?new Response(JSON.stringify(snapshot)):new Response(JSON.stringify({status:'unavailable',error}),{status}),()=>true);
   assert.match(response.message,expected);assert.equal(calls,2);assert.doesNotMatch(response.message,/no.*paid|not.*charged|refunded/i);
  }
