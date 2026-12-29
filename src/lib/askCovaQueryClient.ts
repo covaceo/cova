@@ -2,6 +2,8 @@ import { parseAskCovaConversation, type AskCovaConversation } from './askCovaCon
 import { buildAskCovaDataContext, parseAskCovaDataSnapshot } from './askCovaData';
 import { uniqueJson } from './askCovaJson';
 import { parseAskCovaQueryPlan, executeAskCovaQuery } from './askCovaQuery';
+import { drawdownCalculation, isDrawdownStarterPlan } from './askCovaDrawdown';
+import { CALCULATED_DRAWDOWN, CHECKED_DRAWDOWN } from './askCovaNoticePresentation';
 import { renderAskCovaQueryAnswer, askCovaQueryHistoryText } from './askCovaQueryAnswer';
 import { authorizedTransport, askCovaAccessCurrent, askCovaTransportCurrent, ASK_COVA_SESSION_TIMEOUT_MS } from './askCovaClient';
 
@@ -165,19 +167,26 @@ export async function requestAskCovaQuery(input: AskCovaQueryRequest, callerSign
       return unavailable(failureMessage(answer.status, failure));
     }
     const wire = await read(answer, signal, 16384); check();
+    const calculated = wire?.status === 'calculated' && wire.aiResponseUsed === false && wire.answer === null;
     if (!exactKeys(wire, ['status', 'aiResponseUsed', 'protocolVersion', 'requestId', 'snapshotDigest', 'contextDigest', 'plan', 'planDigest', 'resultDigest', 'answer'])
-      || wire.status !== 'ok' || wire.aiResponseUsed !== true || wire.protocolVersion !== ASK_COVA_QUERY_PROTOCOL
+      || (!calculated && (wire.status !== 'ok' || wire.aiResponseUsed !== true)) || wire.protocolVersion !== ASK_COVA_QUERY_PROTOCOL
       || wire.requestId !== requestId || wire.snapshotDigest !== context.snapshotDigest || wire.contextDigest !== context.contextDigest) return unavailable();
     const plan = parseAskCovaQueryPlan(wire.plan);
-    if (!plan) return unavailable();
+    if (!plan || (calculated && !isDrawdownStarterPlan(conversation.message, plan))) return unavailable();
     // Do not accept a server fact table. Replay against this deliberate action's
     // captured complete snapshot and locally reissue all atoms/supports.
     const result = await executeAskCovaQuery(context, plan); check();
     if (wire.planDigest !== result.planDigest || wire.resultDigest !== result.resultDigest) return unavailable();
-    const rendered = renderAskCovaQueryAnswer(result, wire.answer), historyText = askCovaQueryHistoryText(result, wire.answer);
+    const content = calculated ? drawdownCalculation(result) : wire.answer;
+    const rendered = renderAskCovaQueryAnswer(result, content), historyText = askCovaQueryHistoryText(result, content);
     if (!rendered || !historyText) return unavailable();
     check();
-    return { status: 'ok' as const, reply: Object.freeze({ ...rendered, contextDigest: context.contextDigest, snapshotDigest: context.snapshotDigest, snapshot }), historyText };
+    const source = calculated && (result.cells.some(cell => cell.field === 'reported_drawdown' && cell.value !== null)
+      ? CALCULATED_DRAWDOWN : CHECKED_DRAWDOWN);
+    const scopeNotices = source ? [source, ...rendered.scopeNotices] : rendered.scopeNotices;
+    return { status: 'ok' as const,
+      reply: Object.freeze({ ...rendered, scopeNotices, contextDigest: context.contextDigest, snapshotDigest: context.snapshotDigest, snapshot }),
+      historyText: source ? source + '\n' + historyText : historyText };
   } catch { return unavailable(); }
   finally { clearTimeout(timer); }
 }

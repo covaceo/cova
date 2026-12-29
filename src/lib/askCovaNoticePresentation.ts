@@ -1,9 +1,14 @@
+export const CALCULATED_DRAWDOWN = 'Calculated from saved trades.';
+export const CHECKED_DRAWDOWN = 'Checked against saved trades.';
+
 /** Display only. Never mutate checked notices, model input, history or digests.
  * Only exact code-owned templates may collapse; new/changed warnings stay visible.
  * Every original remains available in the answer's local details.
  */
 export function askCovaVisibleNotices(notices: readonly string[], reply?: { range: string; paragraphs: readonly string[] }): string[] {
   const bases = new Set<string>();
+  const calculated = notices[0] === CALCULATED_DRAWDOWN;
+  const limitation = notices[0] === CHECKED_DRAWDOWN;
   const visible = notices.flatMap(notice => {
     if (reply?.range === 'all' && notice === 'Journal groups use validated fill links before query filters; not certified completed positions. Groups may be censored by selected dates.') return [];
     if (/^Saved (?:all|week|today) range: (?:\d{4}-\d{2}-\d{2}|no dated records) to (?:\d{4}-\d{2}-\d{2}|no dated records); recorded dates, not live broker history\.$/.test(notice)
@@ -23,8 +28,16 @@ export function askCovaVisibleNotices(notices: readonly string[], reply?: { rang
       const reasons: Record<string,string> = { risk_unavailable: 'planned risk missing', unknown_currency: 'currency unknown', missing: 'missing values', invalid_money: 'invalid P&L', unsupported_decimal: 'unsupported value' };
       return [`${scan[1]}: only ${scan[2]} of ${scan[3]} matches have usable values (${scan[4].split(', ').map(reason => Object.prototype.hasOwnProperty.call(reasons, reason) ? reasons[reason] : reason).join(', ')}); omitted groups are affected too.`];
     }
-    if (notice === 'Sequence unit: trade records, not journal groups or completed positions. The sequence uses only matched records after query filters; excluded intervening records do not participate. Recorded dates order different days; same-day records require distinct source closing instants matching their UTC recorded dates. No ID, creation time or storage order breaks ties.') return ['Uses matching trade records, not completed positions; filtered-out trades do not count in this sequence.'];
-    if (notice === 'Reported drawdown starts at initial zero before the matched range, not your account balance; it excludes price changes while trades were open and is not intratrade drawdown.') return ['Drawdown starts from zero, not your account balance; price changes while trades were open are excluded.'];
+    // The fixed calculation has no filters. Keep the full originals in Answer details.
+    if (notice === 'Sequence unit: trade records, not journal groups or completed positions. The sequence uses only matched records after query filters; excluded intervening records do not participate. Recorded dates order different days; same-day records require distinct source closing instants matching their UTC recorded dates. No ID, creation time or storage order breaks ties.') {
+      return calculated || limitation ? [] : ['Uses matching trade records, not completed positions; filtered-out trades do not count in this sequence.'];
+    }
+    if (notice === 'Reported drawdown starts at initial zero before the matched range, not your account balance; it excludes price changes while trades were open and is not intratrade drawdown.') {
+      if (limitation) return [];
+      return calculated ? ['P&L starts at zero for this range and updates at each close.']
+        : ['Drawdown starts from zero, not your account balance; price changes while trades were open are excluded.'];
+    }
+    if (limitation && /^explain_drawdown: sequence unavailable \((ambiguous_chronology|empty_population|unknown_currency|mixed_currencies|invalid_money)\); no partial path or invented ordering is reported\.$/.test(notice)) return [];
     const sequence = /^([a-z][a-z0-9_]{0,31}): sequence unavailable \(ambiguous_chronology\); no partial path or invented ordering is reported\.$/.exec(notice);
     if (sequence) return [`${sequence[1]}: closing order is unclear; no sequence result is available.`];
     const scope: Record<string,string> = {
